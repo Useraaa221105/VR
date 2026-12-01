@@ -47,14 +47,28 @@ namespace Podz
             GuestManager.I.Init();
 #if UNITY_EDITOR
             // VR без шлема: XR Device Simulator из XR Interaction Toolkit (меню Podz → 5)
-            if (UnityEditor.EditorPrefs.GetBool("PodzVrSimulator", false))
+            if (XRIn.Mode == XRIn.LaunchMode.Simulator)
             {
                 var sim = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Samples/XR Interaction Toolkit/3.0.11/XR Device Simulator/XR Device Simulator.prefab");
                 if (sim != null) Instantiate(sim).name = "XR Device Simulator";
+                else Debug.LogError("[Podz XR] XR Device Simulator sample prefab is missing.");
             }
 #endif
         }
 
-        void Update() { DTime.Tick(); }
+        float _nextDiagnostic;
+
+        System.Collections.IEnumerator Start() => XRIn.StartLink();
+
+        void OnDestroy() { XRIn.StopLink(); }
+
+        void Update()
+        {
+            DTime.Tick();
+            if (!XRIn.Diagnostics || Time.unscaledTime < _nextDiagnostic) return;
+            _nextDiagnostic = Time.unscaledTime + 5f;
+            float fps = 1f / Mathf.Max(0.0001f, Time.unscaledDeltaTime);
+            Debug.Log($"[Podz XR] {XRIn.DiagnosticStatus()} FPS(inst)={fps:F0}");
+        }
     }
 }

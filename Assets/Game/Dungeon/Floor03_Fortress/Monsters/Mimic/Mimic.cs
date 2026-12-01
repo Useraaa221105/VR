@@ -5,7 +5,7 @@ namespace Podz
     /// <summary>
     /// Мимик (−3). Притворяется сундуком: крышка «дышит» раз в 6–8 с, на нём нет пыли.
     /// Медленно постучать (&lt;0.5 м/с) → раскрыт. Открыть рукой → засада (20 урона).
-    /// 3 удара молотком (≥2 м/с) → «Треснул» на 4 с → схватить ногу → мясо мимика.
+    /// Три удара по крышке молотком (от 2 м/с) открывают окно для захвата и вытягивания ноги.
     /// </summary>
     public class Mimic : Monster
     {
@@ -18,14 +18,26 @@ namespace Podz
         int _hits, _swings;
         public int Hits => _hits;
         [SerializeField, Min(.01f)] float crackTime = 3f;
-        Vector3 _fleeDir;
+        const float TapMinSpeed = .15f;
+        const float PullDistance = .20f;
+        const float FlipSeconds = .32f;
+        Vector3 _flipStart;
+        Quaternion _upright;
+        float CrackAge => StateTime - FlipSeconds;
+        protected override bool ExtraStrikeGlow => (State == "Раскрыт" || State == "Бегство") && DistToPlayer < 2.2f;
+        Vector3 _fleeDir, _attackDirection;
+        MonsterGrabPoint _openGrab;
+        HandController _legHand;
+        Vector3 _pullStart, _pullDirection;
+
+        bool CanPullLeg => !Dead && State == "Треснул" && CrackAge >= 0f && CrackAge < crackTime;
 
         protected override void OnSavedModelBound()
         {
             if (_lid == null || _clawL == null || _clawR == null || _leg == null || _open == null || _legs == null || _legs.Length != 6 || _leg.Owner != this)
                 throw new System.InvalidOperationException("Мимик: потеряны ссылки сохранённой модели.");
             foreach (var leg in _legs) if (leg == null) throw new System.InvalidOperationException("Мимик: потеряна нога.");
-            _lidRest = _lid.localPosition; _open.OnPress = Ambush;
+            _lidRest = _lid.localPosition; BindInteractions();
             _nextBreath = DTime.Now + Random.Range(6f, 8f); SetState("Маскировка");
         }
 
@@ -51,13 +63,33 @@ namespace Podz
             _clawR = Prim.Cube("ClawR", transform, new Vector3(0.25f, 0.35f, 0.3f), new Vector3(0.1f, 0.08f, 0.25f), new Color(0.85f, 0.4f, 0.35f), false).transform;
             _clawL.gameObject.SetActive(false); _clawR.gameObject.SetActive(false);
             _open = Pressable.Create("Открыть", transform, new Vector3(0, 0.3f, 0.26f), wood * 0.8f, Ambush, new Vector3(0.2f, 0.08f, 0.02f), 0.03f);
+            BindInteractions();
             _nextBreath = DTime.Now + Random.Range(6f, 8f);
             SetState("Маскировка");
         }
 
+        void BindInteractions()
+        {
+            _open.OnPress = Ambush;
+            _leg.GrabFilter = hand => hand != null && (!IsXR || hand.Held == null) && CanPullLeg;
+            if (!Application.isPlaying) return;
+            _openGrab = MonsterGrabPoint.Add(_open.gameObject, this);
+            _openGrab.GrabFilter = hand => hand != null && hand.Held == null && State == "Маскировка";
+        }
+
         void Reveal(bool stand)
         {
-            if (_open != null) { MonsterCache.Forget(_open.GetComponent<Collider>()); Destroy(_open.gameObject); _open = null; }
+            if (_open != null)
+            {
+                _openGrab?.ForceDrop();
+                _openGrab = null;
+                var buttonCollider = _open.GetComponent<Collider>();
+                MonsterCache.Forget(buttonCollider);
+                if (buttonCollider != null) buttonCollider.enabled = false;
+                _open.SetInteractable(false);
+                Destroy(_open.gameObject);
+                _open = null;
+            }
             foreach (var l in _legs) l.gameObject.SetActive(true);
             _clawL.gameObject.SetActive(true); _clawR.gameObject.SetActive(true);
             transform.position = new Vector3(transform.position.x, Room.min.y + 0.3f, transform.position.z);
@@ -91,7 +123,7 @@ namespace Podz
                     NoGlow();
                     Face(ToPlayerFlat, dt, 200f);
                     if (DistToPlayer > 6f) { SetState("Бегство"); _fleeDir = -ToPlayerFlat; break; }
-                    if (DistToPlayer < 1.2f && StateTime > 0.8f) SetState("Замах");
+                    if (DistToPlayer < 1.2f && StateTime > 0.8f && PlayerInFront(0.3f)) SetState("Замах");
                     else if (DistToPlayer >= 1.2f) Move(ToPlayerFlat, 1.6f, dt);
                     break;
                 case "Замах":
@@ -102,7 +134,7 @@ namespace Podz
                     {
                         _clawL.localPosition = new Vector3(-0.2f, 0.3f, 0.45f);
                         _clawR.localPosition = new Vector3(0.2f, 0.3f, 0.45f);
-                        if (DistToPlayer < 1.4f && PlayerInFront(0.3f)) DamagePlayer(Dmg.MimicClaws, "клешни мимика");
+                        if (DistToPlayer < 1.4f && Vector3.Dot(_attackDirection, ToPlayerFlat) > 0.3f) DamagePlayer(Dmg.MimicClaws, "клешни мимика");
                         _swings++;
                         SetState(_swings % 3 == 0 ? "Бегство" : "Раскрыт");
                         if (State == "Бегство") _fleeDir = -ToPlayerFlat;
@@ -116,13 +148,24 @@ namespace Podz
                     break;
                 case "Треснул":
                     Window();
-                    WindowTimer(crackTime - StateTime, crackTime);
-                    if (_leg.Held && _leg.PullDistance > 0.2f) { Capture(ItemId.MimicMeat); return; }
-                    if (StateTime > crackTime)
+                    if (StateTime <= FlipSeconds || !_leg.Active)
                     {
-                        _leg.ForceDrop(); _leg.Active = false;
-                        _hits = 0;
-                        Tint(1f);
+                        float t = Mathf.SmoothStep(0f, 1f, StateTime / FlipSeconds);
+                        var pos = _flipStart;
+                        pos.y += .44f * t + .15f * Mathf.Sin(t * Mathf.PI);
+                        transform.SetPositionAndRotation(pos, _upright * Quaternion.Euler(0f, 0f, 180f * t));
+                        if (CrackAge >= 0f)
+                        {
+                            Physics.SyncTransforms();
+                            _leg.Active = true;
+                        }
+                    }
+                    WindowTimer(crackTime - Mathf.Max(0f, CrackAge), crackTime);
+                    if (CanPullLeg && _leg.Held && _legHand != null &&
+                        Vector3.Dot(P.transform.InverseTransformPoint(_legHand.transform.position) - _pullStart, _pullDirection) >= PullDistance)
+                    { Capture(ItemId.MimicMeat); return; }
+                    if (CrackAge >= crackTime)
+                    {
                         SetState("Раскрыт");
                         Hints.Show("Мимик опомнился — снова 3 удара", HintPri.Error);
                     }
@@ -135,50 +178,103 @@ namespace Podz
             switch (State)
             {
                 case "Маскировка": return default; // сундук не выдаём: мимика надо распознать самому (нет пыли, «дышит»)
-                case "Треснул": return HuntStep.Of(3, 3, $"Треснул! {GrabCmd} — хватай за ногу!", _legs[0], true, true);
+                case "Треснул":
+                    if (!CanPullLeg) return HuntStep.Of(3, 3, "Мимик переворачивается");
+                    return HuntStep.Of(3, 3, IsXR ? "Схвати открытую ногу и вытяни её к себе" : "Наведи прицел на ногу и нажми E", _legs[0], true, true);
                 case "Замах": return HuntStep.Of(2, 3, $"Клешни! Шаг назад ({_hits}/3)");
-                default: return HuntStep.Of(2, 3, $"Бей молотком {Lmb} — 3 раза ({_hits}/3)", _lid, DistToPlayer < 2.2f);
+                default: return HuntStep.Of(2, 3, $"Бей молотком по крышке {Lmb} — 3 раза ({_hits}/3)", _lid, DistToPlayer < 2.2f);
             }
         }
 
         public override void OnHit(HitInfo h, Zone zone)
         {
+            if (Dead) return;
             if (State == "Маскировка")
             {
-                if (h.Speed < 0.5f) { Reveal(true); Hints.Show("Звонко! Внутри что-то живое — это мимик!", HintPri.Window); return; }
-                if (h.Type != ToolType.Hammer) { Reveal(true); Hints.Show("Сундук ожил!", HintPri.Danger); return; }
-                Reveal(true);
+                if (h.Speed < TapMinSpeed) return;
+                Vector3 direction = transform.InverseTransformDirection(h.Dir);
+                // Крышку простукивают сверху или спереди. Боковое скольжение не является тычком.
+                bool inward = Mathf.Max(-direction.y, -direction.z) > Mathf.Abs(direction.x);
+                if (h.Type == ToolType.Hammer && zone == Zone.Lid && inward && h.Speed < .5f)
+                {
+                    Reveal(true);
+                    Hints.Show("Звонко! Это мимик!", HintPri.Window);
+                }
+                else if (h.Type == ToolType.Hammer && zone == Zone.Lid)
+                    Hints.Show("Слегка постучи молотком по крышке сверху или спереди", HintPri.Action);
+                return;
             }
             if (State == "Треснул") return;
             if (h.Type == ToolType.Hammer)
             {
-                if (h.Speed < 2f) { if (h.Speed > 0.8f) Hints.Show($"Слабо ({h.Speed:0.0} м/с) — нужно 2", HintPri.Error); return; }
+                if (h.Speed < 2f) { if (h.Speed > 0f) Hints.Show("Размахнись сильнее — нужно 2 м/с", HintPri.Error); return; }
+                if (zone != Zone.Lid) { Hints.Show("Бей по крышке, а не по корпусу", HintPri.Error); return; }
                 _hits++;
                 Hints.Show($"Раковина трещит {_hits}/3", HintPri.Window);
                 if (_hits >= 3)
                 {
                     SetState("Треснул");
                     Tint(0.6f);
-                    _leg.Active = true;
-                    Hints.Show($"Треснул! Хватай за ногу (ПК: E) — {crackTime:0} секунды", HintPri.Window);
+                    Hints.Show("Мимик потерял равновесие", HintPri.Window);
                 }
             }
             else if (h.Type == ToolType.Cleaver && h.Speed >= 1.5f) Ruin("острый тесак разрубил панцирь вместе с мясом. Мимика простукивают и бьют молотком (клавиша 4)");
             else if (h.IsHuntingTool && h.Speed >= 1f) Hints.Show("Отскок — раковину берёт только молоток", HintPri.Error);
         }
 
+        protected override void OnStateChanged(string from, string to)
+        {
+            if (to == "Треснул")
+            {
+                _flipStart = transform.position;
+                _upright = transform.rotation;
+                _leg.Active = false;
+            }
+            if (from == "Треснул")
+            {
+                transform.SetPositionAndRotation(_flipStart, _upright);
+                _leg.ForceDrop();
+                _leg.Active = false;
+                _legHand = null;
+                _hits = 0;
+                Tint(1f);
+            }
+            if (to == "Замах")
+            {
+                _attackDirection = transform.forward;
+                Hints.Show("Мимик поднял клешни — шагни вбок или назад", HintPri.Danger);
+            }
+        }
+
+        protected override void CancelAttack()
+        {
+            if (Disguised) { AttackGate.Release(this); return; }
+            base.CancelAttack();
+        }
+
         public override void OnGrab(MonsterGrabPoint p, HandController hand)
         {
-            if (State == "Треснул" && (P == null || !P.IsXR)) Capture(ItemId.MimicMeat);
+            if (p == _openGrab && hand != null && hand.Held == p) { Ambush(); return; }
+            if (p != _leg || hand == null || hand.Held != p || !CanPullLeg) return;
+            if (!IsXR) { Capture(ItemId.MimicMeat); return; }
+            _legHand = hand;
+            _pullStart = P.transform.InverseTransformPoint(hand.transform.position);
+            // Тянем от корпуса в сторону доступной ноги. Координаты рига исключают рывок стиком.
+            var outward = Flat(_leg.transform.position - Center);
+            _pullDirection = P.transform.InverseTransformDirection(outward.normalized);
+            Hints.Show("Держи грип и вытяни ногу от корпуса", HintPri.Window);
         }
 
         public override void OnGrabRelease(MonsterGrabPoint p, HandController hand, bool pulled)
         {
-            if (State == "Треснул" && pulled) Capture(ItemId.MimicMeat);
+            if (p != _leg || hand != _legHand) return;
+            _legHand = null;
+            if (CanPullLeg) Hints.Show("Нога ещё на месте — схвати и вытяни её", HintPri.Action);
         }
 
         protected override void OnCleanup()
         {
+            _openGrab?.ForceDrop(); _leg?.ForceDrop(); _legHand = null;
             _open = null; _leg = null; _legs = null; _lid = null; _clawL = null; _clawR = null;
         }
     }

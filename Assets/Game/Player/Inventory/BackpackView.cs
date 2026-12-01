@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.InputSystem;
 namespace Podz
 {
@@ -18,8 +18,11 @@ namespace Podz
             home.SetParent(rig.Body,false); home.localPosition = new Vector3(.3f,1.4f,-.28f);
             var go = new GameObject("Рюкзак"); go.transform.SetParent(home,false);
             var bag = go.AddComponent<BackpackView>(); I=bag; bag._home=home;
-            Prim.Cube("BagBody",go.transform,Vector3.zero,new Vector3(.28f,.3f,.18f),new Color(.38f,.25f,.12f),false);
-            Prim.Cube("BagOpening",go.transform,new Vector3(0,.15f,0),new Vector3(.25f,.03f,.15f),new Color(.08f,.06f,.03f),false);
+            if(rig.Avatar==null || !rig.Avatar.AttachBackpack(home,go.transform))
+            {
+                Prim.Cube("BagBody",go.transform,Vector3.zero,new Vector3(.28f,.3f,.18f),new Color(.38f,.25f,.12f),false);
+                Prim.Cube("BagOpening",go.transform,new Vector3(0,.15f,0),new Vector3(.25f,.03f,.15f),new Color(.08f,.06f,.03f),false);
+            }
             var c=go.AddComponent<BoxCollider>(); c.size=new Vector3(.3f,.33f,.2f); c.isTrigger=true;
             bag.SetupPhysics(); bag.Rb.isKinematic=true;
             bag._view=new GameObject("BagContents").transform; bag._view.SetParent(go.transform,false); bag._view.localPosition=new Vector3(0,.35f,-.12f);

@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace Podz
@@ -97,6 +97,8 @@ namespace Podz
         {
             Save = SaveSystem.Load();
             Wallet.Set(Save.coins);
+            Inventory.Backpack.Clear();
+            if(Save.backpack!=null)foreach(var entry in Save.backpack)Inventory.Backpack.Add(entry.id,entry.n);
             Inventory.Fridge.Clear();
             foreach (var ic in Save.fridge) Inventory.Fridge.Add(ic.id, ic.n);
             Bestiary.Load(Save.seenMonsters);

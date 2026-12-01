@@ -13,6 +13,7 @@ namespace Podz
         public Vector3 EscapeDirection => _escapeDir;
         static readonly RaycastHit[] _escapeHits = new RaycastHit[32];
         [SerializeField] Transform _cap;
+        internal BoxCollider CaptureCap { get; private set; }
         public const float TiredTime = 3f; // пункт 12: окно «Устал» 3 с
         [SerializeField, Min(0)] float tiredTime = TiredTime;
 
@@ -23,7 +24,7 @@ namespace Podz
             var stem = Prim.Cube("Stem", transform, new Vector3(0, 0.2f, 0), new Vector3(0.26f, 0.4f, 0.26f), new Color(0.95f, 0.88f, 0.7f));
             var cap = Prim.Cube("Cap", transform, new Vector3(0, 0.5f, 0), new Vector3(0.6f, 0.22f, 0.6f), new Color(0.85f, 0.15f, 0.12f));
             HitZone.Add(stem, this, Zone.Body);
-            HitZone.Add(cap, this, Zone.Head); _cap = cap.transform;
+            HitZone.Add(cap, this, Zone.Head); _cap = cap.transform; CaptureCap = cap.GetComponent<BoxCollider>();
             Prim.Cube("Dot1", transform, new Vector3(0.15f, 0.62f, 0.1f), Vector3.one * 0.08f, Color.white, false);
             Prim.Cube("Dot2", transform, new Vector3(-0.12f, 0.62f, -0.12f), Vector3.one * 0.08f, Color.white, false);
         }
@@ -32,6 +33,7 @@ namespace Podz
         {
             if (_cap == null || !_cap.IsChildOf(transform))
                 throw new System.InvalidOperationException("Mushroom: потеряна ссылка Cap сохранённой модели.");
+            CaptureCap = _cap.GetComponent<BoxCollider>();
             _escapeBias = Random.Range(-80f, 80f); _zigSign = Random.value < .5f ? -1f : 1f;
         }
 
@@ -63,7 +65,7 @@ namespace Podz
                     bool moved = Move(dir, 2.8f, dt);
                     if (!moved) { _repath = 0; _escapeBias = Mathf.Repeat(_escapeBias + _zigSign * 47f + 180f, 360f) - 180f; }
                     _blocked = moved ? 0f : _blocked + dt;
-                    Face(dir, dt, 720f);
+                    Face(dir, dt, 270f);
                     if (_blocked > 0.5f) { SetState("Загнан в угол"); Hints.Show("Гриб загнан в угол! Накрой сачком сверху", HintPri.Window); }
                     else if (_fleeTime > 6f) { SetState("Устал"); Hints.Show($"Гриб устал — {tiredTime:0} секунды! Накрой сачком сверху", HintPri.Window); }
                     else if (DistToPlayer > 10f) SetState("Покой");
@@ -84,7 +86,7 @@ namespace Podz
                     break;
             }
 
-            // споры, если стоять вплотную > 3 с
+            // Споры сохраняют собственный порог и общий лимит атак.
             _near = DistToPlayer < 1.0f ? _near + dt : 0f;
             if (_near > 3f)
             {
@@ -145,20 +147,24 @@ namespace Podz
             Hints.Show("Гриб убегает! Загони в угол или дай устать", HintPri.Action);
         }
 
+        internal void ShowNetDirectionHint() =>
+            Hints.Show("Держи обод над шляпкой и веди сачок сверху вниз", HintPri.Error);
+
+        internal void TryNetCatch(Vector3 velocity, bool inside)
+        {
+            if (Dead) return;
+            var hit = new HitInfo { Velocity = velocity, Speed = velocity.magnitude };
+            if (!hit.Down) { ShowNetDirectionHint(); return; }
+            if (hit.Speed < 1f) { Hints.Show("Слишком медленно — опусти сачок быстрее", HintPri.Error); return; }
+            if (!inside) { Hints.Show("Шляпка не вошла в обод — наведи центр сачка над грибом", HintPri.Error); return; }
+            if (State == "Устал" || State == "Загнан в угол" || State == "Покой") Capture(ItemId.MushroomLegs);
+            else { Hints.Show("Гриб выскользнул — загони его в угол или дай устать", HintPri.Error); _fleeTime += 1.5f; }
+        }
+
         public override void OnHit(HitInfo h, Zone zone)
         {
-            if (h.Type == ToolType.Net)
-            {
-                if (h.Speed < 0.5f) return;
-                if (!h.Down) { Hints.Show("Накрой сачком СВЕРХУ", HintPri.Error); return; }
-                if (h.Speed < 1f) { Hints.Show($"Слишком медленно ({h.Speed:0.0} м/с) — нужно 1", HintPri.Error); return; }
-                if (State == "Устал" || State == "Загнан в угол" || State == "Покой") Capture(ItemId.MushroomLegs);
-                else { Hints.Show("Выскользнул! Он ещё бодрый — загони в угол или дай устать", HintPri.Error); _fleeTime += 1.5f; }
-            }
-            else if (h.IsHuntingTool && h.Speed >= 1f)
-            {
-                Ruin("гриб ударили — он растёкся споровой жижей. Гриб ловят сачком (клавиша 2): накрой сверху");
-            }
+            if (h.Type != ToolType.Net && h.IsHuntingTool && h.Speed >= 1f)
+                Ruin("гриб ударили — он растёкся споровой жижей. Накрой его сачком сверху");
         }
     }
 }

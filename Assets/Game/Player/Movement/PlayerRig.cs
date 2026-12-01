@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
@@ -21,6 +21,7 @@ namespace Podz
         public HandController Left { get; private set; }
         public HandController Right { get; private set; }
         public PlayerHealth Health { get; private set; }
+        public HunterAvatar Avatar { get; private set; }
         public bool IsXR { get; private set; }
         public bool Crouched { get; private set; }
         public float Speed { get; private set; }
@@ -34,7 +35,7 @@ namespace Podz
         CharacterController _cc;
         float _yaw, _pitch, _vy;
         bool _deskCrouch, _modeSet;
-        Edge _snapL, _snapR;
+        bool _snapReady = true;
         Vector3 _lastHead;
 
         public static PlayerRig Create(Vector3 pos, float yaw)
@@ -72,6 +73,12 @@ namespace Podz
             Health.Init(this);
             Left = HandController.Create(this, true);
             Right = HandController.Create(this, false);
+            var visual=Resources.Load<HunterAvatar>("Hunter/HunterAvatar");
+            if(visual!=null)
+            {
+                Avatar=Instantiate(visual,transform);
+                Avatar.Bind(this);
+            }
             Application.onBeforeRender += OnBeforeRender;
         }
 
@@ -195,10 +202,17 @@ namespace Podz
                 _cc.height = hgt;
                 _cc.center = new Vector3(hl.x, hgt * 0.5f + _cc.skinWidth, hl.z);
                 var rs = XRIn.Stick(XRNode.RightHand).x;
-                _snapR.Update(rs > 0.7f);
-                _snapL.Update(rs < -0.7f);
-                if (_snapR.Down) transform.RotateAround(HeadPos, Vector3.up, 45f);
-                if (_snapL.Down) transform.RotateAround(HeadPos, Vector3.up, -45f);
+                if (XRIn.SmoothTurn)
+                {
+                    if (Mathf.Abs(rs) >= 0.15f)
+                        transform.RotateAround(HeadPos, Vector3.up, rs * 90f * Time.deltaTime);
+                }
+                else if (Mathf.Abs(rs) < 0.3f) _snapReady = true;
+                else if (_snapReady && Mathf.Abs(rs) > 0.7f)
+                {
+                    _snapReady = false;
+                    transform.RotateAround(HeadPos, Vector3.up, Mathf.Sign(rs) * 30f);
+                }
             }
             if (_cc.enabled) _cc.Move((v + Vector3.up * _vy) * Time.deltaTime);
         }

@@ -38,6 +38,9 @@ namespace Podz
 
         [SerializeField] Vector3 _normalLocal = Vector3.up;
         [SerializeField] float _castR = 0.06f;
+        const float NetCenter = .88f;
+        const float NetRimRadius = .48f;
+        const float NetRimHalfWidth = .011f;
         bool _canHit = true;
         float _brokenUntil, _freeAt = -1;
         [SerializeField] Renderer[] _rends;
@@ -47,6 +50,8 @@ namespace Podz
         readonly Vector3[] _bufPos = new Vector3[10];
         readonly float[] _bufT = new float[10];
         int _bi;
+        int _sampleCount;
+        Transform _sampleFrame;
         Vector3 _lastTip;
         bool _hasLast;
         HashSet<int> _contactPrev = new HashSet<int>(), _contactNow = new HashSet<int>();
@@ -136,12 +141,12 @@ namespace Podz
                     for (int i = 0; i < 14; i++)
                     {
                         float a = i / 14f * Mathf.PI * 2f, a2 = (i + 0.5f) / 14f * Mathf.PI * 2f;
-                        var p = new Vector3(Mathf.Sin(a2) * 0.17f, 0, 0.57f + Mathf.Cos(a2) * 0.17f);
-                        Box("Hoop", p, new Vector3(0.022f, 0.022f, 0.08f), col, 0.6f, new Vector3(0, a2 * Mathf.Rad2Deg + 90f, 0));
+                        var p = new Vector3(Mathf.Sin(a2) * NetRimRadius, 0, NetCenter + Mathf.Cos(a2) * NetRimRadius);
+                        Box("Hoop", p, new Vector3(0.022f, 0.022f, 0.22f), col, 0.6f, new Vector3(0, a2 * Mathf.Rad2Deg + 90f, 0));
                     }
-                    Part(PrimitiveType.Sphere, "Mesh", new Vector3(0, -0.07f, 0.57f), new Vector3(0.31f, 0.16f, 0.31f), new Color(0.75f, 0.92f, 1f, 0.5f), 0.15f);
-                    Tip.localPosition = new Vector3(0, 0, 0.57f); _normalLocal = Vector3.up; _castR = 0.2f;
-                    boxC = new Vector3(0, 0, 0.38f); boxS = new Vector3(0.38f, 0.1f, 0.76f); break;
+                    Part(PrimitiveType.Sphere, "Mesh", new Vector3(0, -0.19f, NetCenter), new Vector3(0.93f, 0.40f, 0.93f), new Color(0.75f, 0.92f, 1f, 0.5f), 0.15f);
+                    Tip.localPosition = new Vector3(0, 0, NetCenter); _normalLocal = Vector3.up; _castR = 0.2f;
+                    boxC = new Vector3(0, -0.1f, 0.68f); boxS = new Vector3(0.98f, 0.42f, 1.36f); break;
                 case ToolType.Cleaver: // широкий прямоугольный клинок с оранжевым светящимся лезвием и дыркой
                     RodZ("Handle", new Vector3(0, 0, 0.07f), 0.032f, 0.14f, new Color(0.3f, 0.18f, 0.1f));
                     Box("Guard", new Vector3(0, -0.02f, 0.145f), new Vector3(0.03f, 0.07f, 0.015f), col, 0.5f);
@@ -193,8 +198,7 @@ namespace Podz
             transform.SetParent(hand.transform, false);
             transform.localPosition = Vector3.zero;
             transform.localRotation = Quaternion.identity;
-            _hasLast = false;
-            _contactPrev.Clear();
+            ResetHitTracking();
         }
 
         public void Release(HandController hand, Vector3 v)
@@ -235,43 +239,73 @@ namespace Podz
             }
         }
 
+        void ResetHitTracking()
+        {
+            _hasLast = false;
+            _sampleCount = 0;
+            TipVelocity = Vector3.zero;
+            _contactPrev.Clear();
+            _contactNow.Clear();
+        }
+
         void LateUpdate()
         {
-            if (Holder == null || !_canHit) { _hasLast = false; return; }
-            var tip = Tip.position;
-            _bi = (_bi + 1) % _bufPos.Length;
-            _bufPos[_bi] = tip; _bufT[_bi] = Time.time;
-            int oldest = (_bi + 1) % _bufPos.Length;
-            // окно ~0,1 с
-            for (int k = 1; k < _bufPos.Length; k++)
+            if (Holder == null || !_canHit)
             {
-                int idx = (_bi - k + _bufPos.Length) % _bufPos.Length;
-                if (Time.time - _bufT[idx] >= 0.1f) { oldest = idx; break; }
+                if (_hasLast) ResetHitTracking();
+                return;
+            }
+            var player = PlayerRig.I;
+            // XR locomotion moves the rig, not the player's real hand in tracking space.
+            var frame = player != null && player.IsXR && Holder.transform.IsChildOf(player.transform)
+                ? player.transform : null;
+            if (frame != _sampleFrame)
+            {
+                ResetHitTracking();
+                _sampleFrame = frame;
+            }
+
+            var tip = Tip.position;
+            var sample = frame == null ? tip : frame.InverseTransformPoint(tip);
+            _bi = (_bi + 1) % _bufPos.Length;
+            _bufPos[_bi] = sample;
+            _bufT[_bi] = Time.time;
+            _sampleCount = Mathf.Min(_sampleCount + 1, _bufPos.Length);
+            int oldest = _bi;
+            for (int k = 1; k < _sampleCount; k++)
+            {
+                oldest = (_bi - k + _bufPos.Length) % _bufPos.Length;
+                if (Time.time - _bufT[oldest] >= 0.1f) break;
             }
             float dt = _bufT[_bi] - _bufT[oldest];
-            TipVelocity = dt > 0.0001f ? (_bufPos[_bi] - _bufPos[oldest]) / dt : Vector3.zero;
+            var velocity = dt > 0.0001f ? (sample - _bufPos[oldest]) / dt : Vector3.zero;
+            TipVelocity = frame == null ? velocity : frame.TransformVector(velocity);
 
-            if (!_hasLast) { _lastTip = tip; _hasLast = true; return; }
-            if (Broken) { _lastTip = tip; return; }
+            if (!_hasLast) { _lastTip = sample; _hasLast = true; return; }
+            if (Broken) { _lastTip = sample; return; }
 
             _contactNow.Clear();
-            var d = tip - _lastTip;
+            // Rebase the sweep into the current world pose so a snap turn or rig movement
+            // cannot move the swept origin through a target.
+            var previousTip = frame == null ? _lastTip : frame.TransformPoint(_lastTip);
+            var d = tip - previousTip;
             float dist = d.magnitude;
-            if (dist > 0.001f)
+            bool moving = dist > 0.001f;
+            if (moving)
             {
-                int n = Physics.SphereCastNonAlloc(_lastTip, _castR, d / dist, _castBuf, dist, ~0, QueryTriggerInteraction.Collide);
-                for (int i = 0; i < n; i++) Consider(_castBuf[i].collider, _castBuf[i].point == Vector3.zero ? tip : _castBuf[i].point);
+                int n = Physics.SphereCastNonAlloc(previousTip, _castR, d / dist, _castBuf, dist, ~0, QueryTriggerInteraction.Collide);
+                for (int i = 0; i < n; i++) Consider(_castBuf[i].collider, _castBuf[i].point == Vector3.zero ? tip : _castBuf[i].point, previousTip, tip);
             }
             int m = Physics.OverlapSphereNonAlloc(tip, _castR, _overBuf, ~0, QueryTriggerInteraction.Collide);
-            for (int i = 0; i < m; i++) Consider(_overBuf[i], tip);
+            for (int i = 0; i < m; i++) Consider(_overBuf[i], tip, previousTip, tip, frame == null || moving);
 
             var tmp = _contactPrev; _contactPrev = _contactNow; _contactNow = tmp;
-            _lastTip = tip;
+            _lastTip = sample;
 
             if (Time.time > _pruneAt) PruneCooldowns();
         }
 
-        void Consider(Collider col, Vector3 point)
+        void Consider(Collider col, Vector3 point, Vector3 previousTip, Vector3 tip, bool allowHit = true)
         {
             if (col == null) return;
             var t = col.transform;
@@ -279,10 +313,15 @@ namespace Podz
             if (PlayerRig.I != null && t.IsChildOf(PlayerRig.I.transform)) return;
             var target = col.GetComponentInParent<IHittable>();
             if (target == null) return;
+            if (Type == ToolType.Net && target is HitZone zone && zone.Owner is Mushroom mushroom)
+            {
+                if (allowHit && _contactNow.Add(mushroom.GetHashCode())) TryCatchMushroom(mushroom, previousTip, tip);
+                return;
+            }
             int id = ((Component)target).GetHashCode();
             if (_contactNow.Contains(id)) return;
             _contactNow.Add(id);
-            if (_contactPrev.Contains(id)) return; // касание продолжается — это не новый удар
+            if (!allowHit || _contactPrev.Contains(id)) return; // касание продолжается — это не новый удар
             if (_cooldown.TryGetValue(id, out var last) && Time.time - last < 0.25f) return;
             _cooldown[id] = Time.time;
 
@@ -295,6 +334,40 @@ namespace Podz
             if (Holder != null && Tools.InDungeon && Rays.Blocked(Holder.transform.position, point, transform)) return;
             InteractionFeedback.Emit(point,Holder);
             target.OnToolHit(h);
+        }
+
+        void TryCatchMushroom(Mushroom mushroom, Vector3 previousTip, Vector3 tip)
+        {
+            var cap = mushroom.CaptureCap;
+            if (mushroom.Dead || cap == null || !cap.enabled || (tip - previousTip).sqrMagnitude <= .000001f) return;
+
+            var center = cap.transform.TransformPoint(cap.center);
+            var normal = BladeNormal.normalized;
+            float previousHeight = Vector3.Dot(previousTip - center, normal);
+            float height = Vector3.Dot(tip - center, normal);
+            if (normal.y <= 0f || previousHeight <= 0f || height > 0f)
+            {
+                if (TipVelocity.sqrMagnitude >= .25f && (normal.y <= 0f || TipVelocity.normalized.y >= -.5f))
+                    mushroom.ShowNetDirectionHint();
+                return;
+            }
+
+            // Fit the cap box in the opening at the instant the hoop passes its centre.
+            var opening = Vector3.Lerp(previousTip, tip, previousHeight / (previousHeight - height));
+            if (Holder != null && Tools.InDungeon && Rays.Blocked(Holder.transform.position, opening, transform)) return;
+            float radius = (NetRimRadius * Mathf.Cos(Mathf.PI / 14f) - NetRimHalfWidth)
+                * Mathf.Min(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z));
+            bool inside = true;
+            Vector3 half = cap.size * .5f;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = cap.center + new Vector3((i & 1) == 0 ? -half.x : half.x,
+                    (i & 2) == 0 ? -half.y : half.y, (i & 4) == 0 ? -half.z : half.z);
+                var projection = Vector3.ProjectOnPlane(cap.transform.TransformPoint(corner) - opening, normal);
+                if (projection.sqrMagnitude > radius * radius) { inside = false; break; }
+            }
+
+            mushroom.TryNetCatch(TipVelocity, inside);
         }
 
         /// <summary>Чистим кеш кулдаунов — иначе в нём копились бы id уже удалённых монстров.</summary>

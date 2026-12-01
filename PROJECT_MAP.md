@@ -16,6 +16,15 @@
 | ScriptableObject | Файл `.asset`, например `RuntimeAssets` | Один щелчок в Project. В Inspector доступны ссылки, цены и прочие данные, объявленные сериализованными. |
 | Объект Play Mode | Экземпляр, созданный скриптом или клонированный из префаба | Подходит для проверки. **Изменения объектов во время Play Mode обычно исчезают после Stop.** Для постоянной правки меняйте исходный prefab, сцену, конфигурацию или код. Изменения самого ассета через Project могут сохраниться и во время Play Mode. |
 
+## Точки входа в актуальную версию
+
+- [Арена четвёртого этажа](Assets/Game/Dungeon/Floor04_DragonLair/Environment/BuriedKingdom/BuriedKingdom.prefab)
+- [Фазы и атаки красного дракона](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/Dragon.cs)
+- [Панель финала и статистика](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonAdventure.cs)
+- [Текст истории и титров](Assets/Game/Resources/DragonEndingText.json)
+- [Аватар охотника и крепления](Assets/Game/Resources/Hunter/HunterAvatar.prefab)
+- [Поза рук и обзор от первого лица](Assets/Game/Player/HunterAvatar.cs)
+
 ## Реальное дерево Assets
 
 Ниже показаны папки и важные файлы. Повторяющиеся `.meta`, меши, материалы и варианты с одинаковой структурой сокращены. Их GUID сохраняют связи между ассетами. Перемещайте ресурсы через Unity Project, чтобы не потерять `.meta`.

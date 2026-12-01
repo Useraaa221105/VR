@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Podz
@@ -6,7 +6,7 @@ namespace Podz
     public enum ItemId
     {
         SlimeJelly, MushroomLegs, MandrakeRoot, BasiliskMeat, ShellfishMeat, MimicMeat, DragonMeat,
-        Cabbage, Potato, Carrot, Onion
+        Cabbage, Potato, Carrot, Onion, DragonScale
     }
 
     public enum PrepKind { None, Knife, Cleaver, Hammer, WashOnly, WashThenKnife, Grill }
@@ -35,6 +35,7 @@ namespace Podz
             { ItemId.Cabbage,      new ItemInfo { Name = "Капуста",           Color = new Color(0.55f, 0.85f, 0.4f), Prep = PrepKind.Knife, Hits = 3, PrepText = "нашинковать (3 реза)" } },
             { ItemId.Potato,       new ItemInfo { Name = "Картофель",         Color = new Color(0.8f, 0.68f, 0.45f), Prep = PrepKind.Knife, Hits = 2, PrepText = "нарезать (2 реза)" } },
             { ItemId.Carrot,       new ItemInfo { Name = "Морковь",           Color = new Color(1f, 0.5f, 0.1f), Prep = PrepKind.Knife, Hits = 2, PrepText = "нарезать (2 реза)" } },
+            { ItemId.DragonScale, new ItemInfo { Name = "Обратная чешуя", Color = new Color(.86f,.58f,.18f), PrepText = "Памятный трофей" } },
             { ItemId.Onion,        new ItemInfo { Name = "Лук",               Color = new Color(0.9f, 0.85f, 0.75f), Prep = PrepKind.Knife, Hits = 2, PrepText = "нарезать (2 реза)" } },
         };
 

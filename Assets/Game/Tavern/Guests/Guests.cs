@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
@@ -161,6 +161,7 @@ namespace Podz
         public void OnPaid(Guest g, int coins, int tip, bool perfect)
         {
             if (g == null || !Guests.Contains(g) || GameFlow.I == null || (GameFlow.I.State != DayState.Open && GameFlow.I.State != DayState.Closing && GameFlow.I.State != DayState.Credits) || !g.ClaimPayment()) return; // защита оплаты, не только защита повторного звонка
+            DragonAdventure.Order();
             Served++; Earned += coins + tip; Tips += tip;
             int before = Wallet.Coins;
             Wallet.Add(coins + tip);

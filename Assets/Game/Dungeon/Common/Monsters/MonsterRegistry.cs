@@ -1,10 +1,10 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
 namespace Podz
 {
-    public enum DeathReason { Captured, Ruined, Despawned }
+    public enum DeathReason { Captured, Ruined, Despawned, DragonDefeated }
 
     /// <summary>
     /// Реестр («кеш») живых монстров. Монстр попадает сюда при спавне и ОБЯЗАТЕЛЬНО удаляется при смерти:

@@ -1,0 +1,347 @@
+﻿using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Podz
+{
+    [Serializable]
+    public sealed class AdventureStats
+    {
+        public float active, dragonTotal, winningTime, best;
+        public int floors, deaths, collected, spoiled, attempts, victories, income, expenses, dishes, orders;
+        public int[] hunts = new int[7];
+        public void Hunt(MonsterKind kind)
+        {
+            if(hunts==null || hunts.Length<7)Array.Resize(ref hunts,7);
+            hunts[(int)kind]++;
+        }
+    }
+
+    public sealed class DragonAdventure : MonoBehaviour
+    {
+        [Serializable]
+        sealed class EndingText
+        {
+            public string[] story;
+            public string credits;
+        }
+
+        public static DragonAdventure I { get; private set; }
+        static AdventureStats Stats
+        {
+            get
+            {
+                var flow=GameFlow.I;
+                if(flow==null || flow.Save==null || flow.TavernPreview)return null;
+                if(flow.Save.adventure==null)flow.Save.adventure=new AdventureStats();
+                return flow.Save.adventure;
+            }
+        }
+
+        float fightSeconds, checkpoint;
+        bool fighting, deathPanel;
+        int confirmed = -1;
+        Transform panel;
+        TextMesh warning;
+        readonly List<GameObject> hiddenHud=new List<GameObject>();
+        EndingText copy;
+        Material storyImage;
+        readonly Color buttonColor=new Color(.13f,.29f,.30f);
+
+        void Awake()
+        {
+            I=this;
+            var text=Resources.Load<TextAsset>("DragonEndingText");
+            if(text!=null)copy=JsonUtility.FromJson<EndingText>(text.text);
+            GameEvents.DragonVictory+=Win;
+            GameEvents.MonsterDied+=MonsterResult;
+            GameEvents.LootGained+=Loot;
+        }
+
+        void OnDestroy()
+        {
+            GameEvents.DragonVictory-=Win;
+            GameEvents.MonsterDied-=MonsterResult;
+            GameEvents.LootGained-=Loot;
+            RestoreHud();
+            if(storyImage!=null)Destroy(storyImage);
+            if(I==this)I=null;
+        }
+
+        void Update()
+        {
+            var stats=Stats;
+            if(stats==null || DTime.Paused || !(Application.isFocused || Application.isBatchMode))return;
+            if(!panel && (Fader.I==null || !Fader.I.Busy))
+            {
+                stats.active+=DTime.Delta;
+                if(fighting){fightSeconds+=DTime.Delta;stats.dragonTotal+=DTime.Delta;}
+            }
+            if(Time.unscaledTime<checkpoint)return;
+            checkpoint=Time.unscaledTime+45;
+            GameFlow.I.SaveNow();
+        }
+
+        void OnApplicationPause(bool paused){if(paused && Stats!=null)GameFlow.I.SaveNow();}
+        void OnApplicationQuit(){if(Stats!=null)GameFlow.I.SaveNow();}
+        public void Visit(int level){var s=Stats;if(s!=null)s.floors|=1<<(level-1);}
+        public void EndVisit(){fighting=false;fightSeconds=0;Close();}
+        public void BeginDragonAttempt()
+        {
+            if(fighting)return;
+            var s=Stats;
+            if(s==null)return;
+            fighting=true;fightSeconds=0;s.attempts++;
+        }
+        public void RecordDeath()
+        {
+            var s=Stats;
+            if(s!=null)s.deaths++;
+            fighting=false;
+            GameFlow.I?.SaveNow();
+        }
+        static void MonsterResult(Monster monster,DeathReason reason)
+        {
+            var s=Stats;if(s==null)return;
+            if(reason==DeathReason.Captured || reason==DeathReason.DragonDefeated)s.Hunt(monster.Kind);
+            if(reason==DeathReason.Ruined)s.spoiled++;
+        }
+        static void Loot(ItemId item,int count){var s=Stats;if(s!=null && item!=ItemId.DragonScale)s.collected+=count;}
+        public static void Money(int delta){var s=Stats;if(s==null)return;if(delta>0)s.income+=delta;else s.expenses-=delta;}
+        public static void Spoil(int count){var s=Stats;if(s!=null)s.spoiled+=count;}
+        public static void Dish(){var s=Stats;if(s!=null)s.dishes++;}
+        public static void Order(){var s=Stats;if(s!=null)s.orders++;}
+
+        void Win(Dragon dragon)
+        {
+            var s=Stats;
+            if(s!=null)
+            {
+                s.victories++;
+                if(fighting)
+                {
+                    s.winningTime=fightSeconds;
+                    if(s.best<=0 || fightSeconds<s.best)s.best=fightSeconds;
+                }
+                fighting=false;
+                GameFlow.I.SaveNow();
+            }
+            deathPanel=false;
+            ShowStory(0);
+        }
+
+        void RestoreHud()
+        {
+            foreach(var element in hiddenHud)if(element!=null)element.SetActive(true);
+            hiddenHud.Clear();
+        }
+        void HideHud(PlayerRig rig)
+        {
+            void Hide(Component component)
+            {
+                if(component==null || !component.gameObject.activeSelf || component.gameObject==rig.Cam.gameObject)return;
+                hiddenHud.Add(component.gameObject);
+                component.gameObject.SetActive(false);
+            }
+            Hide(rig.Cam.GetComponentInChildren<HudPanel>());
+            Hide(rig.Cam.GetComponentInChildren<Hotbar>());
+            Hints.Clear();
+        }
+        void Close()
+        {
+            RestoreHud();
+            if(panel!=null){panel.gameObject.SetActive(false);Destroy(panel.gameObject);}
+            panel=null;warning=null;confirmed=-1;
+        }
+
+        static readonly float[] panelTurns={0,30,-30,60,-60,90,-90,125,-125,180};
+        readonly RaycastHit[] panelHits=new RaycastHit[16];
+        Vector3 FindPanelDirection(PlayerRig rig,DungeonManager dungeon,Vector3 forward)
+        {
+            var dragon=dungeon.WorldRoot.GetComponentInChildren<Dragon>();
+            var dragonVisuals=dragon!=null?dragon.GetComponentsInChildren<MeshRenderer>():Array.Empty<MeshRenderer>();
+            foreach(float turn in panelTurns){
+                var direction=Quaternion.AngleAxis(turn,Vector3.up)*forward;
+                var side=Vector3.Cross(Vector3.up,direction);
+                bool clear=true;
+                for(int row=-1;row<=1 && clear;row++)
+                    for(int column=-1;column<=1 && clear;column++){
+                        var delta=direction*.75f+side*(column*.50f)+Vector3.up*(row*.38f-.10f);
+                        var ray=new Ray(rig.HeadPos,delta.normalized);
+                        int hits=Physics.RaycastNonAlloc(ray,panelHits,delta.magnitude,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+                        if(hits==panelHits.Length){clear=false;break;}
+                        for(int i=0;i<hits;i++){
+                            if(panelHits[i].transform.IsChildOf(rig.transform))continue;
+                            clear=false;break;
+                        }
+                        if(!clear)break;
+                        foreach(var visual in dragonVisuals)
+                        {
+                            if(!visual.enabled || visual.name.Contains("Body") && visual.transform.GetComponent<HitZone>()!=null)continue;
+                            if(visual.bounds.IntersectRay(ray,out float distance) && distance<delta.magnitude){clear=false;break;}
+                        }
+                    }
+                if(clear)return direction;
+            }
+            return dragon!=null && Vector3.Dot(dragon.transform.position-rig.HeadPos,forward)>0?-forward:forward;
+        }
+
+        void Open(string title,string body)
+        {
+            Close();
+            var rig=PlayerRig.I;
+            var dungeon=DungeonManager.I;
+            if(rig==null || dungeon==null || dungeon.WorldRoot==null)return;
+            var forward=Vector3.ProjectOnPlane(rig.Cam.transform.forward,Vector3.up).normalized;
+            if(forward.sqrMagnitude<.1f)forward=Vector3.forward;
+            var direction=FindPanelDirection(rig,dungeon,forward);
+            var root=new GameObject("DragonEndingPanel");
+            panel=root.transform;panel.SetParent(dungeon.WorldRoot,true);
+            panel.SetPositionAndRotation(rig.HeadPos+direction*.74f+Vector3.down*.10f,Quaternion.LookRotation(direction));
+            panel.localScale=Vector3.one*.81f;
+            HideHud(rig);
+            if(Vector3.Dot(direction,forward)<.9f)Hints.Show("Повернись к итоговой панели",HintPri.Action,3);
+            Prim.Cube("Фон", panel, new Vector3(0,0,.05f),new Vector3(1.48f,1.12f,.045f),new Color(.045f,.085f,.10f),false);
+            Prim.Text(panel,new Vector3(0,.475f,-.015f),title,.061f,new Color(1,.79f,.39f));
+            Prim.Text(panel,new Vector3(-.65f,.394f,-.018f),body,.037f,Color.white,TextAnchor.UpperLeft);
+        }
+
+        Pressable Button(string title,float x,float y,Action action,float width=.64f)
+        {
+            return Pressable.Create(title,panel,new Vector3(x,y,-.01f),buttonColor,action,new Vector3(width,.085f,.06f),.034f);
+        }
+
+        void ShowStory(int index)
+        {
+            var pages=copy?.story;
+            if(pages==null || index>=pages.Length){ShowResults();return;}
+            Open("Легенда подземелья",pages[index]);
+            if(panel==null)return;
+            if(storyImage==null)
+            {
+                var image=Resources.Load<Texture2D>("DragonEndingBackdrop");
+                var shader=Shader.Find("Universal Render Pipeline/Unlit");
+                if(image!=null && shader!=null)
+                {
+                    storyImage=new Material(shader);
+                    storyImage.SetTexture("_BaseMap",image);
+                }
+            }
+            if(storyImage!=null)
+            {
+                var card=GameObject.CreatePrimitive(PrimitiveType.Quad);
+                card.name="Кадр Погребённого королевства";
+                var collider=card.GetComponent<Collider>();collider.enabled=false;Destroy(collider);
+                card.transform.SetParent(panel,false);
+                card.transform.localPosition=new Vector3(0,-.045f,.004f);
+                card.transform.localScale=new Vector3(.72f,.42f,1);
+                card.GetComponent<MeshRenderer>().sharedMaterial=storyImage;
+            }
+            Button("Далее",-.36f,-.42f,()=>ShowStory(index+1));
+            Button("Пропустить",.36f,-.42f,ShowResults);
+        }
+
+        static string Duration(float seconds)
+        {
+            int n=Mathf.FloorToInt(seconds);
+            return $"{n/60} мин {n%60:00} с";
+        }
+
+        public void ShowResults()
+        {
+            deathPanel=false;
+            var s=Stats ?? new AdventureStats();
+            var visited=new List<string>();
+            for(int i=0;i<4;i++)if((s.floors&(1<<i))!=0)visited.Add((i+1).ToString());
+            string scale=GameFlow.I!=null && GameFlow.I.Save.dragonScaleCollected?"в профиле":"собери на площади";
+            Open("Легенда подземелья",
+                $"Покоритель подземелья\n"+
+                $"Активное время {Duration(s.active)}   Этажи {string.Join(", ",visited)}\n"+
+                $"Смерти {s.deaths}   Собрано {s.collected}   Испорчено {s.spoiled}\n"+
+                $"Дракон: попыток {s.attempts}   Побед {s.victories}\n"+
+                $"Победный бой {Duration(s.winningTime)}   Лучший {Duration(s.best)}\n"+
+                $"Всего против дракона {Duration(s.dragonTotal)}\n"+
+                $"Доход {s.income}   Расход {s.expenses}   Баланс {Wallet.Coins}\n"+
+                $"Блюд {s.dishes}   Заказов {s.orders}\n"+
+                $"Обратная чешуя — {scale}\n"+
+                "Статистика с начала учёта.");
+            Button("Охоты",-.36f,-.272f,ShowHunts);
+            Button("Титры",.36f,-.272f,ShowCredits);
+            Button("Куда дальше",-.36f,-.405f,ShowRoutes);
+            Button("Вернуться к добыче",.36f,-.405f,Close);
+        }
+
+        void ShowHunts()
+        {
+            var s=Stats ?? new AdventureStats();
+            string[] names={"Слайм","Ходячий гриб","Мандрагора","Василиск","Живые доспехи","Мимик","Красный дракон"};
+            var rows=new List<string>();
+            for(int i=0;i<names.Length;i++)rows.Add(names[i]+"   "+(s.hunts!=null && i<s.hunts.Length?s.hunts[i]:0));
+            Open("Успешные охоты",string.Join("\n",rows));
+            Button("К итогам",0,-.405f,ShowResults);
+        }
+
+        void ShowCredits()
+        {
+            Open("Титры",copy?.credits ?? "Подземелье вкусностей");
+            Button("К итогам",-.36f,-.405f,ShowResults);
+            Button("Куда дальше",.36f,-.405f,ShowRoutes);
+        }
+
+        void ShowRoutes()
+        {
+            Open("Куда дальше","Покоритель подземелья");
+            Button("Таверна",-.36f,.18f,()=>Choose(0));
+            Button("Верхние пещеры",.36f,.18f,()=>Choose(1));
+            Button("Заросшие руины",-.36f,.04f,()=>Choose(2));
+            Button("Затерянная крепость",.36f,.04f,()=>Choose(3));
+            Button("Повторить бой",-.36f,-.10f,()=>Choose(4));
+            Button("Вернуться к добыче",.36f,-.10f,Close);
+            warning=Prim.Text(panel,new Vector3(0,-.265f,-.022f),"",.034f,new Color(1,.71f,.38f));
+            Button("К итогам",0,-.435f,ShowResults);
+        }
+
+        public void ShowDeath()
+        {
+            deathPanel=true;
+            BestiaryCard.ForceClose();
+            Open("Попытка окончена","Половина рюкзака потеряна.\nВыбери, где продолжить приключение.");
+            Button("Повторить бой",-.36f,-.34f,()=>Choose(4));
+            Button("Таверна",.36f,-.34f,()=>Choose(0));
+        }
+
+        void Choose(int level)
+        {
+            var d=DungeonManager.I;
+            if(d==null || !d.InDungeon || Fader.I.Busy)return;
+            if(level>0 && !DungeonManager.CanEnter(level,true))return;
+            if(!deathPanel && confirmed!=level)
+            {
+                int drops=0;bool trophy=false;
+                foreach(var loot in DungeonLoot.All)
+                {
+                    if(loot==null || !loot.transform.IsChildOf(d.WorldRoot))continue;
+                    if(loot.Id==ItemId.DragonScale)trophy=true;
+                    else drops+=loot.Amount;
+                }
+                if(drops>0 || trophy)
+                {
+                    confirmed=level;
+                    if(warning!=null)warning.text=$"На земле осталось {drops} шт. добычи."+
+                        (trophy?"\nЧешуя будет доступна после следующей победы.":"")+"\nНажми ещё раз, чтобы уйти.";
+                    return;
+                }
+            }
+            GameFlow.I?.SaveNow();
+            bool wasDeath=deathPanel;
+            deathPanel=false;Close();
+            if(level==0)d.Exit(wasDeath);
+            else
+            {
+                if(wasDeath)PlayerRig.I.Health.Revive();
+                d.Enter(level);
+            }
+        }
+    }
+}
+

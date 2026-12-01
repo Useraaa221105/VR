@@ -17,7 +17,10 @@ namespace Podz
             return g;
         }
 
-        public bool CanGrab(HandController hand) => Active && _hand == null && Owner != null && !Owner.Dead;
+        internal System.Predicate<HandController> GrabFilter;
+
+        public bool CanGrab(HandController hand) => Active && _hand == null && Owner != null && !Owner.Dead &&
+            (GrabFilter == null || GrabFilter(hand));
         public void Grab(HandController hand) { _hand = hand; _startHand = hand.transform.position; Owner.OnGrab(this, hand); }
 
         public void Release(HandController hand, Vector3 v)

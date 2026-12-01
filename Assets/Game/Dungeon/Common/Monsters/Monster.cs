@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Podz
@@ -153,7 +153,7 @@ namespace Podz
             float dt = DTime.Delta;
             if (_stateLabel != null)
             {
-                bool near = HintsToggle.On && DistToPlayer < 9f && !BestiaryCard.Open; // над карточкой бестиария подписи не видны
+                bool near = !Disguised && HintsToggle.On && DistToPlayer < 9f && !BestiaryCard.Open; // над карточкой бестиария подписи не видны
                 if (_stateLabel.gameObject.activeSelf != near) _stateLabel.gameObject.SetActive(near);
                 if (_stateLabel.text != State) _stateLabel.text = State;
                 Prim.FaceTo(_stateLabel.transform, P.HeadPos);
@@ -167,12 +167,22 @@ namespace Podz
             }
             // Ждущие не являются физической стеной; попадания/ручной захват работают и по trigger.
             if (_cache != null && Kind != MonsterKind.Dragon)
-                foreach (var c in _cache.Colliders) if (c != null) c.isTrigger = !AttackGate.Holds(this);
+            {
+                bool trigger = !AttackGate.Holds(this);
+                foreach (var c in _cache.Colliders)
+                    if (c != null && c.isTrigger != trigger) c.isTrigger = trigger;
+            }
             StateTime += dt;
+            _deferGlow = Kind != MonsterKind.Dragon;
             Tick(dt);
-            if (!Dead && Hunt().Strike) Window();
+            if (!Dead && (Kind == MonsterKind.Dragon ? Hunt().Strike : ExtraStrikeGlow)) Window();
+            if (_deferGlow)
+            {
+                _deferGlow = false;
+                if (!Dead) ApplyGlow();
+            }
             if (_bar != null && _barFrame != Time.frameCount && _bar.gameObject.activeSelf) { _bar.gameObject.SetActive(false); WindowLeft = 0; }
-            if (!Dead && !Bestiary.Seen(Kind) && DistToPlayer < CardDistance && CanSeePlayer(CardDistance)) Bestiary.MarkSeen(Kind);
+            if (!Dead && !Disguised && !Bestiary.Seen(Kind) && DistToPlayer < CardDistance && CanSeePlayer(CardDistance)) Bestiary.MarkSeen(Kind);
         }
 
         /// <summary>С какого расстояния открывается карточка бестиария при первой встрече (большие монстры — дальше).</summary>
@@ -257,7 +267,10 @@ namespace Podz
         /// <summary>Какой свет сейчас у монстра (для автотеста и карточки).</summary>
         public Light3 LightNow { get; private set; }
         protected virtual bool Disguised => false;
+        protected virtual bool ExtraStrikeGlow => false;
         Light _lamp;
+        bool _deferGlow;
+        Color _appliedGlow;
         Color _prevGlow;
 
         protected void Glow(Color c)
@@ -265,7 +278,14 @@ namespace Podz
             if (c == Color.black && !Disguised) c = SafeGreen;
             _glow = c;
             LightNow = c == SafeGreen ? Light3.Green : c == StrikeYellow ? Light3.Yellow : c == DangerRed ? Light3.Red : c == Color.black ? Light3.None : LightNow;
-            if (_cache == null) return;
+            if (!_deferGlow) ApplyGlow();
+        }
+
+        void ApplyGlow()
+        {
+            if (_cache == null || (_lamp != null && Kind != MonsterKind.Dragon && _appliedGlow == _glow)) return;
+            var c = _glow;
+            _appliedGlow = c;
             for (int i = 0; i < _rends.Count; i++) if (_rends[i] != null) Prim.SetEmission(_rends[i], c * (LightNow==Light3.Yellow ? .28f : LightNow==Light3.Red ? .18f : .045f));
             if (_lamp == null)
             {
@@ -290,11 +310,21 @@ namespace Podz
         // ---------- движение (без NavMesh: прямое управление + проверка стен SphereCast) ----------
         static readonly RaycastHit[] _hits = new RaycastHit[12];
 
+        float _walkingSpeed;
+        int _walkFrame = -2;
+
         protected bool Move(Vector3 dir, float speed, float dt)
         {
             dir = Flat(dir);
             if (dir.sqrMagnitude < 1e-4f) return true;
             dir.Normalize();
+            if (Kind != MonsterKind.Dragon)
+            {
+                if (Time.frameCount > _walkFrame + 1) _walkingSpeed = 0f;
+                _walkFrame = Time.frameCount;
+                _walkingSpeed = Mathf.MoveTowards(_walkingSpeed, speed, speed * dt / .15f);
+                speed = _walkingSpeed;
+            }
             float dist = speed * dt;
             var origin = transform.position + Vector3.up * Mathf.Min(0.3f, Height * 0.5f);
             int n = Physics.SphereCastNonAlloc(origin, Radius * 0.9f, dir, _hits, dist + 0.08f, ~0, QueryTriggerInteraction.Ignore);
@@ -304,6 +334,7 @@ namespace Podz
                 if (t.IsChildOf(transform)) continue;
                 if (P != null && t.IsChildOf(P.transform)) continue;
                 if (_hits[i].distance <= 0f) continue;
+                _walkingSpeed = 0f;
                 return false;
             }
             transform.position += dir * dist;
@@ -374,7 +405,9 @@ namespace Podz
         }
 
         /// <summary>Единственная точка смерти монстра. Чистит всё, что на него ссылается.</summary>
-        public void Die(DeathReason reason)
+        public void Die(DeathReason reason) => ResolveDefeat(reason, false);
+
+        protected void ResolveDefeat(DeathReason reason, bool keepBody)
         {
             if (Dead) return;
             Dead = true;
@@ -382,7 +415,7 @@ namespace Podz
             GameEvents.RaiseMonsterDied(this, reason); // DungeonManager / BestiaryCard убирают его из своих списков
             Cleanup();
             Debug.Log($"[Monster] {name} удалён ({reason}). Живых в реестре: {MonsterRegistry.AliveCount}, в кеше: {MonsterRegistry.CacheCount}");
-            Destroy(gameObject);
+            if (!keepBody) Destroy(gameObject);
         }
 
         void Cleanup()

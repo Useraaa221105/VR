@@ -1,8 +1,5 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.XR;
-using InputDevice = UnityEngine.XR.InputDevice;
-using CommonUsages = UnityEngine.XR.CommonUsages;
 
 namespace Podz
 {
@@ -24,6 +21,7 @@ namespace Podz
             if (!HasSavedModel || !_savedBody.transform.IsChildOf(transform) || !_savedVisual.IsChildOf(transform))
                 throw new System.InvalidOperationException("Slime: повреждены ссылки сохранённой модели. Проверьте prefab.");
             _col = _savedBody; _body = _savedBody.transform;
+            _visualRest = _savedVisual.localScale;
             Height = _savedBody.bounds.size.y;
             Radius = .22f * Mathf.Max(_savedBody.bounds.size.x, _savedBody.bounds.size.z) / .4f;
             // PropertyBlock не сериализуется Unity. Сохранённые цвета читаем из реальных материалов
@@ -36,6 +34,7 @@ namespace Podz
                     material.HasProperty("_Color") ? material.GetColor("_Color") : Color.white;
                 Prim.SetColor(renderer, color);
             }
+            BuildFaceGrip();
             return true;
         }
 
@@ -43,10 +42,18 @@ namespace Podz
         Transform _body;
         Vector3 _from, _to;
         float _floorY;
+        Vector3 _visualRest;
+        float _compression;
         int _shake;
+        MonsterGrabPoint _faceGrip;
+        HandController _faceHand;
+        Vector3 _gripStart;
+        const float SafeHeadDistance = .25f;
+        const float DetachTravel = .18f;
         float _stunnedAt = -10f;
-        public const float StunTime = 3f; // пункт 12: окно «Оглушён» 3 с
-        [SerializeField, Min(0)] float stunTime = StunTime;
+        public const float StunTime = 2f;
+        public const float MinimumSpatulaSpeed = 1.5f;
+        static readonly float HorizontalBladeDot = Mathf.Cos(45f * Mathf.Deg2Rad);
 
         protected override void Build()
         {
@@ -55,10 +62,12 @@ namespace Podz
             _col = b.GetComponent<Collider>(); _body = b.transform;
             HitZone.Add(b, this, Zone.Body);
             Prim.Cube("Core", transform, new Vector3(0, 0.2f, 0.12f), Vector3.one * 0.12f, new Color(0.1f, 0.45f, 0.15f), false);
+            BuildFaceGrip();
         }
 
         protected override void Tick(float dt)
         {
+            AnimateBody(dt);
             switch (State)
             {
                 case "Покой":
@@ -75,11 +84,9 @@ namespace Podz
                     break;
                 case "Готовится":
                     Telegraph();
-                    Face(ToPlayerFlat, dt);
                     if (StateTime > 1f)
                     {
                         _from = transform.position; _floorY = _from.y;
-                        _to = P.HeadPos - Vector3.up * 0.2f;
                         SetState("Прыжок");
                     }
                     break;
@@ -89,43 +96,58 @@ namespace Podz
                     float t = Mathf.Clamp01(StateTime / 0.5f);
                     var p = Vector3.Lerp(_from, _to, t);
                     p.y += Mathf.Sin(t * Mathf.PI) * 0.5f;
+                    if (Rays.Blocked(transform.position, p, transform))
+                    {
+                        _from = transform.position;
+                        SetState("Падает");
+                        break;
+                    }
                     transform.position = p;
                     if (t >= 1f)
                     {
-                        if ((P.HeadPos - Vector3.up * 0.2f - _to).magnitude < 0.6f) { SetState("На лице"); _shake = 0; _col.enabled = false; Hints.Show("Слайм на лице! Схвати его рукой у лица (ПК: E ×3)", HintPri.Danger); }
+                        if ((P.HeadPos - Vector3.up * 0.2f - _to).magnitude < 0.6f) SetState("На лице");
                         else { _from = transform.position; SetState("Падает"); }
                     }
                     break;
                 }
                 case "На лице":
                 {
-                    var cam = P.Cam.transform;
-                    transform.position = cam.position + cam.forward * 0.15f - Vector3.up * 0.2f;
-                    DamagePlayer(Dmg.SlimePerSec * dt, "слайм душит (E ×3 — сорвать)");
-                    bool torn = HandTearing(XRNode.LeftHand, P.Left) || HandTearing(XRNode.RightHand, P.Right);
-                    if (!P.IsXR && DIn.Down(Key.E)) { _shake++; torn = _shake >= 3; }
-                    if (torn || StateTime > 6f)
+                    UpdateFacePose();
+                    DamagePlayer(Dmg.SlimePerSec * dt, IsXR ? "слайм душит — схвати метку и потяни от лица" : "слайм душит (E ×3 — сорвать)");
+                    if (Dead || State != "На лице") return;
+
+                    if (IsXR)
                     {
-                        var fwd = cam.forward; fwd.y = 0; fwd.Normalize();
-                        _from = cam.position + fwd * 0.9f; _floorY = P.transform.position.y;
-                        transform.position = _from;
-                        _col.enabled = true;
-                        SetState("Падает");
+                        if (_faceHand != null && CanDetach())
+                        {
+                            SetState("В руке");
+                            Hints.Show("Слайм оторван. Отпусти грип, чтобы уронить его", HintPri.Window);
+                        }
+                    }
+                    else
+                    {
+                        if (DIn.Down(Key.E)) _shake++;
+                        if (_shake >= 3 || StateTime > 6f)
+                            StartFalling(P.HeadPos + Flat(P.HeadForward).normalized * .9f);
                     }
                     break;
                 }
+                case "В руке":
+                    if (_faceHand == null) StartFalling(transform.position);
+                    else transform.position = _faceHand.transform.position - Vector3.up * .15f;
+                    break;
                 case "Падает":
                 {
                     var p = transform.position;
                     p.y = Mathf.MoveTowards(p.y, _floorY, 4f * dt);
                     transform.position = p;
-                    if (Mathf.Abs(p.y - _floorY) < 0.01f) { SetState("Оглушён"); Hints.Show("Слайм оглушён — бей лопаткой (ЛКМ или ПКМ)!", HintPri.Window); }
+                    if (Mathf.Abs(p.y - _floorY) < 0.01f) { SetState("Оглушён"); Hints.Show("Слайм оглушён — бей лопаткой плашмя сверху!", HintPri.Window); }
                     break;
                 }
                 case "Оглушён":
                     Window();
-                    WindowTimer(stunTime - StateTime, stunTime);
-                    if (StateTime > stunTime) SetState("Преследует");
+                    WindowTimer(StunTime - StateTime, StunTime);
+                    if (StateTime > StunTime) SetState("Преследует");
                     break;
             }
         }
@@ -136,32 +158,109 @@ namespace Podz
         {
             switch (State)
             {
-                case "На лице": return HuntStep.Of(2, 3, IsXR ? "Слайм на лице! Сорви его рукой (Grip у лица)!" : $"Слайм на лице! ЖМИ E 3 раза — сорви! ({_shake}/3)", null, false, true);
-                case "Оглушён": return HuntStep.Of(3, 3, $"Оглушён! Бей лопаткой ещё раз — {Lmb}!", _body, true);
+                case "На лице": return HuntStep.Of(2, 3, IsXR ? (_faceHand == null ? "Возьми метку перед лицом свободной рукой" : "Удерживай грип и потяни руку от лица") : $"Слайм на лице! ЖМИ E 3 раза — сорви! ({_shake}/3)", null, false, true);
+                case "В руке": return HuntStep.Of(2, 3, "Отпусти грип, чтобы уронить слайма", null, false, true);
+                case "Оглушён": return HuntStep.Of(3, 3, $"Оглушён! Повтори удар плашмя сверху — {Lmb}!", _body, true);
                 case "Готовится": case "Прыжок": case "Падает": return HuntStep.Of(2, 3, $"Сейчас прыгнет — шагни вбок или бей лопаткой ({Lmb})", _body, DistToPlayer < 2.5f);
                 default: return HuntStep.Of(2, 3, $"Ударь слайма лопаткой — {Lmb} (оглушишь)", _body, DistToPlayer < 2.5f);
             }
         }
 
-        bool HandTearing(XRNode node, HandController h)
+        void BuildFaceGrip()
         {
-            return P.IsXR && XRIn.Grip(node) > 0.6f && h.Held == null && Vector3.Distance(h.transform.position, P.HeadPos) < 0.35f;
+            var zone = Prim.Sphere("FaceGrip", transform, Vector3.zero, Vector3.one * .07f, new Color(.85f, 1f, .3f));
+            zone.AddComponent<SphereCollider>().isTrigger = true;
+            _faceGrip = MonsterGrabPoint.Add(zone, this, false);
+            _faceGrip.GrabFilter = hand => IsXR && State == "На лице" && hand != null && hand.Held == null &&
+                Vector3.Distance(hand.transform.position, P.HeadPos) >= SafeHeadDistance;
+            zone.SetActive(false);
+        }
+
+        void UpdateFacePose()
+        {
+            var cam = P.Cam.transform;
+            transform.position = cam.position + cam.forward * .15f - Vector3.up * .2f;
+            _faceGrip.transform.position = cam.TransformPoint(new Vector3(0f, -.16f, .40f));
+        }
+
+        Vector3 HandFromHead() =>
+            P.transform.InverseTransformVector(_faceHand.transform.position - P.HeadPos);
+
+        bool CanDetach()
+        {
+            var offset = HandFromHead();
+            // The hand and head are compared in tracking space, so moving the rig cannot pull the slime.
+            return Vector3.Dot(offset - _gripStart, _gripStart.normalized) >= DetachTravel;
+        }
+
+        public override void OnGrab(MonsterGrabPoint point, HandController hand)
+        {
+            if (point != _faceGrip || State != "На лице" || hand.Held != point) return;
+            _faceHand = hand;
+            _gripStart = HandFromHead();
+            Hints.Show("Держи грип и оттяни руку от лица", HintPri.Danger);
+        }
+
+        public override void OnGrabRelease(MonsterGrabPoint point, HandController hand, bool pulled)
+        {
+            if (point != _faceGrip || hand != _faceHand) return;
+            if (State == "В руке") StartFalling(hand.transform.position - Vector3.up * .15f);
+            else if (State == "На лице") Hints.Show("Грип отпущен — схвати метку и потяни снова", HintPri.Danger);
+            _faceHand = null;
+        }
+
+        void StartFalling(Vector3 from)
+        {
+            _floorY = P.transform.position.y;
+            transform.position = from;
+            SetState("Падает");
+        }
+
+        void ClearFaceGrip()
+        {
+            if (_faceGrip != null)
+            {
+                _faceGrip.ForceDrop();
+                _faceGrip.Active = false;
+                _faceGrip.gameObject.SetActive(false);
+            }
+            _faceHand = null;
         }
 
         public override void OnHit(HitInfo h, Zone zone)
         {
-            if (State == "Прыжок" || State == "На лице" || State == "Падает") return;
+            if (State == "Прыжок" || State == "На лице" || State == "В руке" || State == "Падает") return;
             if (h.Type == ToolType.Spatula)
             {
-                // ЛЮБОЙ удар лопаткой (ЛКМ сверху или ПКМ сбоку, плашмя или ребром) по оглушённому слайму = добыт.
-                // Не оглушён — удар лопаткой сбивает его с ног (оглушает), второй удар добывает. Лопаткой слайма не испортить.
-                if (h.Speed < 0.6f) return;
-                if (State == "Оглушён" && Time.time - _stunnedAt > 0.35f) { Capture(ItemId.SlimeJelly); return; }
-                if (State != "Оглушён")
+                if (h.Speed < MinimumSpatulaSpeed)
                 {
-                    SetState("Оглушён"); _stunnedAt = Time.time; // тот же взмах не должен сразу и добыть
-                    Hints.Show("Оглушил! Слайм светится золотым — бей лопаткой ещё раз (ЛКМ или ПКМ)", HintPri.Window, 3f);
+                    Hints.Show("Слишком слабо — ударь лопаткой не медленнее 1,5 м/с", HintPri.Error);
+                    return;
                 }
+                if (!h.Down)
+                {
+                    Hints.Show("Бей лопаткой сверху вниз", HintPri.Error);
+                    return;
+                }
+                if (h.Edge)
+                {
+                    Ruin("Удар ребром разбрызгал желе. Бей лопаткой плашмя сверху");
+                    return;
+                }
+                if (!h.Flat || Mathf.Abs(Vector3.Dot(h.BladeNormal.normalized, Vector3.up)) < HorizontalBladeDot)
+                {
+                    Hints.Show("Держи лопатку плашмя, ближе к горизонтали", HintPri.Error);
+                    return;
+                }
+                if (State == "Оглушён" && StateTime < StunTime)
+                {
+                    if (Time.time - _stunnedAt > 0.35f) Capture(ItemId.SlimeJelly);
+                    return;
+                }
+                SetState("Оглушён");
+                StateTime = 0f;
+                _stunnedAt = Time.time;
+                Hints.Show("Оглушил! Пока слайм светится, повтори удар плашмя сверху", HintPri.Window, StunTime);
                 return;
             }
             else if (h.IsHuntingTool && h.Speed >= 1f)
@@ -172,9 +271,45 @@ namespace Podz
         }
 
         // как бы слайм ни покинул лицо (сорван, упал, оглушён) — его коллайдер снова включается, иначе по нему не попасть
+        void AnimateBody(float dt)
+        {
+            if (_savedVisual == null) return;
+            float shape = State switch
+            {
+                "Готовится" => .28f * Mathf.Clamp01(StateTime),
+                "Прыжок" => -.22f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(StateTime / .5f)),
+                "Падает" => -.10f,
+                "Оглушён" => .26f,
+                "Преследует" => Mathf.Sin(DTime.Now * 13f) * .13f,
+                _ => Mathf.Sin(DTime.Now * 4f) * .05f
+            };
+            _compression = Mathf.Lerp(_compression, shape, 1f - Mathf.Exp(-18f * dt));
+            _savedVisual.localScale = Vector3.Scale(_visualRest,
+                new Vector3(1f + _compression * .55f, 1f - _compression, 1f + _compression * .55f));
+        }
+
         protected override void OnStateChanged(string from, string to)
         {
-            if (from == "На лице" && _col != null) _col.enabled = true;
+            if (to == "Готовится" && P != null) _to = P.HeadPos - Vector3.up * .2f;
+            if (to == "На лице")
+            {
+                _shake = 0;
+                _col.enabled = false;
+                UpdateFacePose();
+                _faceGrip.Active = IsXR;
+                _faceGrip.gameObject.SetActive(IsXR);
+                Hints.Show(IsXR ? "Слайм на лице! Схвати светлую метку перед собой свободной рукой" : "Слайм на лице! Нажми E три раза", HintPri.Danger);
+            }
+            else if (to == "В руке")
+            {
+                _faceGrip.Active = false;
+                _faceGrip.gameObject.SetActive(false);
+            }
+            else if (from == "На лице" || from == "В руке")
+            {
+                ClearFaceGrip();
+                if (_col != null) _col.enabled = true;
+            }
             // Необязательный назначенный звук только нового префаба; старый путь/баланс не меняется.
             if (to == "Оглушён" && _stunAudio != null && _stunSound != null) _stunAudio.PlayOneShot(_stunSound);
         }
@@ -185,6 +320,13 @@ namespace Podz
             if(State=="На лице" || State=="Прыжок")transform.position=new Vector3(transform.position.x,_floorY,transform.position.z);
             base.CancelAttack();
         }
-        protected override void OnPlayerDied() { if (_col != null) _col.enabled = true; SetState("Покой"); }
+        protected override void OnPlayerDied()
+        {
+            if (State == "На лице" || State == "В руке" || State == "Прыжок")
+                transform.position = new Vector3(transform.position.x, _floorY, transform.position.z);
+            SetState("Покой");
+        }
+
+        protected override void OnCleanup() => ClearFaceGrip();
     }
 }

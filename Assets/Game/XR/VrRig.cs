@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -126,24 +127,19 @@ namespace Podz
         {
             // кнопки, созданные после включения VR (новые этажи, магазин), подключаем к XRI порциями — без поиска по сцене
             for (int i = _pending.Count - 1; i >= 0; i--) { Bridge(_pending[i]); _pending.RemoveAt(i); }
-            // trigger по кнопке, на которую указывает луч/рука Near-Far Interactor, — нажатие (ТЗ: «trigger — действие»)
-            _trigL.Update(XRIn.Trigger(UnityEngine.XR.XRNode.LeftHand) > 0.6f);
-            _trigR.Update(XRIn.Trigger(UnityEngine.XR.XRNode.RightHand) > 0.6f);
-            if (_trigL.Down) PressHovered(LeftInteractor);
-            if (_trigR.Down) PressHovered(RightInteractor);
         }
 
-        Edge _trigL, _trigR;
-
-        static void PressHovered(NearFarInteractor it)
+        public static void PressHovered(HandController hand)
         {
+            if (!On) return;
+            var it = hand.IsLeft ? I.LeftInteractor : I.RightInteractor;
             if (it == null) return;
             var hovered = it.interactablesHovered;
             for (int i = 0; i < hovered.Count; i++)
             {
                 var c = hovered[i] as Component;
                 var p = c != null ? c.GetComponent<Pressable>() : null;
-                if (p == null) continue;
+                if (p == null || !p.Interactable) continue;
                 XriPresses++;
                 p.Press();
                 return;
@@ -158,13 +154,10 @@ namespace Podz
             if (p == null || p.GetComponent<XRSimpleInteractable>() != null) return;
             var col = p.GetComponent<Collider>();
             if (col == null) return;
-            var si = p.gameObject.AddComponent<XRSimpleInteractable>(); // коллайдер кнопки XRI находит сам
-            // нажатие: trigger (activate) по наведённой кнопке или grip (select) вплотную
-            si.activated.AddListener(_ => { XriPresses++; p.Press(); });
-            si.selectEntered.AddListener(_ => { XriPresses++; p.Press(); });
+            p.gameObject.AddComponent<XRSimpleInteractable>(); // Коллайдер для наведения луча.
         }
 
-        /// <summary>Автотест: нажать кнопку через XRI так же, как это сделает контроллер (activate/select).</summary>
+        /// <summary>Автотест: передать наведение через XRI и вызвать тот же путь нажатия, что у trigger.</summary>
         public bool DebugPressViaXri(Pressable p, bool left = false)
         {
             if (p == null) return false;
@@ -173,8 +166,11 @@ namespace Podz
             var it = left ? LeftInteractor : RightInteractor;
             if (si == null || it == null || Manager == null) return false;
             int before = XriPresses;
-            Manager.SelectEnter((UnityEngine.XR.Interaction.Toolkit.Interactors.IXRSelectInteractor)it, si);
-            Manager.SelectExit((UnityEngine.XR.Interaction.Toolkit.Interactors.IXRSelectInteractor)it, si);
+            var simulatedHover = !it.interactablesHovered.Contains(si);
+            if (simulatedHover) Manager.HoverEnter((IXRHoverInteractor)it, si);
+            var rig = GetComponent<PlayerRig>();
+            PressHovered(left ? rig.Left : rig.Right);
+            if (simulatedHover) Manager.HoverExit((IXRHoverInteractor)it, si);
             return XriPresses > before;
         }
     }

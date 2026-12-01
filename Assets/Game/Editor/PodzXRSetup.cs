@@ -33,14 +33,15 @@ namespace Podz.EditorTools
                 if (!per.HasSettingsForBuildTarget(g)) per.CreateDefaultSettingsForBuildTarget(g);
                 if (!per.HasManagerSettingsForBuildTarget(g)) per.CreateDefaultManagerSettingsForBuildTarget(g);
                 var gs = per.SettingsForBuildTarget(g);
-                // ASSUMPTION: на ПК шлем (Quest Link) запускается только по галочке в меню, чтобы без шлема не было ошибок OpenXR
-                gs.InitManagerOnStart = g == BuildTargetGroup.Android || EditorPrefs.GetBool("PodzVrLink", false);
+                // На Windows загрузчиком управляет выбранный режим запуска.
+                gs.InitManagerOnStart = g == BuildTargetGroup.Android;
                 XRPackageMetadataStore.AssignLoader(gs.Manager, typeof(OpenXRLoader).FullName, g);
                 EditorUtility.SetDirty(gs);
                 UnityEditor.XR.OpenXR.Features.FeatureHelpers.RefreshFeatures(g);
                 var ox = OpenXRSettings.GetSettingsForBuildTargetGroup(g);
                 if (ox == null) continue;
                 foreach (var f in ox.GetFeatures<OculusTouchControllerProfile>()) f.enabled = true;
+                foreach (var f in ox.GetFeatures<MetaQuestTouchPlusControllerProfile>()) f.enabled = true;
                 if (g == BuildTargetGroup.Android) foreach (var f in ox.GetFeatures<MetaQuestFeature>()) f.enabled = true;
                 EditorUtility.SetDirty(ox);
             }
@@ -54,6 +55,7 @@ namespace Podz.EditorTools
         {
             bool v = !EditorPrefs.GetBool(SimKey, false);
             EditorPrefs.SetBool(SimKey, v);
+            if (v) EditorPrefs.SetBool("PodzVrLink", false);
             Debug.Log(v ? "[Podz] При Play запустится XR Device Simulator (VR-режим без шлема)" : "[Podz] XR Device Simulator выключен — обычный режим ПК");
         }
 
@@ -65,7 +67,8 @@ namespace Podz.EditorTools
         {
             bool v = !EditorPrefs.GetBool("PodzVrLink", false);
             EditorPrefs.SetBool("PodzVrLink", v);
-            Setup();
+            if (v) EditorPrefs.SetBool(SimKey, false);
+            Debug.Log(v ? "[Podz] Quest Link для следующего Play (Windows x64)" : "[Podz] Quest Link выключен");
         }
 
         [MenuItem("Podz/6. VR через Quest Link на ПК (вкл-выкл)", true)]

@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
@@ -59,7 +59,7 @@ namespace Podz
                 transform.localPosition = _deskRest;
                 transform.localRotation = Quaternion.identity;
             }
-            _vis.enabled = xr;
+            _vis.enabled = xr && _rig.Avatar == null;
         }
 
         public void UpdatePose()
@@ -96,7 +96,7 @@ namespace Podz
             _trig.Update(XRIn.Trigger(Node) > 0.6f);
             if (_grip.Down) TryGrabNear();
             if (_grip.Up && Held != null) Release(Velocity);
-            if (_trig.Down) TryPressNear();
+            if (_trig.Down && !TryPressNear()) VrRig.PressHovered(this);
             if (!IsLeft)
             {
                 _sec.Update(XRIn.Secondary(Node));
@@ -171,14 +171,15 @@ namespace Podz
             if (best != null) Grab(best);
         }
 
-        void TryPressNear()
+        bool TryPressNear()
         {
             int n = Physics.OverlapSphereNonAlloc(transform.position, 0.1f, _cols, ~0, QueryTriggerInteraction.Collide);
             for (int i = 0; i < n; i++)
             {
                 var p = _cols[i].GetComponentInParent<Pressable>();
-                if (p != null) { p.Press(); return; }
+                if (p != null && p.Interactable) { p.Press(); return true; }
             }
+            return false;
         }
 
         // ================= общие =================
@@ -395,6 +396,17 @@ namespace Podz
         Vector3 AimPoint()
         {
             var cam = _rig.Cam.transform;
+            if (HeldTool != null && HeldTool.Type == ToolType.Cleaver &&
+                Rays.First(cam.position, cam.forward, 2.4f, _rig.transform, out var contact) &&
+                contact.collider.GetComponentInParent<Basilisk>() is Basilisk basilisk &&
+                basilisk.TryAimAtWeakNeck(cam.position, cam.forward, _rig.transform, out var neck))
+                return neck;
+            // A resting fortress monster can expose trigger hit zones to the hammer.
+            if (HeldTool?.Type == ToolType.Hammer &&
+                Rays.First(cam.position, cam.forward, 2.4f, _rig.transform, out var hammerContact) &&
+                hammerContact.collider.GetComponent<HitZone>() is HitZone zone &&
+                (zone.Owner is LivingArmor || (zone.Owner is Mimic && zone.Zone == Zone.Lid)))
+                return hammerContact.point;
             if (Rays.First(cam.position, cam.forward, 2.4f, _rig.transform, out var hit, false)) return hit.point;
             return cam.position + cam.forward * 1.2f;
         }
@@ -418,6 +430,29 @@ namespace Podz
         {
             Swinging = true;
             var tool = HeldTool;
+            if (tool != null && tool.Type == ToolType.Net)
+            {
+                var cam = _rig.Cam.transform;
+                var aim = AimPoint();
+                if (Rays.First(cam.position, cam.forward, 2.4f, _rig.transform, out var contact))
+                {
+                    var fungus = contact.collider.GetComponentInParent<Mushroom>();
+                    if (fungus != null && fungus.CaptureCap != null)
+                        aim = fungus.CaptureCap.transform.TransformPoint(fungus.CaptureCap.center);
+                }
+                var rotation = Quaternion.LookRotation(FlatForward(), Vector3.up);
+                var center = aim - rotation * tool.Tip.localPosition;
+                transform.SetPositionAndRotation(center + Vector3.up * .35f, rotation);
+                yield return new WaitForSeconds(.12f);
+                for (float t = 0; t < .20f; t += Time.deltaTime)
+                    {
+                        transform.position = center + Vector3.up * Mathf.Lerp(.35f, -.20f, t / .20f);
+                        yield return null;
+                    }
+                yield return new WaitForSeconds(.08f);
+                EndSwing();
+                yield break;
+            }
             var target = AimPoint() + Vector3.up * 0.05f;
             var f = FlatForward();
             var r = Vector3.Cross(Vector3.up, f);
@@ -437,6 +472,30 @@ namespace Podz
             Swinging = true;
             var tool = HeldTool;
             var f = FlatForward();
+            if (tool != null && tool.Type == ToolType.Cleaver &&
+                _rig.Left.Held is MonsterGrabPoint leaves && leaves.Owner is Mandrake mandrake &&
+                mandrake.CutZone != null && mandrake.CutZone.enabled)
+            {
+                var cam = _rig.Cam.transform;
+                if (mandrake.CutZone.Raycast(new Ray(cam.position, cam.forward), out var cut, 2.4f) &&
+                    !Rays.Blocked(cam.position, cut.point, _rig.transform))
+                {
+                    var rotation = Quaternion.LookRotation(f, Vector3.up) * Quaternion.Euler(0, 0, 90);
+                    var center = mandrake.CutZone.transform.TransformPoint(mandrake.CutZone.center)
+                        - rotation * tool.Tip.localPosition;
+                    var side = Vector3.Cross(Vector3.up, f);
+                    transform.SetPositionAndRotation(center + side * .45f, rotation);
+                    yield return new WaitForSeconds(.12f);
+                    for (float t = 0; t < .24f; t += Time.deltaTime)
+                    {
+                        transform.position = center + side * Mathf.Lerp(.45f, -.45f, t / .24f);
+                        yield return null;
+                    }
+                    yield return new WaitForSeconds(.08f);
+                    EndSwing();
+                    yield break;
+                }
+            }
             // целимся чуть «внутрь» предмета: дуга кончика должна пройти СКВОЗЬ цель, а не скользнуть по её поверхности
             var target = AimPoint() + f * 0.1f;
             var baseRot = Quaternion.LookRotation(f, Vector3.up) * Quaternion.Euler(0, 0, 90);

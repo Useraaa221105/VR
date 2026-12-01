@@ -23,6 +23,15 @@ namespace Podz
         Quaternion[] _rotations;
         float _amount;
         bool _invalid;
+        Quaternion _restRotation;
+        bool _foliageReady;
+
+        void Start()
+        {
+            if (Foliage == null) return;
+            _restRotation = Foliage.localRotation;
+            _foliageReady = true;
+        }
 
         bool Prepare()
         {
@@ -58,8 +67,16 @@ namespace Podz
         {
             if (Owner == null || GrabPoint == null || Foliage == null) return;
             bool held = GrabPoint.Held && !Owner.Dead && Owner.State == "Схвачена";
-            if (!held && _amount == 0f) return; // no allocations/work for resting plants
-            float dt = DTime.Delta; if (dt <= 0f || !Prepare()) return;
+            float dt = DTime.Delta;
+            if (dt <= 0f) return;
+            if (_foliageReady)
+            {
+                float warning = Owner.State == "Настороже" ? Mathf.Sin(DTime.Now * 17f) * 9f : 0f;
+                var targetRotation = _restRotation * Quaternion.Euler(warning, 0f, warning * .45f);
+                if (Quaternion.Angle(Foliage.localRotation, targetRotation) > .10f)
+                    Foliage.localRotation = Quaternion.Slerp(Foliage.localRotation, targetRotation, 1f - Mathf.Exp(-13f * dt));
+            }
+            if ((!held && _amount == 0f) || !Prepare()) return;
             float target = held ? Mathf.Clamp01(GatherStrength) : 0f;
             _amount = Mathf.Lerp(_amount, target, 1f - Mathf.Exp(-Mathf.Clamp(Response, 1f, 30f) * dt));
             if (!held && _amount < .001f) { Restore(); return; }
@@ -90,7 +107,7 @@ namespace Podz
             if (_source == null) return;
             for (int i = 0; i < 3; i++) if (LeafMeshes[i] != null) LeafMeshes[i].sharedMesh = _source[i];
         }
-        void OnDisable() { Restore(); }
+        void OnDisable() { if (_foliageReady && Foliage != null) Foliage.localRotation = _restRotation; Restore(); }
         void OnDestroy()
         {
             Restore();

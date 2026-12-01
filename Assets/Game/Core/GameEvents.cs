@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 namespace Podz
@@ -9,6 +9,8 @@ namespace Podz
         public static event Action<Monster> MonsterSpawned;
         public static event Action<Monster, DeathReason> MonsterDied;
         public static event Action PlayerDied;
+        public static event Action<Dragon> DragonVictory;
+        public static void RaiseDragonVictory(Dragon dragon) => DragonVictory?.Invoke(dragon);
         public static event Action<ItemId, int> LootGained;
 
         public static void RaiseMonsterSpawned(Monster m) => MonsterSpawned?.Invoke(m);
@@ -27,6 +29,7 @@ namespace Podz
             MonsterSpawned = null;
             MonsterDied = null;
             PlayerDied = null;
+            DragonVictory = null;
             LootGained = null;
         }
     }

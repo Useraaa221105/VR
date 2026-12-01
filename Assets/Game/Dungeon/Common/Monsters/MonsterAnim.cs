@@ -47,8 +47,9 @@ namespace Podz
             bool stunned = st == "Оглушён" || st == "Устал" || st == "Перегрев" || st == "На колене" || st == "Треснул" || st == "Клюв застрял" || st == "Меч застрял";
             _phase += dt * (2f + _speed * 6f) * (windup ? 3f : 1f);
 
-            foreach (var t in Legs)
-                if (t != null) t.localRotation = _rest[t] * Quaternion.Euler(Mathf.Sin(_phase * 2f + t.GetSiblingIndex()) * Mathf.Clamp01(_speed) * 35f, 0, 0);
+            if (Owner.Kind != MonsterKind.Armor || st != "На колене")
+                foreach (var t in Legs)
+                    if (t != null) t.localRotation = _rest[t] * Quaternion.Euler(Mathf.Sin(_phase * 2f + t.GetSiblingIndex()) * Mathf.Clamp01(_speed) * 35f, 0, 0);
             foreach (var t in Wings)
                 if (t != null)
                 {
@@ -56,7 +57,15 @@ namespace Podz
                     float side = t.localPosition.x >= 0 ? 1 : -1;
                     t.localRotation = _rest[t] * Quaternion.Euler(0, 0, side * Mathf.Sin(_phase * (windup ? 3f : 1f)) * flap);
                 }
-            if (Wobble != null) Wobble.localRotation = _rest[Wobble] * Quaternion.Euler(Mathf.Sin(_phase * 1.3f) * (windup ? 10f : 4f), 0, Mathf.Cos(_phase) * (windup ? 10f : 4f));
+            if (Wobble != null && (Owner.Kind != MonsterKind.Armor || st != "На колене"))
+            {
+                var pose = Owner.Kind == MonsterKind.Mushroom && stunned
+                    ? Quaternion.Euler(19f, 0, 7f)
+                    : Quaternion.Euler(Mathf.Sin(_phase * 1.3f) * (windup ? 10f : 4f), 0, Mathf.Cos(_phase) * (windup ? 10f : 4f));
+                Wobble.localRotation = Owner.Kind == MonsterKind.Mushroom
+                    ? Quaternion.Slerp(Wobble.localRotation, _rest[Wobble] * pose, 1f - Mathf.Exp(-10f * dt))
+                    : _rest[Wobble] * pose;
+            }
             if (Squash != null)
             {
                 float k = stunned ? 0.25f : windup ? 0.18f : 0.08f + Mathf.Clamp01(_speed) * 0.1f;

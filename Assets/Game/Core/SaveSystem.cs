@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -13,8 +13,10 @@ namespace Podz
         public int coins = 0;
         public int day = 1;
         public bool hasCleaver, hasHammer, hasShield;
-        public bool dragonDefeated, finished;
+        public bool dragonDefeated, finished, dragonScaleCollected;
         public List<string> seenMonsters = new List<string>();
+        public AdventureStats adventure = new AdventureStats();
+        public List<ItemCount> backpack = new List<ItemCount>();
         public List<ItemCount> fridge = new List<ItemCount>();
         public bool kitchenTutorialDone;
 
@@ -39,8 +41,15 @@ namespace Podz
             return new SaveData();
         }
 
+        static void SnapshotBackpack(SaveData save)
+        {
+            if(save.backpack==null)save.backpack=new List<ItemCount>();
+            save.backpack.Clear();
+            foreach(var item in Inventory.Backpack.All)save.backpack.Add(new ItemCount { id=item.Key, n=item.Value });
+        }
         public static void Save(SaveData d, ItemStore fridge)
         {
+            SnapshotBackpack(d);
             d.fridge.Clear();
             foreach (var kv in fridge.All) d.fridge.Add(new ItemCount { id = kv.Key, n = kv.Value });
             try
@@ -49,6 +58,30 @@ namespace Podz
                 Debug.Log("[Save] сохранено: " + PathFile);
             }
             catch (Exception e) { Debug.LogWarning("[Save] ошибка: " + e.Message); }
+        }
+
+        // A claimed trophy belongs to the saved profile, not to the per-expedition ingredient store.
+        public static bool TryClaimDragonScale(SaveData save, ItemStore fridge)
+        {
+            if (save == null || !save.dragonDefeated || save.dragonScaleCollected) return false;
+            string temporary = PathFile+".scale.tmp";
+            save.dragonScaleCollected=true;
+            try
+            {
+                SnapshotBackpack(save);
+                save.fridge.Clear();
+                foreach(var item in fridge.All)save.fridge.Add(new ItemCount { id=item.Key, n=item.Value });
+                File.WriteAllText(temporary,JsonUtility.ToJson(save,true));
+                if(File.Exists(PathFile))File.Replace(temporary,PathFile,null);
+                else File.Move(temporary,PathFile);
+                return true;
+            }
+            catch(Exception e)
+            {
+                save.dragonScaleCollected=false;
+                Debug.LogWarning("[Save] Трофей остался на земле: "+e.Message);
+                return false;
+            }
         }
 
         public static void Delete()

@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace Podz
@@ -40,7 +40,7 @@ namespace Podz
             if(!p.IsXR)
             {
                 var f=tool.GetComponent<DragonFinisher>();
-                return f!=null && f.DesktopStroke && DIn.Held(Key.LeftShift);
+                return f!=null && f.DesktopStroke && Time.time<=f._until;
             }
             // Empty supporting hand closes Grip at the cleaver handle, not simply anywhere nearby.
             var handle=tool.transform.TransformPoint(new Vector3(0,0,-.035f));

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -118,7 +118,7 @@ namespace Podz
                 case 3: return new Biome { Name = "−3 Крепость", Floor = new Color(0.28f, 0.26f, 0.25f), Wall = new Color(0.4f, 0.37f, 0.35f), Light = new Color(1f, 0.55f, 0.2f), Accent = new Color(1f, 0.45f, 0.1f), LightIntensity = 1.8f, A = MonsterKind.Armor, B = MonsterKind.Mimic,
                     Level = 3, // туман янтарный (факелы)
                     Preset = new LightPreset { Ambient = new Color(0.40f, 0.31f, 0.22f), Fog = new Color(0.28f, 0.17f, 0.08f), Background = new Color(0.16f, 0.09f, 0.04f), FogStart = 9, FogEnd = 32 } };
-                default: return new Biome { Name = "Логово дракона", Floor = new Color(0.2f, 0.1f, 0.08f), Wall = new Color(0.3f, 0.14f, 0.1f), Light = new Color(1f, 0.25f, 0.1f), Accent = new Color(1f, 0.3f, 0f), LightIntensity = 2.2f, A = MonsterKind.Dragon, B = MonsterKind.Dragon,
+                default: return new Biome { Name = "Погребённое королевство", Floor = new Color(0.2f, 0.1f, 0.08f), Wall = new Color(0.3f, 0.14f, 0.1f), Light = new Color(1f, 0.25f, 0.1f), Accent = new Color(1f, 0.3f, 0f), LightIntensity = 2.2f, A = MonsterKind.Dragon, B = MonsterKind.Dragon,
                     Level = 4, // нейтральный дальний туман: силуэт дракона читается
                     Preset = new LightPreset { Ambient = new Color(.39f, .38f, .34f), Fog = new Color(.23f, .23f, .21f), Background = new Color(.12f, .12f, .105f), FogStart = 28, FogEnd = 65 } };
             }
@@ -142,6 +142,7 @@ namespace Podz
         void Awake()
         {
             I = this;
+            gameObject.AddComponent<DragonAdventure>();
             GameEvents.PlayerDied += OnPlayerDied;
         }
 
@@ -185,6 +186,7 @@ namespace Podz
         void Build(int level)
         {
             Level = level;
+            DragonAdventure.I?.Visit(level);
             _refillOff = false; _refillDue.Clear(); _roomOf.Clear(); _nextRefillCheck = 0f;
             ElixirDrops = 0;
             InDungeon = true;
@@ -201,6 +203,7 @@ namespace Podz
             PlayerRig.I.Health.ProtectEntry(3f);
             CreatedThisVisit = _mine.Count; Refills = 0; LastRefill = null; LastRefillRoom = -1;
             Hints.Show(b.Name, HintPri.Window, 4f);
+            GameFlow.I?.SaveNow();
             Debug.Log($"[Dungeon] вход на {b.Name}: монстров {_mine.Count}, в реестре {MonsterRegistry.AliveCount}");
         }
 
@@ -391,20 +394,23 @@ namespace Podz
             // пункт 11: случайного сухпайка больше нет — лечат только колодец и эликсир
         }
 
+        public DragonArenaLayout Arena { get; private set; }
+
         Vector3 BuildLair(Biome b)
         {
             _layout = null;
             var c = Origin;
             if (!SavedDungeonAssets.TryBuildLair(_root)) DragonLair.Build(_root);
+            Arena = _root.GetComponentInChildren<DragonArenaLayout>();
             HealPickup.Create(_root, c + new Vector3(-13, 0, -13), 30f, HealKind.Well);
             ElixirPickup.Create(_root, c + new Vector3(-13, 0, -7));
             ElixirPickup.Create(_root, c + new Vector3(13, 0, -7));
             ElixirsOnFloor = 2;
             // Return portal is created by OnDragonDefeated, not available before victory.
-            var room = new Bounds(c + Vector3.up * 6, new Vector3(DragonLair.InteriorSize, 12, DragonLair.InteriorSize));
-            Spawn(MonsterKind.Dragon, c + DragonLair.GroundPoints[0], room, 180);
+            var room = Arena != null ? Arena.Room : new Bounds(c + Vector3.up * 6, new Vector3(DragonLair.InteriorSize, 12, DragonLair.InteriorSize));
+            Spawn(MonsterKind.Dragon, Arena != null ? Arena.GroundAt(0) : c + DragonLair.GroundPoints[0], room, 180);
             Physics.SyncTransforms();
-            return c + new Vector3(0, 0, -14);
+            return Arena != null && Arena.Entrance != null ? Arena.Entrance.position : c + new Vector3(0, 0, -14);
         }
 
         // ======================= спавн =======================
@@ -572,6 +578,7 @@ namespace Podz
         /// <summary>Полная очистка этажа: монстры, их кеш, объекты, неиспользуемые ассеты.</summary>
         void Teardown()
         {
+            DragonAdventure.I?.EndVisit();
             int before = MonsterRegistry.AliveCount;
             BestiaryCard.ForceClose();
             Hints.Clear(); // пункт 6: подсказки этажа («Не смотри ему в глаза!») не переезжают в таверну
@@ -583,6 +590,7 @@ namespace Podz
             Unsubscribe();
             if (_root != null) Destroy(_root.gameObject);
             _root = null;
+            Arena = null;
             _layout = null;
             _roomNames.Clear(); _roomTypes.Clear();
             InDungeon = false;
@@ -605,6 +613,8 @@ namespace Podz
         {
             if (!InDungeon) { PlayerRig.I.Health.Revive(); return; }
             Inventory.Backpack.LoseHalf();
+            DragonAdventure.I?.RecordDeath();
+            if(Level==4 && DragonAdventure.I!=null){DragonAdventure.I.ShowDeath();return;}
             Hints.Clear(); // пункт 6: старые подсказки этажа не остаются после смерти
             Hints.Show("Ты потерял сознание… Тоби вытащил тебя. Половина рюкзака потеряна.", HintPri.Danger, 5f);
             Exit(true);
@@ -612,10 +622,10 @@ namespace Podz
 
         public void OnDragonDefeated()
         {
-            Hints.Show("Дракон повержен! Возвращайся в таверну — сегодня придёт Король.", HintPri.Window, 6f);
+            Hints.Show("Дракон повержен! Собери добычу и выбери, куда идти дальше.", HintPri.Window, 6f);
             if (GameFlow.I != null) GameFlow.I.OnDragonDefeated();
             if (_root != null && PlayerRig.I != null)
-                Portal.Create(_root, PlayerRig.I.Feet + PlayerRig.I.transform.forward * -1.5f, "Домой", new Color(1f, 0.85f, 0.3f), () => Exit(false));
+                Portal.Create(_root, Arena != null && Arena.VictoryPortal != null ? Arena.VictoryPortal.position : PlayerRig.I.Feet - PlayerRig.I.transform.forward * 1.5f, "Дальше", new Color(1f, 0.85f, 0.3f), () => DragonAdventure.I?.ShowResults());
         }
     }
 

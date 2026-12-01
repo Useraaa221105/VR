@@ -17,9 +17,9 @@ namespace Podz
         public int ThroatHits => _throatHits;
         public int TotalThroatHits => (_phase - 1) * 3 + _throatHits;
         public bool Airborne { get; private set; }
-        public bool Vulnerable => State == "Перегрев" || State == "Хвост пролетел" || State == "После посадки";
-        public static bool AttackState(string s) => s == "Укус: замах" || s == "Укус" || s == "Перелёт" || s == "Тень посадки" || s == "Снижение";
-        public const float OverheatTime = 5f, TailOpenTime = 4f, LandingOpenTime = 3f;
+        public bool Vulnerable => State == "Последняя чешуя" || State == "Перегрев" || State == "Хвост пролетел" || State == "После посадки";
+        public static bool AttackState(string s) => s == "Лапа: удар" || s == "Хвост: удар" || s == "Укус: замах" || s == "Укус" || s == "Разбег" || s == "Башня" || s == "Перелёт" || s == "Тень посадки" || s == "Снижение";
+        public const float OverheatTime = 5f, TailOpenTime = 4f, LandingOpenTime = 4.5f;
         [SerializeField, Min(0)] float overheatTime = OverheatTime;
         [SerializeField, Min(0)] float tailOpenTime = TailOpenTime;
         [SerializeField, Min(0)] float landingOpenTime = LandingOpenTime;
@@ -28,13 +28,101 @@ namespace Podz
         [SerializeField, Min(0)] float shieldedBiteDamage = ShieldedBiteDamage;
         [SerializeField, Min(0)] float landingDamage = LandingDamage;
         float K => _phase >= 3 ? .8f : 1f;
-        float FlightSpeed => _phase >= 3 ? 1.25f : 1f;
-        float _breathIn, _breathBlocked, _flightDuration;
+
+        float _breathIn, _breathBlocked;
         Vector3 _rainSource, _breathDir, _biteTarget, _biteStart, _biteEnd, _flightStart, _flightEnd, _landingPoint;
-        string _lastAttack;
+        [SerializeField, Min(.1f)] float groundRecovery=.95f;
+        Vector3 pawTarget, flankTarget;
+        bool tailDodged;
+        float tailAim;
+        BoxCollider tailBox, pawBox;
+        Renderer mouthGlow;
+        float flankSide=1, flankAge;
+        int flankAttempt;
+        const int Flames=17;
+        Mesh fireMesh;
+        readonly Vector3[] fireVertices=new Vector3[Flames*4];
+        readonly RaycastHit[] fireHits=new RaycastHit[32];
+        float redrawFire;
+        void DrawBreath()
+        {
+            _flame.SetPositionAndRotation(Mouth,Quaternion.LookRotation(_breathDir));
+            if(fireMesh==null){
+                var original=_flame.GetComponentsInChildren<Renderer>(true);
+                fireMesh=new Mesh{name="Языки огня"};fireMesh.MarkDynamic();
+                var meshNode=new GameObject("Огненный конус");meshNode.transform.SetParent(_flame,false);
+                meshNode.AddComponent<MeshFilter>().sharedMesh=fireMesh;
+                var renderer=meshNode.AddComponent<MeshRenderer>();renderer.sharedMaterial=original[0].sharedMaterial;
+                Prim.SetColor(renderer,new Color(1,.30f,.045f),new Color(.75f,.14f,.015f));
+                foreach(var old in original)old.enabled=false;
+                var triangles=new int[Flames*12];
+                for(int i=0;i<Flames;i++){
+                    int v=4*i;
+                    int[] face={v,v+1,v+2,v,v+2,v+3,v+2,v+1,v,v+3,v+2,v};
+                    face.CopyTo(triangles,i*12);
+                }
+                fireMesh.vertices=fireVertices;fireMesh.triangles=triangles;
+            }
+            if(DTime.Now<redrawFire)return;
+            redrawFire=DTime.Now+.065f;
+            float angle=(_phase>=3?27.5f:22f)*Mathf.Deg2Rad;
+            for(int i=0;i<Flames;i++){
+                float a=i*Mathf.PI*.25f;
+                Vector3 radial=new Vector3(Mathf.Cos(a),Mathf.Sin(a),0);
+                float spread=i==16?0:i<8?1:.48f;
+                var local=(Vector3.forward+radial*(spread*Mathf.Tan(angle))).normalized;
+                var direction=_flame.TransformDirection(local);
+                float length=12;
+                int count=Physics.RaycastNonAlloc(Mouth,direction,fireHits,length,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+                for(int j=0;j<count;j++){
+                    var hit=fireHits[j];if(!hit.transform.IsChildOf(transform)&&!hit.transform.IsChildOf(P.transform))length=Mathf.Min(length,hit.distance);
+                }
+                var width=new Vector3(-radial.y,radial.x,0)*Mathf.Min(.42f,length*.1f);
+                int v=4*i;fireVertices[v]=Vector3.zero;
+                fireVertices[v+1]=local*(length*.62f)+width;
+                fireVertices[v+2]=local*length;
+                fireVertices[v+3]=local*(length*.49f)-width;
+            }
+            fireMesh.vertices=fireVertices;fireMesh.RecalculateNormals();fireMesh.RecalculateBounds();
+        }
+        bool ShieldInPath()
+        {
+            if(!P.ShieldRaisedTowards(Mouth))return false;
+            var shield=P.Tools[ToolType.Shield].transform.position;
+            var line=P.HeadPos-Mouth;
+            float along=Vector3.Dot(shield-Mouth,line.normalized);
+            return along>=0 && along<=line.magnitude+.12f && Vector3.Distance(shield,Mouth+line.normalized*along)<.63f;
+        }
+        void SwingTail(float angle)
+        {
+            var rotation=Quaternion.Euler(0,angle,0);
+            var hinge=_tailRest+Vector3.forward*1.8f;
+            _tail.localPosition=hinge+rotation*(_tailRest-hinge)+Vector3.up*.45f*Mathf.Clamp01(Mathf.Abs(angle)/25);
+            _tail.localRotation=rotation;
+        }
+        bool PlayerTouches(BoxCollider box)
+        {
+            var pos=P.HeadPos;
+            float height=Mathf.Max(.2f,pos.y-P.Feet.y);
+            for(int i=0;i<5;i++){
+                var sample=pos-Vector3.up*(height*.80f*i/4f);
+                if((box.ClosestPoint(sample)-sample).sqrMagnitude<.27f*.27f)return true;
+            }
+            return false;
+        }
+        string _lastAttack, lastClose;
         bool _hitDone;
-        Renderer[] _stoneRenderers;
-        Color[] _stoneColors;
+        [SerializeField] AudioSource battleMusic;
+        Material stoneSurface, darkStone;
+        MaterialPropertyBlock stoneTint;
+        struct StonePart { public Renderer Renderer; public Color Original; public float Start; public bool Detail, Converted; }
+        StonePart[] stoneParts;
+        float musicVolume;
+        const float StoneDuration=4.8f;
+        public bool Victory { get; private set; }
+        public bool IsPetrifying => State=="Каменеет";
+        public float LastBreath => IsPetrifying ? Mathf.Clamp01(StateTime/1.1f):0;
+
         GameObject _landingShadow;
         readonly List<GameObject> _circles = new List<GameObject>();
         readonly List<GameObject> _balls = new List<GameObject>();
@@ -47,7 +135,7 @@ namespace Podz
             if (_head == null || _flame == null || _paw == null || _tail == null || _throatR == null)
                 throw new System.InvalidOperationException("Дракон: потеряны ссылки сохранённой модели.");
             _pawRest = _paw.localPosition; _tailRest = _tail.localPosition;
-            _physical = GetComponentsInChildren<Collider>(true); SetAirborne(false); SetState("Ждёт");
+            _physical = GetComponentsInChildren<Collider>(true); SetAirborne(false); BeginSleep();
         }
 
         protected override void Build()
@@ -78,7 +166,120 @@ namespace Podz
             HitZone.Add(_tail.gameObject, this, Zone.Tail); _tailRest = _tail.localPosition;
             _physical=GetComponentsInChildren<Collider>(true);
             SetAirborne(false);
-            SetState("Ждёт");
+            BeginSleep();
+        }
+        [SerializeField, Min(1)] float wakeDistance=13f;
+        [SerializeField, Min(.1f)] float walkingSpeed=1.65f;
+        [SerializeField, Min(1)] float stoppingRange=4.8f;
+        readonly RaycastHit[] groundHits=new RaycastHit[48];
+        Vector3 lastSeen;
+        float groundSpeed, steeringSide=1;
+        public float StepCycle {get; private set;}
+        public float StepWeight {get; private set;}
+        public float WakeAmount => State=="Спит" ? 0 : State=="Пробуждается" ? Mathf.SmoothStep(0,1,StateAge/2.8f) : 1;
+        void BeginSleep()
+        {
+            pawBox=_paw.GetComponent<BoxCollider>();tailBox=_tail.GetComponent<BoxCollider>();
+            if(mouthGlow==null){
+                var glow=GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                var col=glow.GetComponent<Collider>();col.enabled=false;Destroy(col);
+                glow.name="Жар в пасти";glow.transform.SetParent(_head,false);
+                glow.transform.localPosition=new Vector3(0,.05f,.96f);glow.transform.localScale=new Vector3(.26f,.15f,.22f);
+                mouthGlow=glow.GetComponent<Renderer>();mouthGlow.sharedMaterial=_flame.GetComponentInChildren<Renderer>(true).sharedMaterial;mouthGlow.enabled=false;
+            }
+            _head.localPosition=new Vector3(0,1.05f,3.2f);
+            groundSpeed=StepWeight=StepCycle=0;
+            SetState("Спит");
+        }
+        readonly Collider[] footprintHits=new Collider[24];
+        static readonly Vector3[] footprint={new Vector3(-4.9f,3.3f,-1.6f),new Vector3(4.9f,3.3f,-1.6f),new Vector3(.7f,.9f,-6.25f),new Vector3(0,3.3f,3.85f)};
+        bool FitsPose(Vector3 position,Quaternion facing)
+        {
+            foreach(var point in footprint){
+                var center=position+facing*point;
+                int count=Physics.OverlapSphereNonAlloc(center,.34f,footprintHits,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+                if(count==footprintHits.Length)return false;
+                for(int i=0;i<count;i++){
+                    var t=footprintHits[i].transform;
+                    if(!t.IsChildOf(transform) && !t.IsChildOf(P.transform))return false;
+                }
+            }
+            return true;
+        }
+        bool ClearGround(Vector3 dir,float distance)
+        {
+            var next=transform.position+dir*distance;
+            var room=RoomBounds;
+            if(Mathf.Abs(next.x-room.center.x)>room.extents.x-6.8f || Mathf.Abs(next.z-room.center.z)>room.extents.z-6.8f)return false;
+            int count=Physics.SphereCastNonAlloc(transform.position+Vector3.up*1.78f,1.52f,dir,groundHits,distance+1.1f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+            for(int i=0;i<count;i++){
+                var t=groundHits[i].transform;
+                if(!t.IsChildOf(transform)&&!t.IsChildOf(P.transform))return false;
+            }
+            return count<groundHits.Length;
+        }
+        Vector3 FindFlank(FireCover cover,Vector3 previous)
+        {
+            var center=cover.transform.position;
+            var best=previous;
+            float bestCost=float.PositiveInfinity;
+            for(int i=0;i<16;i++){
+                var offset=Quaternion.Euler(0,22.5f*i,0)*Vector3.forward*6.8f;
+                var point=center+offset;
+                var relative=point-RoomBounds.center;
+                if(Mathf.Abs(relative.x)>RoomBounds.extents.x-6.8f || Mathf.Abs(relative.z)>RoomBounds.extents.z-6.8f)continue;
+                var eye=point+Vector3.up*2.2f;
+                if(Rays.Blocked(eye,P.HeadPos,transform))continue;
+                float cost=(point-transform.position).magnitude;
+                if(Rays.Blocked(transform.position+Vector3.up*2,eye,transform))cost+=10;
+                if((point-previous).sqrMagnitude<1 && flankAttempt>1)cost+=8;
+                if(cost<bestCost){best=point;bestCost=cost;}
+            }
+            return best;
+        }
+        void Pursue(float dt)
+        {
+            var obstruction=FireCover.Between(transform.position+Vector3.up*2.2f,P.HeadPos,out _);
+            bool visible=obstruction==null && CanSeePlayer(32);
+            if(visible){lastSeen=P.Feet;flankTarget=lastSeen;flankAge=0;flankAttempt=0;}
+            else flankAge+=dt;
+            if(!visible && ((transform.position-flankTarget).sqrMagnitude<3 || flankTarget==lastSeen || flankAge>3.2f)){
+                var side=Vector3.Cross(Vector3.up,(lastSeen-transform.position).normalized)*flankSide;
+                flankAge=0;
+                flankAttempt++;
+                flankTarget=RoomBounds.ClosestPoint(lastSeen+side*(flankAttempt%3+1)*2.4f);
+                if(obstruction!=null)flankTarget=FindFlank(obstruction,flankTarget);
+                flankSide=-flankSide;
+            }
+            var delta=Vector3.ProjectOnPlane((visible?lastSeen:flankTarget)-transform.position,Vector3.up);
+            var dir=delta.normalized;
+            var wanted=dir;
+            bool travel=delta.magnitude>(visible?stoppingRange:.7f);
+            if(travel && !ClearGround(dir,1.2f)){
+                travel=false;
+                for(int i=0;i<6;i++){
+                    float side=i%2==0?steeringSide:-steeringSide;
+                    var alternative=Quaternion.Euler(0,side*(38+24*(i/2)),0)*dir;
+                    if(!ClearGround(alternative,1.2f))continue;
+                    wanted=alternative;steeringSide=side;travel=true;break;
+                }
+            }
+            var before=transform.rotation;
+            if(wanted.sqrMagnitude>.1f)Face(wanted,dt,48);
+            if(!FitsPose(transform.position,transform.rotation))transform.rotation=before;
+            float turn=Quaternion.Angle(before,transform.rotation);
+            float yaw=Mathf.Clamp(Vector3.SignedAngle(transform.forward,dir,Vector3.up),-35,35);
+            _head.localRotation=Quaternion.RotateTowards(_head.localRotation,Quaternion.Euler(0,yaw,0),dt*90);
+            float target=travel?walkingSpeed*Mathf.Clamp01(Vector3.Dot(transform.forward,wanted)):0;
+            groundSpeed=Mathf.MoveTowards(groundSpeed,target,dt*2.6f);
+            float step=groundSpeed*dt;
+            if(step>0 && ClearGround(transform.forward,step) && FitsPose(transform.position+transform.forward*step,transform.rotation))transform.position+=transform.forward*step;
+            else step=0;
+            float stride=step+turn*.025f;
+            StepCycle+=stride*3.6f;
+            StepWeight=Mathf.MoveTowards(StepWeight,Mathf.Clamp01(stride/Mathf.Max(dt,.001f)),dt*5);
+            _tail.localRotation=Quaternion.Euler(0,Mathf.Sin(StepCycle)*7*StepWeight,0);
+            if(visible && (_phase==1 ? StateTime>.28f*K : StateTime>1.5f*K && (DistToPlayer<stoppingRange+.75f || (!travel && DistToPlayer<11)) && Vector3.Dot(transform.forward,dir)>.70f))ChooseAttack();
         }
         void HeadTo(Vector3 target,float dt) => _head.localPosition=Vector3.MoveTowards(_head.localPosition,target,4*dt);
         void SetAirborne(bool value)
@@ -92,37 +293,105 @@ namespace Podz
         }
         protected override void OnStateChanged(string from,string to)
         {
+            if(mouthGlow!=null)mouthGlow.enabled=to=="Вдох" || to=="Огонь";
+            if(to=="Хвост: замах"){
+                var point=transform.InverseTransformPoint(P.Feet)-(_tailRest+Vector3.forward*1.8f);
+                tailAim=Mathf.Clamp(Vector3.SignedAngle(Vector3.back,Vector3.ProjectOnPlane(point,Vector3.up),Vector3.up),-68,68);
+            }
+            if(to=="Вдох"){
+                var raisedHead=transform.TransformPoint(HeadRest+Vector3.up*.4f);
+                _breathDir=(P.HeadPos-raisedHead).normalized;
+                if(mouthGlow!=null)Prim.SetEmission(mouthGlow,new Color(1.7f,.32f,.03f));
+            }
+            if(to=="Пробуждается"){
+                DragonAdventure.I?.BeginDragonAttempt();
+                if(TryGetComponent<AudioSource>(out var voice))voice.PlayDelayed(.94f);
+            }
+            if(to!="Ждёт"){groundSpeed=0;StepWeight=0;}
             if(to=="Вдох" || to=="Лапа: замах" || to=="Хвост: замах" || to=="Укус: замах" || to=="Тень посадки")
                 Sfx.Play(SfxId.Warn,transform.position,.65f);
             if(to=="Перелёт")Sfx.Play(SfxId.Whoosh,transform.position,.55f);
             if(to=="Укус" || to=="Снижение")Sfx.Play(SfxId.Strike,transform.position,.55f);
             if(to=="Рёв")Sfx.Play(SfxId.Whoosh,transform.position,.75f);
         }
+        const string FirstFall="Первое падение", WingFall="Второе падение", LastFall="Третье падение", FinalWindow="Последняя чешуя";
+        public bool ScalesDamaged { get; private set; }
+        public bool WingDamaged { get; private set; }
+        public int FallKind => State==FirstFall?1:State==WingFall?2:State==LastFall || State==FinalWindow || IsPetrifying?3:0;
+        public float FallWeight { get; private set; }
+        bool fallImpact;
+
+        void BeginFall(string state)
+        {
+            ClearRain();ClearShadow();
+            _flame.gameObject.SetActive(false);
+            if(mouthGlow!=null)mouthGlow.enabled=false;
+            fallImpact=false;FallWeight=0;
+            SetState(state);
+        }
+        void AnimateFall(float dt)
+        {
+            int kind=FallKind;
+            float impact=kind==1?.7f:kind==2?.95f:1.13f;
+            float rest=kind==1?1.33f:1.93f;
+            float end=kind==1?3.05f:4.15f;
+            float down=Mathf.SmoothStep(0,1,StateTime/impact);
+            if(kind<3 && StateTime>rest)down*=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(rest,end,StateTime));
+            if(kind==3)down-=.20f*Mathf.Sin(Mathf.PI*Mathf.InverseLerp(1.65f,2.95f,StateTime));
+            FallWeight=down;
+            var target=kind==1?new Vector3(0,1.08f,3.8f):kind==2?new Vector3(-.72f,1.18f,3.45f):new Vector3(0,1.08f,3.7f);
+            HeadTo(Vector3.Lerp(HeadLow,target,down),dt*2);
+            _head.localRotation=Quaternion.RotateTowards(_head.localRotation,Quaternion.Euler(13*down,0,(kind==2?19:5)*down),120*dt);
+            _paw.localPosition=Vector3.MoveTowards(_paw.localPosition,_pawRest,dt*4);
+            _tail.localPosition=Vector3.MoveTowards(_tail.localPosition,_tailRest,dt*4);
+            _tail.localRotation=Quaternion.RotateTowards(_tail.localRotation,Quaternion.Euler(3*down,down*(kind==2?-19:9),0),dt*105);
+            if(!fallImpact && StateTime>=impact){
+                fallImpact=true;
+                if(kind==1)ScalesDamaged=true;
+                if(kind==2)WingDamaged=true;
+                Sfx.Play(SfxId.Strike,transform.position,.70f);
+                FX.Sparkle(transform.position+transform.forward*1.3f+Vector3.up*.16f,new Color(.51f,.42f,.31f));
+            }
+            if(StateTime<end)return;
+            if(kind==3){SetState(FinalWindow);return;}
+            _phase++;_throatHits=0;_deck.Clear();_lastAttack=null;
+            SetState("Ждёт");
+            Hints.Show(_phase==2?"Чешуя раскололась — следи за крыльями":"Крыло повреждено — дракон остался на земле",HintPri.Danger);
+        }
         protected override void Tick(float dt)
         {
             Prim.SetEmission(_throatR,Vulnerable?new Color(.18f,.13f,.015f):Color.black);
             switch(State)
             {
+                case FirstFall:case WingFall:case LastFall:
+                    AnimateFall(dt);break;
+                case FinalWindow:
+                    Window();HeadTo(new Vector3(0,1.08f,3.7f),dt);break;
+                case "Спит":
+                    if(CanSeePlayer(wakeDistance)){lastSeen=P.Feet;SetState("Пробуждается");}
+                    break;
+                case "Пробуждается":
+                    _head.localPosition=Vector3.Lerp(new Vector3(0,1.05f,3.2f),HeadRest,WakeAmount);
+                    if(StateTime>=2.8f)SetState("Ждёт");
+                    break;
                 case "Ждёт":
-                    NoGlow(); HeadTo(HeadRest,dt);_head.localRotation=Quaternion.identity;
-                    _paw.localPosition=_pawRest;_tail.localPosition=_tailRest;_tail.localRotation=Quaternion.identity;
-                    Face(ToPlayerFlat,dt,40);if(StateTime>1.5f*K)ChooseAttack();break;
+                    NoGlow();HeadTo(HeadRest,dt);_paw.localPosition=_pawRest;Pursue(dt);break;
                 case "Вдох":
-                    Telegraph();HeadTo(HeadRest+Vector3.up*.4f,dt);Face(ToPlayerFlat,dt,60);
+                    Telegraph();HeadTo(HeadRest+Vector3.up*.4f,dt);
                     if(StateTime>1.5f*K)
                     {
-                        _breathDir=(P.HeadPos-Mouth).normalized;
+                        
                         _head.rotation=Quaternion.LookRotation(_breathDir,Vector3.up);
-                        _flame.gameObject.SetActive(true);_breathIn=0;_breathBlocked=0;SetState("Огонь");
+                        _flame.position=Mouth;_flame.rotation=Quaternion.LookRotation(_breathDir);_flame.gameObject.SetActive(true);redrawFire=0;DrawBreath();_breathIn=0;_breathBlocked=0;SetState("Огонь");
                     }
                     break;
                 case "Огонь":
-                    Telegraph();
+                    Telegraph();DrawBreath();
                     var to=P.HeadPos-Mouth;
                     if(to.magnitude<12 && Vector3.Angle(_breathDir,to)<(_phase>=3?27.5f:22f))
                     {
                         _breathIn+=dt;
-                        bool shield=P.ShieldRaisedTowards(Mouth);
+                        bool shield=ShieldInPath();
                         bool cover=FireCover.Between(Mouth,P.HeadPos,out _)!=null || Rays.Blocked(Mouth,P.HeadPos,transform);
                         if(shield || cover)_breathBlocked+=dt;
                         else HurtFrom(Mouth,Dmg.DragonBreathPerSec*dt,"дыхание дракона (щит или камень!)");
@@ -131,28 +400,41 @@ namespace Podz
                     {
                         _flame.gameObject.SetActive(false);_head.localRotation=Quaternion.identity;
                         if(_breathIn>.5f && _breathBlocked/_breathIn>=.9f){SetState("Перегрев");Hints.Show("Перегрев! Тесаком по золотой чешуе",HintPri.Window);}
-                        else SetState("Ждёт");
+                        else SetState("Восстановление");
                     }
                     break;
                 case "Перегрев": OpenWindow(overheatTime,dt);break;
                 case "Хвост пролетел": OpenWindow(tailOpenTime,dt);break;
                 case "После посадки": OpenWindow(landingOpenTime,dt);break;
-                case "Лапа: замах":
-                    Telegraph();_paw.localPosition=_pawRest+new Vector3(0,1.2f,-.3f);
-                    if(StateTime>.8f*K){_paw.localPosition=_pawRest+new Vector3(0,-.1f,.6f);if(DistToPlayer<4.5f && PlayerInFront(.4f))HurtFrom(_paw.position,Dmg.DragonPaw,"лапа дракона");SetState("Ждёт");}break;
-                case "Хвост: замах":
-                    Telegraph();_tail.localRotation=Quaternion.Euler(0,25,0);
-                    if(StateTime>1*K)
-                    {
-                        _tail.localRotation=Quaternion.Euler(0,-35,0);
-                        if(DistToPlayer<6.5f && !Rays.Blocked(_tail.position,P.HeadPos,transform))
-                        {
-                            if(P.Crouched || P.HeadPos.y-P.Feet.y<1.1f){SetState("Хвост пролетел");Hints.Show("Пригнулся! Золотая чешуя открыта",HintPri.Window);break;}
-                            HurtFrom(_tail.position,Dmg.DragonTail,"хвост дракона — пригнись");
-                        }
-                        SetState("Ждёт");
-                    }
+                case "Восстановление":
+                    HeadTo(HeadRest,dt);
+                    _head.localRotation=Quaternion.RotateTowards(_head.localRotation,Quaternion.identity,dt*95);
+                    _paw.localPosition=Vector3.MoveTowards(_paw.localPosition,_pawRest,dt*4);
+                    SwingTail(Mathf.LerpAngle(_tail.localEulerAngles.y,0,Mathf.Clamp01(dt*9)));
+                    if(StateTime>=groundRecovery+(_phase==3?.55f:0)){_paw.localPosition=_pawRest;SwingTail(0);SetState("Ждёт");}
                     break;
+                case "Лапа: замах":
+                    Telegraph();_paw.localPosition=Vector3.Lerp(_pawRest,_pawRest+new Vector3(0,1.16f,-.34f),Mathf.SmoothStep(0,1,StateTime/(.8f*K)));
+                    if(StateTime>=.8f*K){_hitDone=false;SetState("Лапа: удар");}break;
+                case "Лапа: удар":
+                    _paw.localPosition=Vector3.Lerp(_pawRest+new Vector3(0,1.16f,-.34f),pawTarget,Mathf.SmoothStep(0,1,StateTime/.30f));
+                    Physics.SyncTransforms();
+                    if(!_hitDone && PlayerTouches(pawBox)){_hitDone=true;HurtFrom(_paw.position,Dmg.DragonPaw,"удар лапой");}
+                    if(StateTime>=.32f)SetState("Восстановление");break;
+                case "Хвост: замах":
+                    Telegraph();SwingTail(Mathf.Lerp(0,tailAim+62,Mathf.SmoothStep(0,1,StateTime/K)));
+                    if(StateTime>=K){tailDodged=false;_hitDone=false;SetState("Хвост: удар");}break;
+                case "Хвост: удар":
+                    SwingTail(Mathf.Lerp(tailAim+62,tailAim-62,Mathf.SmoothStep(0,1,StateTime/.65f)));
+                    Physics.SyncTransforms();
+                    var lowPoint=P.HeadPos; lowPoint.y=tailBox.bounds.center.y;
+                    bool low=(!P.IsXR && P.Crouched) || P.HeadPos.y-P.Feet.y<1.1f;
+                    if(low && (tailBox.ClosestPoint(lowPoint)-lowPoint).sqrMagnitude<.27f*.27f && !Rays.Blocked(_tail.position,P.HeadPos,transform))tailDodged=true;
+                    if(!_hitDone && PlayerTouches(tailBox)){
+                        if((!P.IsXR && P.Crouched) || P.HeadPos.y-P.Feet.y<1.1f)tailDodged=true;
+                        else{_hitDone=true;HurtFrom(_tail.position,Dmg.DragonTail,"удар хвостом");}
+                    }
+                    if(StateTime>=.65f)SetState(tailDodged && !_hitDone?"Хвост пролетел":"Восстановление");break;
                 case "Укус: замах":
                     Telegraph();HeadTo(HeadRest+new Vector3(0,.2f,-.9f),dt*2);
                     if(StateTime>.7f*K)
@@ -169,81 +451,155 @@ namespace Podz
                     {
                         _hitDone=true;
                         if(Vector3.Distance(Mouth,P.HeadPos)<1.15f && PlayerInFront(.2f))
-                            HurtFrom(Mouth,P.ShieldRaisedTowards(Mouth)?shieldedBiteDamage:biteDamage,"укус дракона");
+                            HurtFrom(Mouth,ShieldInPath()?shieldedBiteDamage:biteDamage,"укус дракона");
                     }
-                    if(StateTime>.5f*K)SetState("Ждёт");break;
+                    if(StateTime>.5f*K)SetState("Восстановление");break;
+                case "Разбег":
+                    Telegraph();HeadTo(HeadRest-Vector3.up*.5f,dt);
+                    if(StateTime>=takeoffPreparation)BeginTransfer("Перелёт",_flightEnd);
+                    break;
                 case "Перелёт":
-                    Telegraph();HeadTo(HeadRest,dt);
-                    float flightT=Mathf.Clamp01(StateTime/_flightDuration);
-                    transform.position=Vector3.Lerp(_flightStart,_flightEnd,Mathf.SmoothStep(0,1,flightT))+Vector3.up*(Mathf.Sin(flightT*Mathf.PI)*2);
-                    Face(ToPlayerFlat,dt,70);
-                    if(flightT>=1){transform.position=_flightEnd;_wave=0;StartRainWave();}break;
+                    Telegraph();HeadTo(HeadRest+Vector3.forward*.42f,dt);
+                    if(FlyArc()){_wave=0;SetAirborne(false);SetState("Башня");}
+                    break;
+                case "Башня":
+                    HeadTo(HeadRest-Vector3.up*.38f,dt);
+                    if(StateTime>.32f)StartRainWave();
+                    break;
                 case "Дождь":
-                    Telegraph();HeadTo(HeadRest,dt);Face(ToPlayerFlat,dt,45);
-                    float t=Mathf.Clamp01((StateTime-1.5f*K)/(.55f*K));
-                    for(int j=0;j<_balls.Count;j++)if(_balls[j]!=null){_balls[j].SetActive(StateTime>=1.5f*K);var end=_circles[j].transform.position+Vector3.up*.2f;FireCover.Between(_rainSource,end,out var impact);_balls[j].transform.position=Vector3.Lerp(_rainSource,impact,t);}
+                    Telegraph();HeadTo(HeadRest,dt);
+                    float t=Mathf.Clamp01((StateTime-1.29f*K)/(.54f*K));
+                    for(int j=0;j<_balls.Count;j++)if(_balls[j]!=null){_balls[j].SetActive(StateTime>=1.29f*K);var end=_circles[j].transform.position+Vector3.up*.2f;FireCover.Between(_rainSource,end,out var impact);_balls[j].transform.position=Vector3.Lerp(_rainSource,impact,t);}
                     if(!_hitDone && t>=1){_hitDone=true;ResolveRain();}
-                    if(StateTime>2.25f*K){ClearRain();if(_wave<3)StartRainWave();else StartLanding();}break;
+                    if(StateTime>1.98f*K){ClearRain();if(_wave<3)StartRainWave();else StartLanding();}break;
                 case "Тень посадки":
                     Telegraph();
-                    if(StateTime>1.5f*K){_flightStart=transform.position;_flightEnd=_landingPoint;_flightDuration=1.15f/FlightSpeed;SetState("Снижение");}break;
+                    if(StateTime>=landingWarning){
+                        var look=Vector3.ProjectOnPlane(P.Feet-_landingPoint,Vector3.up);
+                        flightFacing=look.sqrMagnitude>.02f?Quaternion.LookRotation(look):transform.rotation;
+                        BeginTransfer("Снижение",_landingPoint);
+                    }
+                    break;
                 case "Снижение":
-                    Telegraph();float landingT=Mathf.Clamp01(StateTime/_flightDuration);
-                    transform.position=Vector3.Lerp(_flightStart,_flightEnd,Mathf.SmoothStep(0,1,landingT));Face(ToPlayerFlat,dt,100);
-                    if(landingT>=1)
-                    {
-                        transform.position=_landingPoint;SetAirborne(false);ClearShadow();
-                        if(DistToPlayer<4)HurtFrom(transform.position+Vector3.up*.3f,landingDamage,"приземление дракона — отойди от тени");
-                        SetState("После посадки");Hints.Show("Приземлился! Бей золотую чешую",HintPri.Window);
+                    Telegraph();HeadTo(HeadLow,dt);
+                    if(FlyArc()){
+                        SetAirborne(false);ClearShadow();
+                        bool inside=Vector3.ProjectOnPlane(P.Feet-_landingPoint,Vector3.up).sqrMagnitude<16;
+                        if(inside){
+                            HurtFrom(transform.position+Vector3.up*.3f,landingDamage,"приземление дракона — отойди от тени");
+                            if(State=="Снижение")SetState("Восстановление");
+                        }else{
+                            SetState("После посадки");Hints.Show("Дракон опустил голову — атакуй золотую чешую",HintPri.Window);
+                        }
                     }
                     break;
                 case "Рёв":
                     NoGlow();HeadTo(HeadRest+Vector3.up*.6f,dt);if(StateTime>=3)SetState("Ждёт");break;
                 case "Каменеет":
-                    NoGlow();
-                    float stoneT=Mathf.Clamp01(StateTime/2);
-                    if(_stoneRenderers!=null)for(int j=0;j<_stoneRenderers.Length;j++)
-                        if(_stoneRenderers[j]!=null)Prim.SetColor(_stoneRenderers[j],Color.Lerp(_stoneColors[j],new Color(.43f,.43f,.40f),stoneT),Color.black);
-                    if(StateTime>=2){var d=Dungeon;Capture(ItemId.DragonMeat,2);if(d!=null)d.OnDragonDefeated();}break;
+                    UpdatePetrification(dt);break;
             }
         }
         void OpenWindow(float duration,float dt)
         {
-            Window();HeadTo(HeadLow,dt*2);Face(ToPlayerFlat,dt,80);
-            WindowTimer(duration-StateTime,duration);if(StateTime>duration)SetState("Ждёт");
+            Window();HeadTo(HeadLow,dt*2);
+            WindowTimer(duration-StateTime,duration);if(StateTime>duration)SetState("Восстановление");
         }
         void ChooseAttack()
         {
+            if(_phase>=2){ChooseLaterPhaseAttack();return;}
+            float front=Vector3.Dot(transform.forward,ToPlayerFlat.normalized);
+            float distance=DistToPlayer;
+            string selected=null;
+            if(front<-.25f && distance<6.5f && _lastAttack!="Хвост: замах")selected="Хвост: замах";
+            else if(front>.64f && distance<=5.55f){
+                selected=lastClose=="Укус: замах"?"Лапа: замах":"Укус: замах";
+                var local=transform.InverseTransformPoint(P.Feet);
+                pawTarget=new Vector3(Mathf.Clamp(local.x,-.65f,2.2f),.55f,Mathf.Clamp(local.z,2,4.9f));
+            }
+            else if(front>.76f && distance<=12 && _lastAttack!="Вдох")selected="Вдох";
+            if(selected==null || !AttackGate.Request(this))return;
+            _lastAttack=selected;
+            if(selected=="Укус: замах" || selected=="Лапа: замах")lastClose=selected;
+            if(selected=="Перелёт"){StartFlight();return;}
+            if(selected=="Укус: замах")_biteTarget=P.HeadPos;
+            SetState(selected);
+            Hints.Show(selected=="Вдох"?"Огонь! Щит или каменное укрытие":selected=="Укус: замах"?"Укус! Отойди или закройся щитом":selected=="Хвост: замах"?"Хвост! Пригнись":"Лапа! Шаг в сторону",HintPri.Danger);
+        }
+        void ChooseLaterPhaseAttack()
+        {
             // Request before changing attack-specific data; respects the existing shared FIFO/gap.
             if(!AttackGate.Request(this))return;
-            if(_phase==2){StartFlight();return;}
+            if(FlightAllowed){StartFlight();return;}
             if(_deck.Count==0)
             {
                 _deck.AddRange(new[]{"Вдох","Лапа: замах","Хвост: замах","Укус: замах"});
-                if(_phase>=3)_deck.Add("Перелёт");
+
             }
             var candidates=new List<string>();foreach(var name in _deck)if(name!=_lastAttack)candidates.Add(name);
             if(candidates.Count==0){_deck.Clear();AttackGate.Release(this);return;}
             string selected=candidates[Random.Range(0,candidates.Count)];_deck.Remove(selected);_lastAttack=selected;
             if(selected=="Перелёт"){StartFlight();return;}
             if(selected=="Укус: замах")_biteTarget=P.HeadPos;
+            if(selected=="Лапа: замах"){var local=transform.InverseTransformPoint(P.Feet);pawTarget=new Vector3(Mathf.Clamp(local.x,-.65f,2.2f),.55f,Mathf.Clamp(local.z,2,4.9f));}
             SetState(selected);
             Hints.Show(selected=="Вдох"?"Огонь! Щит или каменное укрытие":selected=="Укус: замах"?"Укус! Отойди или закройся щитом":selected=="Хвост: замах"?"Хвост! Пригнись":"Лапа! Шаг в сторону",HintPri.Danger);
         }
+        Vector3 GroundAt(int index) => Dungeon != null && Dungeon.Arena != null
+            ? Dungeon.Arena.GroundAt(index) : DungeonManager.Origin + DragonLair.GroundPoints[index];
+
+        Vector3 PerchAt(int index) => Dungeon != null && Dungeon.Arena != null
+            ? Dungeon.Arena.PerchAt(index) : DungeonManager.Origin + DragonLair.Perches[index];
+
+        [SerializeField, Min(.1f)] float takeoffPreparation=1.5f;
+        [SerializeField, Range(2,3)] float transferSeconds=2.8f;
+        [SerializeField, Range(1.5f,2)] float landingWarning=1.65f;
+        public bool FlightAllowed => Phase==2 && TotalThroatHits<6 && !WingDamaged && !Dead && FallKind==0;
+        public bool InTransfer => State=="Перелёт" || State=="Снижение";
+        public float AirStep => InTransfer ? Mathf.Sin(Mathf.PI*Mathf.Clamp01(StateTime/transferSeconds)) : 0;
+        public float PushOff => State=="Разбег" ? Mathf.Sin(Mathf.PI*Mathf.Clamp01(StateTime/takeoffPreparation)) : 0;
+        Quaternion flightFacing, flightInitialRotation;
         void StartFlight()
         {
-            _perch=(_perch+1)%DragonLair.Perches.Length;_flightStart=transform.position;
-            _flightEnd=DungeonManager.Origin+DragonLair.Perches[_perch];
-            _flightDuration=Mathf.Max(2.5f,Vector3.Distance(_flightStart,_flightEnd)/6)/FlightSpeed;
-            SetAirborne(true);SetState("Перелёт");Hints.Show("Дракон взлетает на насест",HintPri.Danger);
+            if(!FlightAllowed)return;
+            _perch=(_perch+1)%DragonLair.Perches.Length;
+            var platform=PerchAt(_perch);
+            var toward=Vector3.ProjectOnPlane(GroundAt(0)-platform,Vector3.up).normalized;
+            if(Dungeon?.Arena!=null)toward=Dungeon.Arena.Perches[_perch].forward;
+            // Keep the wings across the inner edge and center the front/rear foot span.
+            flightFacing=Quaternion.LookRotation(toward);
+            _flightEnd=platform-toward*1.14f;
+            SetState("Разбег");Hints.Show("Дракон расправляет крылья — следи за башней",HintPri.Danger);
+        }
+        void BeginTransfer(string state,Vector3 end)
+        {
+            _flightStart=transform.position;_flightEnd=end;flightInitialRotation=transform.rotation;
+            SetAirborne(true);SetState(state);
+        }
+        bool FlyArc()
+        {
+            float t=Mathf.Clamp01(StateTime/transferSeconds);
+            float advance=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.16f,.84f,t));
+            Vector3 position=Vector3.Lerp(_flightStart,_flightEnd,advance);
+            float peak=Mathf.Max(_flightStart.y,_flightEnd.y)+2.35f;
+            float up=Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.39f,t));
+            float down=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.62f,1,t));
+            position.y=Mathf.Lerp(Mathf.Lerp(_flightStart.y,peak,up),_flightEnd.y,down);
+            transform.SetPositionAndRotation(position,Quaternion.Slerp(flightInitialRotation,flightFacing,Mathf.SmoothStep(0,1,t)));
+            bool outbound=State=="Перелёт";
+            float fold=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.25f,.76f,outbound?t:1-t));
+            SwingTail(((_perch==1)?-1:1)*55*fold+Mathf.Sin(t*2*Mathf.PI)*4);
+            _tail.localPosition-=Vector3.up*.45f*Mathf.Clamp01(Mathf.Abs(Mathf.DeltaAngle(0,_tail.localEulerAngles.y))/25);
+            _tail.localRotation*=Quaternion.Euler(Mathf.Sin(t*Mathf.PI)*-7,0,0);
+            return t>=1;
         }
         void StartRainWave()
         {
             ClearRain();_wave++;_hitDone=false;_rainSource=Mouth;
             for(int j=0;j<3;j++)
             {
-                var off=j==0?Vector3.zero:new Vector3(Random.Range(-2.5f,2.5f),0,Random.Range(-2.5f,2.5f));
-                var pos=P.Feet+off;pos.x=Mathf.Clamp(pos.x,DungeonManager.Origin.x-16.5f,DungeonManager.Origin.x+16.5f);pos.z=Mathf.Clamp(pos.z,-16.5f,16.5f);pos.y=DungeonManager.Origin.y+.02f;
+                var side=Vector3.Cross(Vector3.up,Vector3.ProjectOnPlane(P.Feet-_rainSource,Vector3.up).normalized);
+                var off=j==0?Vector3.zero:side*(j==1?-2.8f:2.8f);
+                var pos=P.Feet+off;pos.x=Mathf.Clamp(pos.x,DungeonManager.Origin.x-16.5f,DungeonManager.Origin.x+16.5f);pos.z=Mathf.Clamp(pos.z,DungeonManager.Origin.z-16.5f,DungeonManager.Origin.z+16.5f);pos.y=DungeonManager.Origin.y+.02f;
                 _circles.Add(WorldDisc(pos,1.2f,new Color(.68f,.38f,.06f,.35f)));
                 var ball=Prim.Sphere("RainFireball",Dungeon!=null?Dungeon.WorldRoot:null,Vector3.zero,Vector3.one*.45f,new Color(.8f,.42f,.09f));
                 ball.transform.position=Mouth;ball.SetActive(false);_balls.Add(ball);
@@ -253,22 +609,31 @@ namespace Podz
             Sfx.Play(SfxId.Warn,_rainSource,.65f);
             Hints.Show("Огненный дождь — выйди из кругов",HintPri.Danger);
         }
+        readonly HashSet<FireCover> coversThisWave=new HashSet<FireCover>();
         void ResolveRain()
         {
+            coversThisWave.Clear();
+            bool playerHit=false;
             foreach(var circle in _circles)
             {
                 var target=circle.transform.position+Vector3.up*.2f;
                 var cover=FireCover.Between(_rainSource,target,out var impact);
-                if(cover!=null){cover.InterceptFireball();FX.Sparkle(impact,new Color(.42f,.32f,.14f));continue;}
+                if(cover!=null){coversThisWave.Add(cover);FX.Sparkle(impact,new Color(.42f,.32f,.14f));continue;}
                 if(Rays.Blocked(_rainSource,target,transform))continue;
                 var delta=P.Feet-target;delta.y=0;
-                if(delta.magnitude<1.2f)HurtFrom(target,Dmg.DragonRain,"огненный дождь");
+                if(!playerHit && delta.magnitude<1.2f && FireCover.Between(_rainSource,P.HeadPos,out _)==null)
+                {
+                    playerHit=true;
+                    HurtFrom(target,Dmg.DragonRain,"огненный дождь");
+                    // Death synchronously resets the encounter and can clear _circles.
+                    if(P.Health.HP<=0 || State!="Дождь")return;
+                }
             }
+            foreach(var cover in coversThisWave)if(cover!=null)cover.InterceptFireball();
         }
         void StartLanding()
         {
-            float best=float.MaxValue;
-            foreach(var p in DragonLair.GroundPoints){var world=DungeonManager.Origin+p;float d=(P.Feet-world).sqrMagnitude;if(d<best){best=d;_landingPoint=world;}}
+            _landingPoint=GroundAt(0);
             _landingShadow=WorldDisc(_landingPoint+Vector3.up*.025f,4,new Color(.30f,.24f,.12f,.3f));
             SetState("Тень посадки");Hints.Show("Приземление! Отойди от большой тени",HintPri.Danger);
         }
@@ -301,41 +666,139 @@ namespace Podz
         }
         public override void OnHit(HitInfo h,Zone zone)
         {
-            if(State=="Каменеет" || Dead)return;
+            if(State=="Каменеет" || Dead || (FallKind!=0 && State!=FinalWindow))return;
             if(zone!=Zone.Throat || h.Type!=ToolType.Cleaver){if(h.IsHuntingTool && h.Speed>=1.5f)Hints.Show("Только тесаком по золотой чешуе",HintPri.Error);return;}
             if(!Vulnerable){Hints.Show("Чешуя закрыта — жди окна",HintPri.Error);return;}
             if(TotalThroatHits==8)
             {
-                if(!DragonFinisher.TwoHands(h) || !DragonFinisher.ForwardThrust(h,_throatR.transform.position))
+                if(h.Collider!=_throatR.GetComponent<Collider>() || !DragonFinisher.TwoHands(h) || !DragonFinisher.ForwardThrust(h,_throatR.transform.position))
                 {Hints.Show(IsXR?"Нужны две руки и укол вперёд ≥2 м/с":"Финал: свободная левая рука, Shift + F",HintPri.Error);return;}
             }
             else if(h.Speed<1.5f || !h.Edge){Hints.Show("Нужен удар лезвием ≥1,5 м/с",HintPri.Error);return;}
             _throatHits++;
             Hints.Show($"Золотая чешуя: {TotalThroatHits}/9",HintPri.Window);
-            if(_throatHits<3)return;
-            if(_phase==3)
-            {
-                ClearRain();ClearShadow();_flame.gameObject.SetActive(false);
-                _stoneRenderers=GetComponentsInChildren<Renderer>(true);_stoneColors=new Color[_stoneRenderers.Length];
-                var block=new MaterialPropertyBlock();
-                for(int j=0;j<_stoneRenderers.Length;j++){_stoneRenderers[j].GetPropertyBlock(block);_stoneColors[j]=block.GetColor("_BaseColor");}
-                SetState("Каменеет");return;
+            switch(TotalThroatHits){
+                case 3:BeginFall(FirstFall);return;
+                case 6:BeginFall(WingFall);return;
+                case 8:BeginFall(LastFall);return;
             }
-            _throatHits=0;_phase++;_deck.Clear();SetState("Рёв");
-            Hints.Show(_phase==2?"Фаза 2 — дракон взлетит на насест":"Фаза 3 — дракон быстрее",HintPri.Danger);
+            if(TotalThroatHits==9)BeginPetrification();
         }
+        void BeginPetrification()
+        {
+            ClearRain();ClearShadow();_flame.gameObject.SetActive(false);
+            if(mouthGlow!=null)mouthGlow.enabled=false;
+            foreach(var shape in _physical)if(shape!=null && shape.name!="Body")shape.enabled=false;
+            if(battleMusic!=null)musicVolume=battleMusic.volume;
+            if(TryGetComponent<AudioSource>(out var voice) && voice.clip!=null)voice.Play();
+            var shader=Shader.Find("Universal Render Pipeline/Lit");
+            if(shader!=null)
+            {
+                stoneSurface=new Material(shader){name="Dragon Stone",color=new Color(.49f,.47f,.42f)};
+                darkStone=new Material(stoneSurface){name="Broken Dragon Stone",color=new Color(.28f,.26f,.23f)};
+                stoneSurface.SetFloat("_Smoothness",.08f);darkStone.SetFloat("_Smoothness",.10f);
+            }
+            stoneTint=new MaterialPropertyBlock();
+            var renderers=GetComponentsInChildren<MeshRenderer>(true);
+            var active=new List<StonePart>();
+            foreach(var renderer in renderers)
+            {
+                if(!renderer.enabled || (!renderer.gameObject.activeInHierarchy && renderer.name!="SleepingLid") || renderer.sharedMaterial==null || renderer.transform.IsChildOf(_flame))continue;
+                string part=renderer.name;
+                bool early=renderer.transform.IsChildOf(_head) || part.Contains("FlexibleScaledNeck");
+                bool late=renderer.transform.IsChildOf(_tail) || part.Contains("Wing");
+                bool detail=part.Contains("разлом",System.StringComparison.OrdinalIgnoreCase) || part.Contains("скол",System.StringComparison.OrdinalIgnoreCase) || part.Contains("надрыв",System.StringComparison.OrdinalIgnoreCase);
+                renderer.GetPropertyBlock(stoneTint);
+                var color=stoneTint.HasColor("_BaseColor")?stoneTint.GetColor("_BaseColor"):renderer.sharedMaterial.color;
+                float start=renderer.transform.IsChildOf(_throatR.transform)?0:early?.55f:late?2.45f:1.55f;
+                active.Add(new StonePart{Renderer=renderer,Original=color,Start=start,Detail=detail});
+            }
+            stoneParts=active.ToArray();
+            SetState("Каменеет");
+            FX.Sparkle(_throatR.transform.position,new Color(.53f,.49f,.39f));
+        }
+
+        void UpdatePetrification(float dt)
+        {
+            NoGlow();
+            HeadTo(new Vector3(0,.89f,3.83f),dt);
+            _head.localRotation=Quaternion.RotateTowards(_head.localRotation,Quaternion.Euler(16,0,6),dt*18);
+            if(battleMusic!=null)battleMusic.volume=musicVolume*(1-Mathf.Clamp01(StateTime/StoneDuration));
+            for(int i=0;i<stoneParts.Length;i++)
+            {
+                var part=stoneParts[i];
+                if(part.Converted || part.Renderer==null)continue;
+                float amount=Mathf.SmoothStep(0,1,(StateTime-part.Start)/1.35f);
+                if(amount<=0)continue;
+                var material=part.Detail?darkStone:stoneSurface;
+                var color=material!=null?material.color:new Color(.45f,.43f,.40f);
+                Prim.SetColor(part.Renderer,Color.Lerp(part.Original,color,amount),Color.black);
+                if(amount<1)continue;
+                if(material!=null)
+                {
+                    var materials=part.Renderer.sharedMaterials;
+                    for(int j=0;j<materials.Length;j++)materials[j]=material;
+                    part.Renderer.sharedMaterials=materials;
+                    part.Renderer.SetPropertyBlock(null);
+                }
+                stoneParts[i].Converted=true;
+            }
+            if(StateTime>=StoneDuration)CompleteVictory();
+        }
+
+        Vector3 RewardPoint(float side)
+        {
+            var origin=transform.position;
+            for(int i=0;i<12;i++)
+            {
+                float angle=side+30*i;
+                var point=origin+Quaternion.AngleAxis(angle,Vector3.up)*transform.forward*5.25f;
+                if(Physics.Raycast(point+Vector3.up*2,Vector3.down,out var hit,2.4f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore) &&
+                    Mathf.Abs(hit.point.y-DungeonManager.Origin.y)<.2f &&
+                    !Physics.CheckSphere(hit.point+Vector3.up*.29f,.19f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore))
+                    return hit.point+Vector3.up*.14f;
+            }
+            return GroundAt(0)+Vector3.right*4+Vector3.up*.14f;
+        }
+        void CompleteVictory()
+        {
+            if(Victory)return;
+            Victory=true;
+            if(battleMusic!=null)battleMusic.Stop();
+            var dungeon=Dungeon;
+            var parent=dungeon!=null?dungeon.WorldRoot:null;
+            DungeonLoot.Create(ItemId.DragonMeat,1,parent,RewardPoint(-18));
+            DungeonLoot.Create(ItemId.DragonMeat,1,parent,RewardPoint(18));
+            if(GameFlow.I!=null && !GameFlow.I.Save.dragonScaleCollected)
+                DungeonLoot.Create(ItemId.DragonScale,1,parent,RewardPoint(0));
+            ResolveDefeat(DeathReason.DragonDefeated,true);
+            if(dungeon!=null)dungeon.OnDragonDefeated();
+            GameEvents.RaiseDragonVictory(this);
+        }
+
         protected override void CancelAttack()
         {
             ClearRain();ClearShadow();if(_flame!=null)_flame.gameObject.SetActive(false);
             _head.localRotation=Quaternion.identity;
-            if(Airborne){transform.position=DungeonManager.Origin+DragonLair.GroundPoints[0];SetAirborne(false);}
+            if(Airborne || State=="Башня" || State=="Дождь" || State=="Тень посадки"){transform.position=GroundAt(0);SetAirborne(false);}
             base.CancelAttack();
         }
         protected override void OnPlayerDied()
         {
-            CancelAttack();_phase=1;_throatHits=0;_deck.Clear();_lastAttack=null;
-            transform.position=DungeonManager.Origin+DragonLair.GroundPoints[0];SetState("Ждёт");
+            if(Victory || IsPetrifying)return;
+            CancelAttack();_phase=1;_throatHits=0;_deck.Clear();_lastAttack=null;_perch=-1;
+            ScalesDamaged=WingDamaged=false;FallWeight=0;
+            transform.position=GroundAt(0);BeginSleep();
         }
-        protected override void OnCleanup(){ClearRain();ClearShadow();}
+        protected override void OnCleanup(){ClearRain();ClearShadow();if(fireMesh!=null)Destroy(fireMesh);}
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            if(stoneSurface!=null)Destroy(stoneSurface);
+            if(darkStone!=null)Destroy(darkStone);
+        }
     }
 }
+
+
+

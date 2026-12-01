@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Podz
@@ -348,7 +348,7 @@ namespace Podz
             bool ok = ing.Prepared;
             if (id == ItemId.MandrakeRoot && !ing.Washed) _unwashed = true;
             ing.Despawn(false); // продукт «утонул» и удалён — ссылка больше нигде не хранится
-            if (!ok) { Ruin($"{Items.Name(id)} не подготовлен(о)"); return; }
+            if (!ok) { DragonAdventure.Spoil(1); Ruin($"{Items.Name(id)} не подготовлен(о)"); return; }
             _contents.Add(id);
             bool dragon = GameFlow.I != null && GameFlow.I.Save.dragonDefeated;
             var r = Recipes.Match(_contents, _stage, dragon);
@@ -399,6 +399,7 @@ namespace Podz
         void Ruin(string why)
         {
             State = SoupState.Ruined;
+            DragonAdventure.Spoil(_contents.Count);
             SetContent(new Color(0.35f, 0.38f, 0.25f), 0.1f);
             Hints.Show($"Суп испорчен: {why}. Нажми «Слить»", HintPri.Error, 4f);
         }
@@ -596,7 +597,7 @@ namespace Podz
                 if (_stirWindowUntil > 0 && DTime.Now > _stirWindowUntil)
                 {
                     _stirWindowUntil = 0; _stirAt = DTime.Now + 8f;
-                    if (heat >= 3) { State = SoupState.Burnt; SetContent(new Color(0.05f, 0.04f, 0.03f), 0f); Hints.Show("Пригорело! Сильный жар без помешивания. «Слить»", HintPri.Error, 4f); return; }
+                    if (heat >= 3) { State = SoupState.Burnt; DragonAdventure.Spoil(_contents.Count); SetContent(new Color(0.05f, 0.04f, 0.03f), 0f); Hints.Show("Пригорело! Сильный жар без помешивания. «Слить»", HintPri.Error, 4f); return; }
                     _errors++;
                     Hints.Show("Не помешал (−★)", HintPri.Error);
                 }
@@ -616,6 +617,7 @@ namespace Podz
                 foreach (var kv in _spices) if (!Recipe.Spices.ContainsKey(kv.Key) && kv.Value >= 2) _oversalted = true;
             }
             State = SoupState.Ready;
+            DragonAdventure.Dish();
             Portions = BatchPortions; // объём котла, независимо от заказов: 3 / 1
             Sfx.Play(SfxId.Ding, transform.position, .6f);
             SetContent(Recipe.SoupColor, 0f);

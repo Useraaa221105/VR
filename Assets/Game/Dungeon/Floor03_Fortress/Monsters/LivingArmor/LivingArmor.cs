@@ -9,6 +9,18 @@ namespace Podz
         Vector3 _swordRest;
         [SerializeField] MonsterGrabPoint _helmet;
         int _hits;
+        HandController _helmetHand;
+        float _helmetGripHeight;
+        float _lastHammerHit = float.NegativeInfinity;
+        const float HelmetLift = .20f;
+        const float SideBand = .05f;
+        Collider _shield;
+        Vector3 _swordDirection;
+        const float KneelPoseSeconds = .28f;
+        Transform _leftLeg, _rightLeg;
+        Pose _torsoRest, _helmetRest, _shieldRest, _leftRest, _rightRest, _kneelSwordRest;
+        float KneelAge => StateTime - KneelPoseSeconds;
+        protected override bool ExtraStrikeGlow => State != "Замах" && PlayerBehind;
         [SerializeField] Transform _torso, _helm;
         public int Hits => _hits;
         [SerializeField, Min(.01f)] float stuckTime = 3f;
@@ -18,7 +30,9 @@ namespace Podz
         {
             if (_sword == null || _helmet == null || _torso == null || _helm == null || _helmet.Owner != this)
                 throw new System.InvalidOperationException("Доспехи: потеряны ссылки сохранённой модели.");
-            _swordRest = _sword.localPosition; SetState("Спит");
+            _swordRest = _sword.localPosition;
+            BindHunt();
+            SetState("Спит");
         }
 
         protected override void Build()
@@ -27,6 +41,7 @@ namespace Podz
             BuildArmorShape(transform, true, this, out _sword, out _helmet);
             _swordRest = _sword.localPosition;
             _torso = transform.Find("Torso"); _helm = transform.Find("Helmet");
+            BindHunt();
             SetState("Спит");
         }
 
@@ -52,24 +67,75 @@ namespace Podz
             }
         }
 
+        void BindHunt()
+        {
+            foreach (var zone in GetComponentsInChildren<HitZone>(true))
+            {
+                if (zone.Zone != Zone.Shield) continue;
+                _shield = zone.GetComponent<Collider>();
+                break;
+            }
+            _leftLeg = transform.Find("LegL");
+            _rightLeg = transform.Find("LegR");
+            _torsoRest = Rest(_torso);
+            _helmetRest = Rest(_helm);
+            _shieldRest = Rest(_shield != null ? _shield.transform : null);
+            _kneelSwordRest = Rest(_sword);
+            _leftRest = Rest(_leftLeg);
+            _rightRest = Rest(_rightLeg);
+            _helmet.GrabFilter = hand => hand != null && (!IsXR || hand.Held == null) && CanRemoveHelmet;
+        }
+
+        static Pose Rest(Transform joint) => joint == null ? Pose.identity : new Pose(joint.localPosition, joint.localRotation);
+        static void PosePart(Transform joint, Pose rest, Vector3 shift, Vector3 angles, float amount)
+        {
+            if (joint == null) return;
+            joint.SetLocalPositionAndRotation(rest.position + shift * amount,
+                rest.rotation * Quaternion.Euler(angles * amount));
+        }
+
+        void Kneel(float progress)
+        {
+            float t = Mathf.SmoothStep(0, 1, progress);
+            PosePart(_torso, _torsoRest, new Vector3(0,-.32f,.10f), new Vector3(18,0,-8), t);
+            PosePart(_helm, _helmetRest, new Vector3(0,-.36f,.22f), new Vector3(20,0,-7), t);
+            PosePart(_leftLeg, _leftRest, new Vector3(0,-.08f,-.21f), new Vector3(-68,0,0), t);
+            PosePart(_rightLeg, _rightRest, new Vector3(0,0,.23f), new Vector3(24,0,0), t);
+            PosePart(_shield != null ? _shield.transform : null, _shieldRest, new Vector3(-.09f,-.39f,.06f), new Vector3(0,14,20), t);
+            PosePart(_sword, _kneelSwordRest, new Vector3(.06f,-.50f,.10f), new Vector3(65,0,-8), t);
+        }
+
+        bool CanRemoveHelmet => !Dead && State == "На колене" && KneelAge >= 0f && KneelAge < kneelTime;
+        float GripHeight(HandController hand) => P.transform.InverseTransformPoint(hand.transform.position).y;
+        bool LiftedHelmet => _helmetHand != null && GripHeight(_helmetHand) - _helmetGripHeight >= HelmetLift;
+
+        bool ShieldBlocks(HitInfo hit)
+        {
+            var holder = hit.Tool != null ? hit.Tool.Holder : null;
+            if (holder == null || _shield == null) return false;
+            var path = hit.Point - holder.transform.position;
+            return path.sqrMagnitude > .0001f &&
+                _shield.Raycast(new Ray(holder.transform.position, path.normalized), out _, path.magnitude);
+        }
+
         protected override void Tick(float dt)
         {
             switch (State)
             {
                 case "Спит":
                     NoGlow();
-                    if (CanSeePlayer(6f)) SetState("Наступает");
+                    if (PlayerInFront(0.7071f) && CanSeePlayer(6f)) SetState("Наступает");
                     break;
                 case "Патруль":
                     NoGlow();
                     Wander(0.5f, dt);
-                    if (CanSeePlayer(8f)) SetState("Наступает");
+                    if (PlayerInFront(0.7071f) && CanSeePlayer(8f)) SetState("Наступает");
                     break;
                 case "Наступает":
                     NoGlow();
                     Face(ToPlayerFlat, dt, 120f);
                     if (DistToPlayer > 12f) SetState("Патруль");
-                    else if (DistToPlayer < 1.9f) SetState("Замах");
+                    else if (DistToPlayer < 1.9f && PlayerInFront(0.3f)) SetState("Замах");
                     else Move(ToPlayerFlat, 1.0f, dt);
                     break;
                 case "Замах":
@@ -78,8 +144,8 @@ namespace Podz
                     if (StateTime > 0.8f)
                     {
                         _sword.localPosition = _swordRest + new Vector3(0, -0.55f, 0.3f);
-                        if (DistToPlayer < 2.0f && PlayerInFront(0.3f)) { DamagePlayer(Dmg.ArmorSword, "меч доспеха"); SetState("Пауза"); }
-                        else { SetState("Меч застрял"); Hints.Show("Меч застрял — бей молотком сбоку или сзади!", HintPri.Window); }
+                        if (DistToPlayer < 2.0f && Vector3.Dot(_swordDirection, ToPlayerFlat) > 0.3f) { DamagePlayer(Dmg.ArmorSword, "меч доспеха"); SetState("Пауза"); }
+                        else { SetState("Меч застрял"); Hints.Show("Меч застрял — бей молотком по броне, минуя щит!", HintPri.Window); }
                     }
                     break;
                 case "Меч застрял":
@@ -94,27 +160,35 @@ namespace Podz
                     break;
                 case "На колене":
                     Window();
-                    WindowTimer(kneelTime - StateTime, kneelTime);
-                    if (_helmet.Held && _helmet.PullDistance > 0.2f) { Capture(ItemId.ShellfishMeat); return; }
-                    if (StateTime > kneelTime)
+                    if (StateTime <= KneelPoseSeconds || !_helmet.Active)
                     {
-                        _helmet.ForceDrop(); _helmet.Active = false;
-                        transform.position += Vector3.up * 0.4f;
-                        _hits = 0;
+                        Kneel(Mathf.Clamp01(StateTime / KneelPoseSeconds));
+                        if (KneelAge >= 0f)
+                        {
+                            Physics.SyncTransforms();
+                            _helmet.Active = true;
+                        }
+                    }
+                    WindowTimer(kneelTime - Mathf.Max(0f, KneelAge), kneelTime);
+                    if (CanRemoveHelmet && _helmet.Held && LiftedHelmet) { Capture(ItemId.ShellfishMeat); return; }
+                    if (KneelAge >= kneelTime)
+                    {
                         SetState("Наступает");
                     }
                     break;
             }
         }
 
-        bool PlayerBehind => DistToPlayer < 2.6f && transform.InverseTransformPoint(P.Feet).z < -0.15f;
+        bool PlayerBehind => P != null && DistToPlayer < 2.6f && transform.InverseTransformPoint(P.Feet).z < -0.15f;
 
         public override HuntStep Hunt()
         {
             switch (State)
             {
-                case "На колене": return HuntStep.Of(4, 4, $"На колене! {GrabCmd} — сорви шлем!", _helm, true, true);
-                case "Меч застрял": return HuntStep.Of(3, 4, $"Меч застрял! Бей молотком сбоку или в спину — {Lmb} ({_hits}/3)", _torso, true);
+                case "На колене":
+                    if (!CanRemoveHelmet) return HuntStep.Of(4, 4, "Доспех опускается на колено");
+                    return HuntStep.Of(4, 4, IsXR ? "Схвати шлем свободной рукой и подними на 20 см" : "На колене! Нажми E на шлеме", _helm, true, true);
+                case "Меч застрял": return HuntStep.Of(3, 4, $"Меч застрял! Бей по открытой броне, минуя щит — {Lmb} ({_hits}/3)", _torso, true);
                 case "Замах": return HuntStep.Of(2, 4, "Замах мечом! Шаг назад или вбок — меч застрянет в полу");
             }
             if (PlayerBehind) return HuntStep.Of(3, 4, $"Ты за спиной — бей молотком {Lmb} ({_hits}/3)", _torso, true);
@@ -125,41 +199,82 @@ namespace Podz
         {
             if (h.Type == ToolType.Hammer)
             {
-                if (State == "На колене") return;
-                if (h.Speed < 2f) { if (h.Speed > 0.8f) Hints.Show($"Слабо ({h.Speed:0.0} м/с) — нужно 2", HintPri.Error); return; }
-                var local = transform.InverseTransformPoint(h.Point);
-                bool front = local.z > 0.05f;
-                if (zone == Zone.Shield || (front && State != "Меч застрял")) { Hints.Show("Отскок от щита — бей со спины", HintPri.Error); return; }
+                if (Dead) return;
+                if (State == "На колене") { Hints.Show("Хватай шлем, пока доспех на колене", HintPri.Action); return; }
+                if (h.Speed < 2f) { if (h.Speed > 0f) Hints.Show("Размахнись сильнее — нужно 2 м/с", HintPri.Error); return; }
+                if (zone == Zone.Shield || ShieldBlocks(h))
+                { Hints.Show("Молоток отскочил от щита — бей по открытой броне", HintPri.Error); return; }
+                float z = transform.InverseTransformPoint(h.Point).z;
+                bool exposed = State == "Меч застрял" && StateTime < stuckTime;
+                if (z >= -SideBand && !exposed)
+                {
+                    Hints.Show(z > SideBand ? "Спереди доспех защищён — зайди за спину" :
+                        "Сбоку дождись промаха меча или зайди за спину", HintPri.Error);
+                    return;
+                }
+                // One swing can meet both the helmet and the torso; count it once.
+                if (Time.time - _lastHammerHit < .25f) return;
+                _lastHammerHit = Time.time;
                 _hits++;
                 Hints.Show($"Удар молотком {_hits}/3", HintPri.Window);
                 if (State == "Спит" || State == "Патруль") SetState("Наступает");
                 if (_hits >= 3)
                 {
                     SetState("На колене");
-                    transform.position -= Vector3.up * 0.4f;
-                    _sword.localPosition = _swordRest;
-                    _helmet.Active = true;
-                    Hints.Show("На колене! Сорви шлем рукой (ПК: E)", HintPri.Window);
+                    Hints.Show("Доспех потерял равновесие", HintPri.Window);
                 }
             }
             else if (h.IsHuntingTool && h.Speed >= 1f)
             {
-                h.Tool.Break(10f);
+                if (h.Tool != null) h.Tool.Break(10f);
                 Hints.Show("О броню ломается всё, кроме молотка", HintPri.Error);
+            }
+        }
+
+        protected override void OnStateChanged(string from, string to)
+        {
+            if (from == "Меч застрял" || (from == "Замах" && to != "Меч застрял" && to != "Пауза"))
+                _sword.localPosition = _swordRest;
+            if (from == "На колене")
+            {
+                _helmet.ForceDrop();
+                _helmet.Active = false;
+                _helmetHand = null;
+                _hits = 0;
+                Kneel(0f);
+            }
+            if (to == "На колене")
+            {
+                Kneel(0f);
+                _helmet.Active = false;
+            }
+            if (to == "Замах")
+            {
+                _swordDirection = transform.forward;
+                Hints.Show("Замах мечом — шагни вбок или назад", HintPri.Danger);
             }
         }
 
         public override void OnGrab(MonsterGrabPoint p, HandController hand)
         {
-            if (State == "На колене" && (P == null || !P.IsXR)) Capture(ItemId.ShellfishMeat); // ПК: E = сорвать
+            if (p != _helmet || hand == null || hand.Held != p || !CanRemoveHelmet) return;
+            if (!IsXR) { Capture(ItemId.ShellfishMeat); return; }
+            _helmetHand = hand;
+            _helmetGripHeight = GripHeight(hand);
+            Hints.Show("Держи грип и подними руку на 20 см", HintPri.Window);
         }
 
         public override void OnGrabRelease(MonsterGrabPoint p, HandController hand, bool pulled)
         {
-            if (State == "На колене" && pulled) Capture(ItemId.ShellfishMeat);
+            if (p != _helmet || hand != _helmetHand) return;
+            _helmetHand = null;
+            if (CanRemoveHelmet) Hints.Show("Шлем ещё на месте — схвати и подними его", HintPri.Action);
+        }
+
+        protected override void OnCleanup()
+        {
+            _helmet?.ForceDrop();
+            _helmetHand = null;
         }
     }
-
-    /// <summary>Ложный доспех — декорация без слизи. Не монстр, в реестр не попадает.</summary>
-
 }

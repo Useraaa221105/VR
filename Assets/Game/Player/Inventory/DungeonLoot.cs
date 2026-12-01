@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 namespace Podz
 {
@@ -36,7 +36,14 @@ namespace Podz
             }
             var go = new GameObject("Loot_" + id); go.transform.SetParent(parent, true); go.transform.position = pos;
             var loot = go.AddComponent<DungeonLoot>(); loot.Id = id; loot.Amount = amount;
-            FoodModels.Build(id,go.transform,.22f);
+            if(id==ItemId.DragonScale)
+            {
+                var plate=Prim.Cube("Золотая обратная чешуя",go.transform,new Vector3(0,.085f,0),new Vector3(.26f,.065f,.26f),Items.Get(id).Color,false);
+                plate.transform.localRotation=Quaternion.Euler(12,45,0);
+                Prim.SetEmission(plate.GetComponent<Renderer>(),new Color(.22f,.13f,.018f));
+                Prim.Cube("Скол чешуи",go.transform,new Vector3(0,.13f,.016f),new Vector3(.055f,.023f,.18f),new Color(.32f,.16f,.047f),false);
+            }
+            else FoodModels.Build(id,go.transform,.22f);
             var col = go.AddComponent<BoxCollider>(); col.size = new Vector3(.3f,.25f,.3f); col.center = new Vector3(0,.1f,0);
             loot.SetupPhysics(); All.Add(loot); return loot;
         }
@@ -45,7 +52,18 @@ namespace Podz
         {
             if (_collecting || Amount <= 0 || !Tools.InDungeon) return false;
             _collecting = true;
-            int added = Inventory.Backpack.Add(Id,Amount);
+            int added;
+            if(Id==ItemId.DragonScale)
+            {
+                var flow=GameFlow.I;
+                if(flow==null || flow.TavernPreview || !SaveSystem.TryClaimDragonScale(flow.Save,Inventory.Fridge))
+                {
+                    _collecting=false;
+                    return false;
+                }
+                added=1;
+            }
+            else added=Inventory.Backpack.Add(Id,Amount);
             if (added <= 0) { _collecting = false; Banner.Show(false,"Рюкзак полон",Items.Name(Id),""); return false; }
             Amount -= added; GameEvents.RaiseLoot(Id,added);
             Banner.Show(true,"Подобрано",Items.Name(Id) + " ×" + added,"");

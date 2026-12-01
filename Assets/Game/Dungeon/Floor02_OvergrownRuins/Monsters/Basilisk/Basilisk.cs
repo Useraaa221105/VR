@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Podz
 {
-    /// <summary>Василиск (−2). Патруль → Наступает → Замах → Клевок → Клюв застрял 5 с (таймер над ним) → (2 удара по шее) Оглушён 6 с → схватить (E).</summary>
+    /// <summary>Василиск (−2). Патруль → Наступает → Замах → Клевок → Клюв застрял 5 с (таймер над ним) → (2 удара по шее) Оглушён 5 с → схватить (E).</summary>
     public class Basilisk : Monster
     {
         [SerializeField] Transform _neck, _head;
@@ -18,6 +18,11 @@ namespace Podz
         [SerializeField, Min(0)] float afterHitMinimum = AfterHitMin;
         public int NeckHits => _neckHits;
         Vector3 _peckPoint;
+        Transform _tail;
+        Quaternion _tailRest;
+        bool _gazeLit, _drawnGaze;
+        Light3 _drawnLight;
+        BoxCollider _weakNeck;
 
         protected override void Build()
         {
@@ -37,6 +42,7 @@ namespace Podz
             _eyes = Prim.Cube("Eyes", _head, new Vector3(0, 0.15f, 0.45f), new Vector3(1.1f, 0.2f, 0.2f), new Color(0.6f, 1f, 0.3f), false).GetComponent<Renderer>();
             var tail = Prim.Cube("TailSnake", transform, new Vector3(0, 0.9f, -0.9f), new Vector3(0.18f, 0.18f, 0.9f), new Color(0.2f, 0.6f, 0.25f));
             HitZone.Add(tail, this, Zone.Tail);
+            BindHuntZones();
             SetState("Патруль");
         }
 
@@ -46,7 +52,24 @@ namespace Podz
                 !_neck.IsChildOf(transform) || !_head.IsChildOf(transform) || _grab.Owner != this)
                 throw new System.InvalidOperationException("Basilisk: потеряны ссылки шеи/головы/захвата/глаз.");
             _neckRest = _neck.localPosition; _headRest = _head.localPosition;
+            BindHuntZones();
             SetState("Патруль");
+        }
+
+        void BindHuntZones()
+        {
+            var target = new GameObject("BasiliskWeakNeck");
+            target.transform.SetParent(_neck, false);
+            var neckBox = _neck.GetComponent<BoxCollider>();
+            _weakNeck = target.AddComponent<BoxCollider>();
+            _weakNeck.center = neckBox != null ? neckBox.center : Vector3.zero;
+            _weakNeck.size = Vector3.Scale(neckBox != null ? neckBox.size : Vector3.one, new Vector3(.85f, .65f, .85f));
+            _weakNeck.isTrigger = true;
+            _weakNeck.enabled = false;
+            HitZone.Add(target, this, Zone.Neck);
+            _grab.GrabFilter = hand => State == "Оглушён" && StateTime < stunTime;
+            _tail = transform.Find("TailSnake");
+            if (_tail != null) _tailRest = _tail.localRotation;
         }
 
         protected override void Tick(float dt)
@@ -54,24 +77,52 @@ namespace Podz
             _tailCd -= dt;
             bool stuck = State == "Клюв застрял" || State == "Оглушён";
 
-            // Взгляд: смотришь в глаза 2 с — окаменение
-            if (!stuck && P.Health.CanPetrify && PlayerInFront(0.5f) && CanSeePlayer(10f) && Vector3.Dot(P.HeadForward, (_head.position - P.HeadPos).normalized) > .94f && AttackGate.Request(this))
+            if (State == "Хвост: замах")
             {
-                Prim.SetEmission(_eyes, new Color(0.6f, 1f, 0.3f) * 2f);
-                var toHead = (_head.position - P.HeadPos).normalized;
-                if (Vector3.Dot(P.HeadForward, toHead) > 0.94f) _gaze += dt; else _gaze = Mathf.Max(0, _gaze - dt);
-                if (_gaze > 0.8f && P.Health.HP > 0 && !Fader.I.Busy) Hints.Show("Не смотри ему в глаза!", HintPri.Danger, 1.5f); // пункт 6: коротко и не во время смерти/перехода
-                if (_gaze >= 2f) { _gaze = 0; P.Health.Apply(Status.Petrified, 3f); Hints.Show("Окаменение! (3 с)", HintPri.Danger); }
+                Telegraph();
+                if (_tail != null) _tail.localRotation = _tailRest * Quaternion.Euler(0f, Mathf.Lerp(0f, 35f, StateTime / .30f), 0f);
+                if (StateTime >= .30f)
+                {
+                    _tailCd = 2f;
+                    if (DistToPlayer < 1.6f && Vector3.Dot(transform.forward, ToPlayerFlat) < -.4f)
+                        DamagePlayer(Dmg.BasiliskTail, "хвост-змея");
+                    SetState("Наступает");
+                }
+                return;
             }
-            else { Prim.SetEmission(_eyes, Color.black); _gaze = 0; if (!IsAttackState(State)) AttackGate.Release(this); }
-
-            // хвост-змея кусает сзади
-            if (!stuck && _tailCd <= 0 && DistToPlayer < 1.6f && Vector3.Dot(transform.forward, ToPlayerFlat) < -0.4f)
+            if (!stuck && !IsAttackState(State) && _tailCd <= 0 && DistToPlayer < 1.6f &&
+                Vector3.Dot(transform.forward, ToPlayerFlat) < -.4f)
             {
-                _tailCd = 2f;
-                DamagePlayer(Dmg.BasiliskTail, "хвост-змея (не заходи сзади)");
+                SetState("Хвост: замах");
+                if (State == "Хвост: замах")
+                {
+                    SetGaze(false);
+                    _gaze = 0f;
+                    Hints.Show("Хвост-змея готовится — отойди в сторону", HintPri.Danger);
+                    return;
+                }
             }
 
+            bool gaze = !stuck && P.Health.CanPetrify && PlayerInFront(.5f) && CanSeePlayer(10f) &&
+                Vector3.Dot(P.HeadForward, (_head.position - P.HeadPos).normalized) > .94f && AttackGate.Request(this);
+            SetGaze(gaze);
+            if (gaze)
+            {
+                if (_gaze <= .8f && _gaze + dt > .8f && P.Health.HP > 0 && !Fader.I.Busy)
+                    Hints.Show("Не смотри ему в глаза!", HintPri.Danger, 1.5f);
+                _gaze += dt;
+                if (_gaze >= 2f)
+                {
+                    _gaze = 0f;
+                    P.Health.Apply(Status.Petrified, 3f);
+                    Hints.Show("Окаменение! (3 с)", HintPri.Danger);
+                }
+            }
+            else
+            {
+                _gaze = 0f;
+                if (!IsAttackState(State)) AttackGate.Release(this);
+            }
             switch (State)
             {
                 case "Патруль":
@@ -83,13 +134,15 @@ namespace Podz
                     NoGlow();
                     Face(ToPlayerFlat, dt, 180f);
                     if (DistToPlayer > 14f) SetState("Патруль");
-                    else if (DistToPlayer < 2.3f) SetState("Замах");
+                    else if (DistToPlayer < 2.3f && PlayerInFront(.3f)) SetState("Замах");
                     else Move(ToPlayerFlat, 1.3f, dt);
                     break;
                 case "Замах":
                     Telegraph();
-                    Face(ToPlayerFlat, dt, 240f);
-                    if (StateTime > 0.7f) { _peckPoint = transform.position + transform.forward * 1.6f; SetState("Клевок"); }
+                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / .7f);
+                    _neck.localPosition = _neckRest + new Vector3(0,.07f,-.10f) * windup;
+                    _head.localPosition = _headRest + new Vector3(0,.16f,-.19f) * windup;
+                    if (StateTime > 0.7f) SetState("Клевок");
                     break;
                 case "Клевок":
                     LowerHead(Mathf.Clamp01(StateTime / 0.15f));
@@ -121,17 +174,39 @@ namespace Podz
         {
             switch (State)
             {
-                case "Клюв застрял": return HuntStep.Of(3, 4, $"Клюв застрял! Руби тесаком по шее — {Lmb} ({_neckHits}/2)", _neck, true);
+                case "Клюв застрял": return HuntStep.Of(3, 4, $"Клюв застрял! Руби тесаком по шее — {Lmb} ({_neckHits}/2)", _weakNeck.transform, true);
                 case "Оглушён": return HuntStep.Of(4, 4, $"Оглушён! {GrabCmd} — хватай за голову!", _head, true, true);
                 case "Замах": case "Клевок": return HuntStep.Of(2, 4, IsXR ? "Клюёт! Шагни вбок!" : "Клюёт! Шагни вбок (A/D)!");
                 default: return HuntStep.Of(2, 4, IsXR ? "Не смотри в глаза. Подойди, жди клевка — и шагни вбок" : "Не смотри в глаза. Подойди, жди клевка — и шагни вбок (A/D)");
             }
         }
 
+        void SetGaze(bool lit) => _gazeLit = lit;
+
+        void LateUpdate()
+        {
+            bool lit = _gazeLit && !Asleep;
+            if (_drawnGaze == lit && _drawnLight == LightNow) return;
+            bool wasLit = _drawnGaze;
+            _drawnGaze = lit;
+            _drawnLight = LightNow;
+            if (lit || wasLit) Prim.SetEmission(_eyes, lit ? new Color(.6f,1f,.3f) * 2f : Color.black);
+        }
+
         void LowerHead(float t)
         {
-            _neck.localPosition = Vector3.Lerp(_neckRest, new Vector3(0, 0.7f, 1.0f), t);
-            _head.localPosition = Vector3.Lerp(_headRest, new Vector3(0, 0.25f, 1.45f), t);
+            _neck.localPosition = Vector3.Lerp(_neckRest + new Vector3(0,.07f,-.10f), new Vector3(0, 0.7f, 1.0f), t);
+            _head.localPosition = Vector3.Lerp(_headRest + new Vector3(0,.16f,-.19f), new Vector3(0, 0.25f, 1.45f), t);
+        }
+
+        internal bool TryAimAtWeakNeck(Vector3 origin, Vector3 direction, Transform ignore, out Vector3 point)
+        {
+            point = default;
+            if (_weakNeck == null || !_weakNeck.enabled ||
+                !_weakNeck.Raycast(new Ray(origin, direction), out var hit, 2.4f) ||
+                Rays.Blocked(origin, hit.point, ignore)) return false;
+            point = _weakNeck.bounds.center;
+            return true;
         }
 
         void RaiseHead()
@@ -144,9 +219,12 @@ namespace Podz
         {
             if (h.Type == ToolType.Cleaver)
             {
-                if (h.Speed < 0.8f) return;
-                if (State != "Клюв застрял") { Hints.Show("Выманивай клевок и шагни в сторону", HintPri.Action); return; }
-                if (zone != Zone.Neck && zone != Zone.Head) { Hints.Show("Руби по шее!", HintPri.Error); return; }
+                if (Dead) return;
+                if (State == "Оглушён") { Hints.Show("Схвати оглушённого василиска за голову свободной рукой", HintPri.Action); return; }
+                if (State != "Клюв застрял" || _stuckLeft <= 0f)
+                { Hints.Show("Вымани клевок и шагни вбок после замаха", HintPri.Action); return; }
+                if (zone != Zone.Neck || h.Collider != _weakNeck)
+                { Hints.Show("Целься в середину открытой шеи, выше головы у пола", HintPri.Error); return; }
                 if (h.Speed < 2f) { Hints.Show($"Слишком слабо ({h.Speed:0.0} м/с) — нужно 2", HintPri.Error); return; }
                 if (!h.Edge) { Hints.Show("Руби лезвием, не плашмя", HintPri.Error); return; }
                 _neckHits++;
@@ -155,7 +233,6 @@ namespace Podz
                 if (_neckHits >= 2)
                 {
                     SetState("Оглушён");
-                    _grab.Active = true;
                     Hints.Show($"Оглушён! Схвати его за голову рукой (ПК: E) — {stunTime:0} с", HintPri.Window);
                 }
             }
@@ -164,12 +241,20 @@ namespace Podz
 
         protected override void OnStateChanged(string from, string to)
         {
+            if (to == "Замах") _peckPoint = transform.position + transform.forward * 1.6f;
+            if (from == "Хвост: замах" && _tail != null) _tail.localRotation = _tailRest;
+            if ((from == "Замах" || from == "Клевок") && to != "Клевок" && to != "Клюв застрял") RaiseHead();
+            if (_weakNeck != null) _weakNeck.enabled = to == "Клюв застрял";
+            if (_grab != null) _grab.Active = to == "Оглушён";
+            if (to == "Замах")
+                Hints.Show("Готовится клевок — дождись движения головы и шагни вбок", HintPri.Danger);
             if (to == "Клюв застрял") { _stuckLeft = stuckTime; _neckHits = 0; }
         }
 
         public override void OnGrab(MonsterGrabPoint p, HandController hand)
         {
-            if (State == "Оглушён") Capture(ItemId.BasiliskMeat);
+            if (p == _grab && hand != null && hand.Held == p && State == "Оглушён" && StateTime < stunTime)
+                Capture(ItemId.BasiliskMeat);
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
+using UnityEngine.XR.Management;
 using UnityEngine.InputSystem.XR;
 using UnityEngine.InputSystem.Controls;
 using InputDevice = UnityEngine.InputSystem.InputDevice;
@@ -29,6 +30,68 @@ namespace Podz
     /// </summary>
     public static class XRIn
     {
+        public enum LaunchMode { Desktop, Link, Standalone, Simulator }
+        public static LaunchMode Mode { get; private set; }
+        public static bool SmoothTurn { get; private set; }
+        public static bool Diagnostics { get; private set; }
+        static XRManagerSettings _ownedManager;
+
+        static bool HasArgument(string name) =>
+            System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg == name);
+
+        static void SelectLaunchMode()
+        {
+            Mode = LaunchMode.Desktop;
+            SmoothTurn = HasArgument("-podz-smooth-turn");
+            Diagnostics = HasArgument("-podz-xr-diagnostics");
+#if UNITY_ANDROID && !UNITY_EDITOR
+            Mode = LaunchMode.Standalone;
+#elif UNITY_EDITOR_WIN
+            if (!HasArgument("-podz-desktop") && UnityEditor.EditorUserBuildSettings.activeBuildTarget == UnityEditor.BuildTarget.StandaloneWindows64 &&
+                (HasArgument("-podz-vr") || UnityEditor.EditorPrefs.GetBool("PodzVrLink", false)))
+                Mode = LaunchMode.Link;
+            else if (!HasArgument("-podz-desktop") && (HasArgument("-podz-simulator") ||
+                (!Application.isBatchMode && UnityEditor.EditorPrefs.GetBool("PodzVrSimulator", false))))
+                Mode = LaunchMode.Simulator;
+#elif UNITY_STANDALONE_WIN
+            if (HasArgument("-podz-vr")) Mode = LaunchMode.Link;
+#endif
+            Debug.Log($"[Podz XR] requested mode={Mode}, smoothTurn={SmoothTurn}");
+        }
+
+        public static System.Collections.IEnumerator StartLink()
+        {
+            if (Mode != LaunchMode.Link) yield break;
+            var manager = XRGeneralSettings.Instance?.Manager;
+            if (manager == null)
+            {
+                Debug.LogError("[Podz XR] XR Manager is missing for Windows.");
+                yield break;
+            }
+            if (manager.activeLoader == null)
+            {
+                yield return manager.InitializeLoader();
+                if (manager.activeLoader == null)
+                {
+                    Debug.LogWarning("[Podz XR] No OpenXR loader. Start Meta Horizon Link in the headset before launching.");
+                    yield break;
+                }
+                _ownedManager = manager;
+                Application.quitting += StopLink;
+                manager.StartSubsystems();
+            }
+            Debug.Log($"[Podz XR] Link loader={manager.activeLoader.name}");
+        }
+
+        public static void StopLink()
+        {
+            Application.quitting -= StopLink;
+            var manager = _ownedManager;
+            _ownedManager = null;
+            if (manager != null && manager.activeLoader != null)
+                manager.DeinitializeLoader(); // Also stops the running subsystems.
+        }
+
         /// <summary>Контролы одной руки, найденные по стандартным usage (одинаковы у OpenXR Touch и симулятора XRI).</summary>
         class Hand
         {
@@ -78,13 +141,33 @@ namespace Podz
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { ForceActive = false; _hmdDev = null; _h[0] = new Hand(); _h[1] = new Hand(); }
+        static void ResetStatics()
+        {
+            ForceActive = false;
+            _hmdDev = null; _hp = null; _hr = null;
+            _h[0] = new Hand(); _h[1] = new Hand();
+            SelectLaunchMode();
+        }
 
         /// <summary>Автотест/симулятор: считать, что шлем надет, даже если XR-подсистема не запущена.</summary>
         public static bool ForceActive;
 
         /// <summary>Шлем подключён: настоящий (OpenXR) или симулятор XRI (XRSimulatedHMD — наследник XRHMD).</summary>
-        public static bool Active => XRSettings.isDeviceActive || ForceActive || InputSystem.GetDevice<XRHMD>() != null;
+        public static bool Active => ForceActive || (Mode != LaunchMode.Desktop &&
+            (XRSettings.isDeviceActive || InputSystem.GetDevice<XRHMD>() != null));
+
+        public static string DiagnosticStatus()
+        {
+            var manager = XRGeneralSettings.Instance?.Manager;
+            var loader = manager?.activeLoader;
+            var display = loader?.GetLoadedSubsystem<XRDisplaySubsystem>();
+            string State(InputDevice device) => device == null ? "missing" :
+                $"{device.layout}/tracked={device.TryGetChildControl<ButtonControl>("isTracked")?.isPressed}";
+            string HandValues(XRNode hand) => $"stick={Stick(hand)} grip={Grip(hand):F2} trigger={Trigger(hand):F2}";
+            return $"mode={Mode} active={Active} loader={loader?.name ?? "none"} initialized={manager?.isInitializationComplete} " +
+                $"display={display?.running == true} HMD={State(Hmd())} L={State(GetHand(0).Dev)} {HandValues(XRNode.LeftHand)} " +
+                $"R={State(GetHand(1).Dev)} {HandValues(XRNode.RightHand)}";
+        }
 
         static int H(XRNode n) => n == XRNode.LeftHand ? 0 : 1;
         static Quaternion Safe(Quaternion r) => (r.x == 0 && r.y == 0 && r.z == 0 && r.w == 0) ? Quaternion.identity : r;
