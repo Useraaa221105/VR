@@ -1,13 +1,13 @@
 # Карта проекта «Подземелье вкусностей»
 
-Рабочий проект `VR/VR`, Unity `6000.6.0f1`. Карта описывает файлы, которые лежат в проекте.
+Состояние этапа 12.1, Unity 6000.6.0f1.
 
 ## Как открыть и найти объект
 
 1. В Unity откройте **Window → General → Project**. Чтобы найти объект, введите имя без расширения, например `t:Prefab Slime` или `t:Scene Main`. Если результатов несколько, сверяйте папку с путём в этой карте.
 2. Дважды щёлкните по [Main.unity](Assets/Game/Scenes/Main.unity). В **Hierarchy** до Play Mode доступны `GameBootstrap` и экземпляр `TavernArchitecture`. Раскройте архитектуру, чтобы увидеть пол, стены, перегородку и свет. Игрок, рабочий экземпляр кухни, монстры и панели HUD появляются при запуске.
 3. Дважды щёлкните по префабу в **Project**, чтобы открыть **Prefab Mode**. Выберите корень или нужного ребёнка в **Hierarchy**. Редактируйте **Transform**, **Mesh Filter**, **Mesh Renderer**, **Collider** и поля компонента в **Inspector**. Ссылку на другой ассет можно открыть через кружок справа от поля или выделить щелчком по полю.
-4. В `Main` выберите **GameBootstrap → Game Bootstrap**. `Tavern Architecture` указывает на экземпляр в сцене, `Saved World` — на [RuntimeAssets.asset](Assets/_Project/Configs/Original/RuntimeAssets.asset), `Saved Monsters` — на семь игровых префабов. Это удобная точка входа, если поиск показывает несколько версий одного ресурса.
+4. В `Main` выберите **GameBootstrap → Game Bootstrap**. `Tavern Architecture` указывает на экземпляр в сцене, `Saved World` — на [RuntimeAssets.asset](Assets/_Project/Configs/Original/RuntimeAssets.asset), `Saved Monsters` — на семь игровых префабов. Это удобная точка входа, если поиск показывает несколько версий одного ресурса. Если ссылка отсутствует или префаб непригоден, [GameBootstrap](Assets/Game/Core/GameBootstrap.cs) перечислит проблемные поля в Unity Console.
 
 | Тип | Где лежит | Когда редактировать |
 |---|---|---|
@@ -23,7 +23,8 @@
 - [Панель финала и статистика](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonAdventure.cs)
 - [Текст истории и титров](Assets/Game/Resources/DragonEndingText.json)
 - [Аватар охотника и крепления](Assets/Game/Resources/Hunter/HunterAvatar.prefab)
-- [Поза рук и обзор от первого лица](Assets/Game/Player/HunterAvatar.cs)
+- [Поза рук и обзор от первого лица](Assets/Game/Player/HunterAvatar.cs). Для HunterAvatar включены **Show On Desktop**, **Visible Body** и **Clear Downward View**.
+- [Начальная поза дракона](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonReferenceMotion.cs) считывается в Start после создания крыльев и лап.
 
 ## Реальное дерево Assets
 
@@ -592,7 +593,7 @@
 | Верхние пещеры | [Floor_1_Review.unity](Assets/_Project/Scenes/Original/Floor_1_Review.unity), [Floor_1.asset](Assets/_Project/Configs/Original/Floor_1.asset), [UpperCaves.cs](Assets/Game/Dungeon/Floor01_UpperCaves/Environment/UpperCaves.cs) | Фиксированная планировка, каталог `Caves` в RuntimeAssets. Слайм, гриб, споры, сталактит, зоны луж. |
 | Заросшие руины | [Floor_2_Review.unity](Assets/_Project/Scenes/Original/Floor_2_Review.unity), [Floor_2.asset](Assets/_Project/Configs/Original/Floor_2.asset), [OvergrownRuins.cs](Assets/Game/Dungeon/Floor02_OvergrownRuins/Environment/OvergrownRuins.cs) | Фиксированная планировка, каталог `Ruins`. Мандрагора, василиск, лозы, дротики, камнепад. |
 | Крепость | [Floor_3_Review.unity](Assets/_Project/Scenes/Original/Floor_3_Review.unity), [Floor_3.asset](Assets/_Project/Configs/Original/Floor_3.asset), [FloorGenerator.cs](Assets/Game/Dungeon/Common/Generation/FloorGenerator.cs), [FortressReference.cs](Assets/Game/Dungeon/Floor03_Fortress/Environment/FortressReference.cs) | Случайный связный план из 6–9 комнат. Для игры используются `Fortress Rooms`, `Fortress Passages`, `Fortress Decor` из RuntimeAssets. `Floor_3.asset` относится к обзорному экспорту. |
-| Логово дракона | [Floor_4_Review.unity](Assets/_Project/Scenes/Original/Floor_4_Review.unity), [Floor_4.asset](Assets/_Project/Configs/Original/Floor_4.asset), [DragonLair.cs](Assets/Game/Dungeon/Floor04_DragonLair/Environment/DragonLair.cs) | Сохранённая арена из `Lair`, дракон и укрытия. Возврат после победы задаётся в коде. |
+| Логово дракона | [Floor_4_Review.unity](Assets/_Project/Scenes/Original/Floor_4_Review.unity), [Floor_4.asset](Assets/_Project/Configs/Original/Floor_4.asset), [DragonLair.cs](Assets/Game/Dungeon/Floor04_DragonLair/Environment/DragonLair.cs) | [RuntimeAssets](Assets/_Project/Configs/Original/RuntimeAssets.asset) → Lair → Floor_4 → [BuriedKingdom](Assets/Game/Dungeon/Floor04_DragonLair/Environment/BuriedKingdom/BuriedKingdom.prefab). Площадь 36 × 36 м, шесть домов, четыре укрытия и три насеста. Префаб дракона назначен отдельно в Saved Monsters. Возврат после победы задаётся в коде. |
 
 У [DungeonBlock.cs](Assets/Game/Dungeon/Common/Generation/DungeonBlock.cs) ищите `Footprint`, `Connections` и ключ исходного блока. Каталоги хранят ссылки на префабы. Изменить форму стены можно в Prefab Mode. Чтобы сдвинуть **всю комнату**, изменить связи или условия спуска, изучите исходный план и проверки генератора. Геометрия прохода и игровой план должны совпадать.
 

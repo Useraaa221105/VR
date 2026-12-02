@@ -10,8 +10,25 @@ namespace Podz
         [SerializeField] SavedDungeonAssets savedWorld;
         [SerializeField] SavedMonsterPrefabs savedMonsters = new SavedMonsterPrefabs();
 
+        void WarnIfReferencesAreMissing()
+        {
+            var missing = new System.Collections.Generic.List<string>();
+            if (tavernArchitecture == null) missing.Add(nameof(tavernArchitecture));
+            if (savedWorld == null) missing.Add(nameof(savedWorld));
+
+            foreach (MonsterKind kind in System.Enum.GetValues(typeof(MonsterKind)))
+            {
+                if (savedMonsters?.Get(kind) == null)
+                    missing.Add($"{nameof(savedMonsters)}.{kind}");
+            }
+
+            if (missing.Count > 0)
+                Debug.LogWarning($"[GameBootstrap] {gameObject.scene.name}: отсутствуют или непригодны обязательные ссылки ({string.Join(", ", missing)}). Возможна загрузка резервных объектов.", this);
+        }
+
         void Awake()
         {
+            WarnIfReferencesAreMissing();
             DTime.Paused = false;
             Application.targetFrameRate = 90;
             QualitySettings.vSyncCount = 0;

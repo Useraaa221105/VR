@@ -30,7 +30,7 @@ namespace Podz
         Vector3[] wingRest;
         Transform[] lids;
         Vector3[] lidSizes;
-        void Awake()
+        void CaptureRestPose()
         {
             var legs=new List<Transform>();
             var eyes=new List<Transform>();
@@ -94,6 +94,8 @@ namespace Podz
         }
         void Start()
         {
+            // Generated dragons add their wings and legs after AddComponent returns.
+            CaptureRestPose();
             if (!_savedNeck || Neck == null) return;
             var source = Neck; _ownedNeck = Instantiate(source); _ownedNeck.name = source.name + "_Instance";
             foreach (var filter in GetComponentsInChildren<MeshFilter>(true))

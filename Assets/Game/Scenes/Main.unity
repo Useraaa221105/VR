@@ -137,7 +137,7 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 1001, guid: 9c3fb559688f4f4b9a012703bb55b104, type: 3}
   m_PrefabInstance: {fileID: 320001000}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &1208235716
+--- !u!1 &2044583907
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -145,8 +145,8 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1208235718}
-  - component: {fileID: 1208235717}
+  - component: {fileID: 2044583909}
+  - component: {fileID: 2044583908}
   m_Layer: 0
   m_Name: GameBootstrap
   m_TagString: Untagged
@@ -154,13 +154,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &1208235717
+--- !u!114 &2044583908
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1208235716}
+  m_GameObject: {fileID: 2044583907}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 9dd023fe3a589541989b85db9020f803, type: 3}
@@ -176,13 +176,13 @@ MonoBehaviour:
     armor: {fileID: 4433488987244451586, guid: 5f7c23954b58c3c43984ab73aefdd46e, type: 3}
     mimic: {fileID: 1697509381782763573, guid: 4ea4dec75214c3049a37911df94616d1, type: 3}
     dragon: {fileID: 9139203138635554702, guid: b9931f8a50c4d0141884e48a9665e6b4, type: 3}
---- !u!4 &1208235718
+--- !u!4 &2044583909
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1208235716}
+  m_GameObject: {fileID: 2044583907}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -195,5 +195,5 @@ Transform:
 SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
-  - {fileID: 1208235718}
+  - {fileID: 2044583909}
   - {fileID: 320001000}
