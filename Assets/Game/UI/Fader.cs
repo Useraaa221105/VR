@@ -9,6 +9,7 @@ namespace Podz
     {
         public static Fader I;
         Renderer _quad;
+        float _transition, _obstruction;
         public bool Busy { get; private set; }
 
         public void AttachTo(Transform cam)
@@ -19,17 +20,16 @@ namespace Podz
             _quad.gameObject.SetActive(false);
         }
 
-        public void Run(Action inDark)
+        public void Run(Action inDark, Action afterFade = null)
         {
             if (Busy) return;
-            StartCoroutine(Co(inDark));
+            StartCoroutine(Co(inDark, afterFade));
         }
 
-        IEnumerator Co(Action inDark)
+        IEnumerator Co(Action inDark, Action afterFade)
         {
             Busy = true;
             Sfx.Play(SfxId.Whoosh);
-            _quad.gameObject.SetActive(true);
             for (float t = 0; t < 0.35f; t += Time.unscaledDeltaTime) { Set(t / 0.35f); yield return null; }
             Set(1);
             yield return null;
@@ -38,10 +38,29 @@ namespace Podz
             yield return null;
             for (float t = 0; t < 0.35f; t += Time.unscaledDeltaTime) { Set(1 - t / 0.35f); yield return null; }
             Set(0);
-            _quad.gameObject.SetActive(false);
             Busy = false;
+            afterFade?.Invoke();
         }
 
-        void Set(float a) => Prim.SetOverlayColor(_quad, new Color(0, 0, 0, a));
+        public void SetObstruction(float alpha)
+        {
+            if (Mathf.Approximately(alpha, _obstruction)) return;
+            _obstruction = alpha;
+            Refresh();
+        }
+
+        void Set(float alpha)
+        {
+            _transition = alpha;
+            Refresh();
+        }
+
+        void Refresh()
+        {
+            float alpha = Mathf.Max(_transition, _obstruction);
+            _quad.gameObject.SetActive(alpha > .001f);
+            if (_quad.gameObject.activeSelf)
+                Prim.SetOverlayColor(_quad, new Color(0, 0, 0, alpha));
+        }
     }
 }

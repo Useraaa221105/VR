@@ -8,7 +8,8 @@ namespace Podz
         public static readonly List<DungeonLoot> All = new List<DungeonLoot>();
         [field: SerializeField] public ItemId Id { get; private set; }
         [field: SerializeField] public int Amount { get; private set; }
-        bool _collecting;
+        bool _collecting, _insideMouth;
+        HandController _depositHand, _bagHand;
         [SerializeField, HideInInspector] bool _savedPhysics;
 #if UNITY_EDITOR
         public void PrepareSavedPhysics() { _savedPhysics=true; }
@@ -67,7 +68,9 @@ namespace Podz
             if (added <= 0) { _collecting = false; Banner.Show(false,"Рюкзак полон",Items.Name(Id),""); return false; }
             Amount -= added; GameEvents.RaiseLoot(Id,added);
             Banner.Show(true,"Подобрано",Items.Name(Id) + " ×" + added,"");
-            InteractionFeedback.Emit(transform.position, hand, true);
+            if (hand != null && hand == _depositHand && _insideMouth && BackpackView.I != null)
+                BackpackView.I.ConfirmDeposit(hand);
+            else InteractionFeedback.Emit(transform.position, hand, true);
             if (Amount == 0)
             {
                 if (Holder != null) Holder.ClearIfHolding(this);
@@ -79,8 +82,21 @@ namespace Podz
         }
         void Update()
         {
-            if (!IsHeld || BackpackView.I == null || !BackpackView.I.IsHeld || BackpackView.I.Holder == Holder) return;
-            if (Vector3.Distance(transform.position,BackpackView.I.Opening) < .24f) Collect(Holder);
+            var bag = BackpackView.I;
+            if (Holder != _depositHand || (bag != null ? bag.Holder : null) != _bagHand)
+            {
+                _insideMouth = false;
+                _depositHand = Holder;
+                _bagHand = bag != null ? bag.Holder : null;
+            }
+
+            if (_depositHand == null || _bagHand == null || _depositHand == _bagHand) return;
+            float distance = Vector3.Distance(transform.position, bag.Opening);
+            if (distance >= .30f) _insideMouth = false;
+            if (_insideMouth || distance >= .24f) return;
+            // Do not retry every frame if the bag is full, or if only part of the stack fit.
+            _insideMouth = true;
+            Collect(Holder);
         }
         void OnDestroy() { All.Remove(this); if (Holder != null) Holder.ClearIfHolding(this); }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Reset() { All.Clear(); }

@@ -23,6 +23,9 @@ namespace Podz
         bool _gazeLit, _drawnGaze;
         Light3 _drawnLight;
         BoxCollider _weakNeck;
+        Renderer _peckCue;
+        GameObject _neckCue;
+        protected override bool FinishAttackWithoutSight => State == "Замах" || State == "Клевок";
 
         protected override void Build()
         {
@@ -105,6 +108,7 @@ namespace Podz
 
             bool gaze = !stuck && P.Health.CanPetrify && PlayerInFront(.5f) && CanSeePlayer(10f) &&
                 Vector3.Dot(P.HeadForward, (_head.position - P.HeadPos).normalized) > .94f && AttackGate.Request(this);
+            bool wasGazing = _gazeLit;
             SetGaze(gaze);
             if (gaze)
             {
@@ -121,7 +125,7 @@ namespace Podz
             else
             {
                 _gaze = 0f;
-                if (!IsAttackState(State)) AttackGate.Release(this);
+                if (wasGazing && !IsAttackState(State)) AttackGate.Release(this);
             }
             switch (State)
             {
@@ -148,7 +152,7 @@ namespace Podz
                     LowerHead(Mathf.Clamp01(StateTime / 0.15f));
                     if (StateTime > 0.15f)
                     {
-                        if (Flat(P.Feet - _peckPoint).magnitude < 0.8f) { DamagePlayer(Dmg.BasiliskPeck, "клевок василиска"); RaiseHead(); SetState("Пауза"); }
+                        if (Flat(P.Feet - _peckPoint).magnitude < 0.8f && CanSeePlayer(10f)) { DamagePlayer(Dmg.BasiliskPeck, "клевок василиска"); RaiseHead(); SetState("Пауза"); }
                         else { SetState("Клюв застрял"); Hints.Show("Сейчас! Клюв застрял — руби по шее!", HintPri.Window); }
                     }
                     break;
@@ -199,6 +203,8 @@ namespace Podz
             _head.localPosition = Vector3.Lerp(_headRest + new Vector3(0,.16f,-.19f), new Vector3(0, 0.25f, 1.45f), t);
         }
 
+        internal bool IsWeakNeck(Collider col) => col != null && col == _weakNeck;
+
         internal bool TryAimAtWeakNeck(Vector3 origin, Vector3 direction, Transform ignore, out Vector3 point)
         {
             point = default;
@@ -220,35 +226,69 @@ namespace Podz
             if (h.Type == ToolType.Cleaver)
             {
                 if (Dead) return;
-                if (State == "Оглушён") { Hints.Show("Схвати оглушённого василиска за голову свободной рукой", HintPri.Action); return; }
+                if (State == "Оглушён") { ReportHuntHit(h, "grab-window", "Схвати голову свободной рукой"); return; }
                 if (State != "Клюв застрял" || _stuckLeft <= 0f)
-                { Hints.Show("Вымани клевок и шагни вбок после замаха", HintPri.Action); return; }
+                { ReportHuntHit(h, "window-closed", "Вымани клевок и шагни вбок"); return; }
                 if (zone != Zone.Neck || h.Collider != _weakNeck)
-                { Hints.Show("Целься в середину открытой шеи, выше головы у пола", HintPri.Error); return; }
-                if (h.Speed < 2f) { Hints.Show($"Слишком слабо ({h.Speed:0.0} м/с) — нужно 2", HintPri.Error); return; }
-                if (!h.Edge) { Hints.Show("Руби лезвием, не плашмя", HintPri.Error); return; }
+                { ReportHuntHit(h, "wrong-zone", "Целься в подсвеченную середину шеи"); return; }
+                if (h.Speed < 2f) { ReportHuntHit(h, "too-slow", "Размахнись сильнее"); return; }
+                if (!h.Edge) { ReportHuntHit(h, "wrong-edge", "Руби лезвием, не плашмя"); return; }
                 _neckHits++;
                 _stuckLeft = Mathf.Max(_stuckLeft, afterHitMinimum); // окно НЕ сбрасывается: на 2-й удар всегда есть ≥3 с
-                Hints.Show($"Удар по шее {_neckHits}/2 — ещё один!", HintPri.Window);
+                ReportHuntHit(h, "neck-hit", $"Удар по шее {_neckHits}/2", true);
                 if (_neckHits >= 2)
                 {
                     SetState("Оглушён");
-                    Hints.Show($"Оглушён! Схвати его за голову рукой (ПК: E) — {stunTime:0} с", HintPri.Window);
+                    Hints.Show(IsXR ? "Схвати голову свободной рукой · Grip" : "Схвати голову · E", HintPri.Window);
                 }
             }
-            else if (h.IsHuntingTool && h.Speed >= 1f) Ruin($"не тот инструмент — мясо окаменело и рассыпалось. Василиска бьют тесаком (клавиша {Tools.Key(ToolType.Cleaver)}) по шее");
+            else if (h.IsHuntingTool && h.Speed >= 1f) RuinFromHit(h, "wrong-tool", "Мясо окаменело. Василиска рубят тесаком по шее");
         }
 
         protected override void OnStateChanged(string from, string to)
         {
-            if (to == "Замах") _peckPoint = transform.position + transform.forward * 1.6f;
+            if (to == "Замах")
+            {
+                _peckPoint = transform.position + transform.forward * 1.6f;
+                var amber = new Color(1f, .55f, .14f);
+                if (_peckCue == null)
+                {
+                    _peckCue = Prim.Shape(PrimitiveType.Cylinder, "PeckTarget", transform, Vector3.zero,
+                        new Vector3(.46f, .012f, .46f), amber, false).GetComponent<Renderer>();
+                    Prim.SetEmission(_peckCue, amber * .55f);
+                }
+                _peckCue.transform.position = new Vector3(_peckPoint.x, transform.position.y + .025f, _peckPoint.z);
+                _peckCue.enabled = true;
+                Sfx.Play(SfxId.Warn, _head.position, .35f);
+            }
+            else if (_peckCue != null) _peckCue.enabled = to == "Клевок";
             if (from == "Хвост: замах" && _tail != null) _tail.localRotation = _tailRest;
             if ((from == "Замах" || from == "Клевок") && to != "Клевок" && to != "Клюв застрял") RaiseHead();
             if (_weakNeck != null) _weakNeck.enabled = to == "Клюв застрял";
             if (_grab != null) _grab.Active = to == "Оглушён";
             if (to == "Замах")
                 Hints.Show("Готовится клевок — дождись движения головы и шагни вбок", HintPri.Danger);
-            if (to == "Клюв застрял") { _stuckLeft = stuckTime; _neckHits = 0; }
+            if (to == "Клюв застрял")
+            {
+                _stuckLeft = stuckTime; _neckHits = 0;
+                if (_neckCue == null)
+                {
+                    var color = new Color(1f, .82f, .20f);
+                    _neckCue = new GameObject("OpenNeck");
+                    _neckCue.transform.SetParent(_neck, false);
+                    var box = _neck.GetComponent<BoxCollider>();
+                    var size = box != null ? box.size : Vector3.one;
+                    foreach (float x in new[] { -.54f, .54f })
+                    foreach (float z in new[] { -.54f, .54f })
+                    {
+                        var mark = Prim.Shape(PrimitiveType.Sphere, "Цель", _neckCue.transform,
+                            _weakNeck.center + Vector3.Scale(size, new Vector3(x, 0, z)), size * .20f, color, false);
+                        Prim.SetEmission(mark.GetComponent<Renderer>(), color * 1.15f);
+                    }
+                }
+                _neckCue.SetActive(true);
+            }
+            else if (_neckCue != null) _neckCue.SetActive(false);
         }
 
         public override void OnGrab(MonsterGrabPoint p, HandController hand)

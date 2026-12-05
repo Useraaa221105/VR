@@ -20,7 +20,7 @@ namespace Podz
         public const float PanelW = 0.62f;
         public const float HpFont = 0.046f;
         /// <summary>Открыт большой экран (карточка монстра, витрина ледника) — второстепенный HUD прячется.</summary>
-        public static bool ModalOpen => BestiaryCard.Open || FridgeScreen.IsOpen || HuntIntro.Open || DungeonSettings.Open || BackpackView.Open;
+        public static bool ModalOpen => BestiaryCard.Open || FridgeScreen.IsOpen || HuntIntro.Open || DungeonSettings.Open || BackpackView.Open || RecipeCardHud.Open || DragonAdventure.I?.DeathOpen == true;
 
         /// <summary>Половина высоты/ширины видимой области на расстоянии Z (м).</summary>
         public static float HalfH => Mathf.Tan((PlayerRig.I != null && PlayerRig.I.Cam != null ? PlayerRig.I.Cam.fieldOfView : 60f) * 0.5f * Mathf.Deg2Rad) * Z;
@@ -111,9 +111,16 @@ namespace Podz
 
         void Layout()
         {
-            float x = -HalfW + Margin, y = HalfH - Margin - TopStrip - 0.01f;
+            float scale = ControlHints.XR ? .78f : 1f;
+            _root.localScale = Vector3.one * scale;
+            float x = -HalfW + Margin, y = HalfH - Margin - TopStrip - .01f;
+            if (ControlHints.XR)
+            {
+                x = -Mathf.Min(HalfW - .08f, .8f);
+                y = Mathf.Min(y - .08f, .46f);
+            }
             _root.localPosition = new Vector3(x, y, 0);
-            Area = new Rect(x, y, PanelW, 0.25f);
+            Area = new Rect(x, y, PanelW * scale, .25f * scale);
         }
 
         float _nextSort;
@@ -150,7 +157,7 @@ namespace Podz
         void Update()
         {
             if (P == null || _root == null) return;
-            bool hide = (BestiaryCard.Open && BestiaryCard.HidesHud) || FridgeScreen.IsOpen; // большой экран ледника — HUD не налезает на него
+            bool hide = ModalOpen; // большой экран ледника — HUD не налезает на него
             if (_root.gameObject.activeSelf == hide) _root.gameObject.SetActive(!hide);
             if (Time.unscaledTime < _next && Mathf.Approximately(_lastHp, P.Health.HP)) return;
             _lastHp = P.Health.HP;
@@ -170,9 +177,9 @@ namespace Podz
             if (_coins.text != c) _coins.text = c;
             var dm = DungeonManager.I;
             string place;
-            if (dm != null && dm.InDungeon) place = $"{DungeonManager.GetBiome(dm.Level).Name} · {dm.RoomNameAt(P.Feet)} · рюкзак {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
+            if (dm != null && dm.InDungeon) place = $"Этаж −{dm.Level} · рюкзак {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
             else place = Kitchen.I != null && Kitchen.I.InKitchen(P.Feet) ? "Таверна · кухня" : "Таверна «Подземелье вкусностей»";
-            if (Guide.God) place += " · [F8] бессмертие";
+            if (Guide.God) place += " · бессмертие";
             // место не шире панели: длинное — уменьшаем шрифт, потом обрезаем
             if (_place.text != place)
             {

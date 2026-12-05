@@ -125,7 +125,20 @@ namespace Podz
             { MonsterKind.Mimic, "F — простучать сундук, ЛКМ молотком ×3, E — за ногу" },
             { MonsterKind.Dragon, $"{Tools.DungeonKey(ToolType.Shield)} — щит против огня; при перегреве ЛКМ тесаком по горлу ×3 в каждой фазе; {Tools.CrouchKey} — присесть под хвостом" },
         };
-        public static string How(MonsterKind k) => HowShort[k];
+        public static string How(MonsterKind k)
+        {
+            if (!ControlHints.XR) return HowShort[k];
+            switch (k)
+            {
+                case MonsterKind.Slime: return "дважды ударь лопаткой сверху плашмя";
+                case MonsterKind.Mushroom: return "накрой уставший гриб обручем сверху";
+                case MonsterKind.Mandrake: return "держи листья, срежь основание, схвати корень";
+                case MonsterKind.Basilisk: return "уйди от клевка, дважды руби шею, схвати голову";
+                case MonsterKind.Armor: return "три удара молотком по открытой броне, затем подними шлем";
+                case MonsterKind.Mimic: return "проверь крышку молотком, вскрой панцирь и вытяни ногу";
+                default: return "щит от огня, тесак по чешуе, финальный удар двумя руками";
+            }
+        }
 
         public static Monster NearestMonster(float maxDist = 999f)
         {
@@ -241,7 +254,7 @@ namespace Podz
             Cheats();
             Bestiary.PollButton(); // B (VR: Y) — открыть бестиарий снова
             // пока открыта карточка монстра — HUD прячется, чтобы не налезал на текст карточки
-            bool card = BestiaryCard.Open;
+            bool card = HudPanel.ModalOpen;
             if (card != _hudHidden)
             {
                 _hudHidden = card;
@@ -254,8 +267,9 @@ namespace Podz
             Objective = Tutorial.Active ? $"ОБУЧЕНИЕ {Tutorial.Step + 1}/{Tutorial.Texts.Length}: {Tutorial.Current}" : "ЗАДАЧА: " + ComputeObjective();
             if (Tools.InDungeon && !HintsToggle.On) Objective = "";
             LayoutObjective();
-            _objective.gameObject.SetActive(!Tools.InDungeon || HintsToggle.On);
-            _objBg.gameObject.SetActive(!Tools.InDungeon || HintsToggle.On);
+            bool showObjective = (!P.IsXR || Tutorial.Active) && (!Tools.InDungeon || HintsToggle.On);
+            _objective.gameObject.SetActive(showObjective);
+            _objBg.gameObject.SetActive(showObjective);
             UpdateRecipeCard();
             UpdateArrow();
             Coach();
@@ -314,7 +328,7 @@ namespace Podz
                 if (m != null)
                 {
                     var t = RequiredTool(m.Kind);
-                    return $"{Bestiary.Get(m.Kind).Name}: возьми {Tools.Name(t)} ({ToolKey(t)}) — {How(m.Kind)}";
+                    return $"{Bestiary.Get(m.Kind).Name}: возьми {Tools.Name(t)} ({ControlHints.ForMode(ToolKey(t), Tools.VrSlot(t))}) — {How(m.Kind)}";
                 }
                 if (Inventory.Backpack.Total >= 3) return "Рюкзак полон добычи — портал «В таверну» в стартовой комнате";
                 return "Исследуй комнаты (таблички на стенах) и найди монстров этого этажа";
@@ -322,12 +336,12 @@ namespace Podz
             var gf = GameFlow.I;
             if (gf == null) return "";
             if (gf.State == DayState.Night) return "Ночь: нажми «Спать → новый день» на стойке";
-            foreach (var bowl in Bowl.All) if (bowl != null && bowl.Courier == null && bowl.ServedTo == null) return "Поставь миску под номером нужного стола (E) и позвони в колокольчик";
+            foreach (var bowl in Bowl.All) if (bowl != null && bowl.Courier == null && bowl.ServedTo == null) return ControlHints.ForMode("Поставь миску под номером нужного стола (E) и позвони в колокольчик", "Поставь миску под номером нужного стола и нажми колокольчик курком");
             foreach (var c in Cauldron.All)
                 if (c != null && c.gameObject.activeInHierarchy && (c.State == SoupState.Cooking || c.State == SoupState.Water))
-                    return c.State == SoupState.Cooking ? $"Варится «{c.Recipe?.Name}» — мешай половником ({Tools.KitchenKey(ToolType.Ladle)}), когда котёл просит" : "Клади продукты в котёл по карточке рецепта";
+                    return c.State == SoupState.Cooking ? $"Варится «{c.Recipe?.Name}» — мешай половником{ControlHints.ForMode(" (" + Tools.KitchenKey(ToolType.Ladle) + ")", "")}, когда котёл просит" : "Клади продукты в котёл по карточке рецепта";
             var r = CookableRecipe(null);
-            if (Recipes.HasIngredients(r)) return $"Свари «{r.Name}»: подойди к котлу — рецепт картинками над ним (R — крупно)";
+            if (Recipes.HasIngredients(r)) return $"Свари «{r.Name}»: подойди к котлу — рецепт картинками над ним{ControlHints.ForMode(" (R — крупно)", "")}";
             if (gf.State == DayState.Prep) return "Спустись в подвал (дверь на юге) за добычей или «Открыть таверну»";
             return "Обслуживай гостей: заказы на табло, супы на окно раздачи";
         }
@@ -370,7 +384,7 @@ namespace Podz
         {
             var dm = DungeonManager.I;
             Vector3? target = null;
-            if (dm != null && dm.InDungeon && !BestiaryCard.Open && HintsToggle.On)
+            if (!P.IsXR && dm != null && dm.InDungeon && !HudPanel.ModalOpen && HintsToggle.On)
             {
                 var m = NearestMonster(30f);
                 if (m != null && (m.transform.position - P.Feet).magnitude > 3f) target = m.transform.position;
@@ -389,7 +403,7 @@ namespace Podz
             var m = NearestMonster(4.5f);
             if (m == null) return;
             var need = RequiredTool(m.Kind);
-            var held = P.Right.HeldTool;
+            var held = P.Left.HeldTool?.Type == need ? P.Left.HeldTool : P.Right.HeldTool ?? P.Left.HeldTool;
             string s = m.State;
             bool window = s == "Оглушён" || s == "Устал" || s == "Загнан в угол" || s == "Клюв застрял" || s == "Меч застрял" || s == "Перегрев" || s == "Хвост пролетел" || s == "Треснул" || s == "Схвачена" || s == "Срезана" || s == "На колене";
             bool wrongTool = held != null && held.Type != need && held.Type != ToolType.Shield;
@@ -402,7 +416,7 @@ namespace Podz
                 if (wrongTool)
                 {
                     _coachSeen[m.Kind] = Time.time;
-                    Say($"СЕЙЧАС! {Bestiary.Get(m.Kind).Name}: {s.ToLower()}, но нужен {Tools.Name(need)} — клавиша {ToolKey(need)}", HintPri.Error);
+                    Say($"СЕЙЧАС! {Bestiary.Get(m.Kind).Name}: {s.ToLower()}, но нужен {Tools.Name(need)} — {ControlHints.ForMode("клавиша " + ToolKey(need), Tools.VrSlot(need))}", HintPri.Error);
                 }
                 else Say($"СЕЙЧАС! {Bestiary.Get(m.Kind).Name}: {s.ToLower()} — {How(m.Kind)}", HintPri.Window);
                 return;
@@ -410,7 +424,7 @@ namespace Podz
             if (wrongTool && (!_coachSeen.TryGetValue(m.Kind, out var t) || Time.time - t > 8f))
             {
                 _coachSeen[m.Kind] = Time.time;
-                Say($"Для «{Bestiary.Get(m.Kind).Name}» нужен {Tools.Name(need)} — клавиша {ToolKey(need)}", HintPri.Error);
+                Say($"Для «{Bestiary.Get(m.Kind).Name}» нужен {Tools.Name(need)} — {ControlHints.ForMode("клавиша " + ToolKey(need), Tools.VrSlot(need))}", HintPri.Error);
             }
         }
 
@@ -441,7 +455,7 @@ namespace Podz
 
         void Cheats()
         {
-            if (GameFlow.I != null && GameFlow.I.TavernPreview) return; // не менять инструменты/этаж/PlayerPrefs обычного профиля
+            if (!ControlHints.DeveloperKeys || ControlHints.XR || GameFlow.I?.TavernPreview == true) return;
             if (DIn.Down(Key.F7)) DemoKit();
             if (DIn.Down(Key.F8)) { God = !God; Hints.Show(God ? "Бессмертие включено (F8)" : "Бессмертие выключено", HintPri.Action); }
             if (DIn.Down(Key.F10) && DungeonManager.I != null)
@@ -488,7 +502,19 @@ namespace Podz
         public int Step { get; private set; }
         public bool Active { get; private set; }
         public bool Done => !Active;
-        public string Current => Active ? Texts[Step] : "";
+        static readonly string[] VrTexts =
+        {
+            "Иди левым стиком, поворачивайся правым",
+            "У двери «Подвал» нажми «−1» указательным курком",
+            "У левого бедра возьми лопатку кнопкой Grip",
+            "Найди слайма. Y открывает бестиарий",
+            "Ударь сверху плашмя. Повтори удар, пока слайм оглушён",
+            "Вернись в таверну через портал",
+            "Нажми «Вода» указательным курком",
+            "Свари похлёбку по карточке над котлом",
+            "Поставь миску на окно и позвони в колокольчик",
+        };
+        public string Current => Active ? (ControlHints.XR ? VrTexts : Texts)[Step] : "";
         Vector3 _start;
         int _coins0;
         const string Key = "podz_tutorial_done";
@@ -516,7 +542,7 @@ namespace Podz
             {
                 case 0: ok = (P.Feet - _start).magnitude > 1.5f; break;
                 case 1: ok = dm != null && dm.InDungeon; break;
-                case 2: ok = P.Right.HeldTool != null && P.Right.HeldTool.Type == ToolType.Spatula; break;
+                case 2: ok = P.Right.HeldTool?.Type == ToolType.Spatula || P.Left.HeldTool?.Type == ToolType.Spatula; break;
                 case 3: ok = Bestiary.Seen(MonsterKind.Slime); break;
                 case 4: ok = Inventory.Backpack.Count(ItemId.SlimeJelly) > 0 || Inventory.Fridge.Count(ItemId.SlimeJelly) > 0; break;
                 case 5: ok = dm != null && !dm.InDungeon; break;
@@ -533,7 +559,7 @@ namespace Podz
                 PlayerPrefs.SetInt(Key, 1);
                 Hints.Show("Обучение пройдено! Дальше — сам: копи на тесак и спускайся глубже.", HintPri.Window, 5f);
             }
-            else Hints.Show("Готово! Дальше: " + Texts[Step], HintPri.Tutorial, 4f);
+            else Hints.Show("Готово! Дальше: " + Current, HintPri.Tutorial, 4f);
         }
     }
 }

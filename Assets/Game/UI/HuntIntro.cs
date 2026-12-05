@@ -16,28 +16,30 @@ namespace Podz
         public static string LastText = "";
         /// <summary>В автотесте сам не открывается (его открывает этап теста).</summary>
         public static bool AutoShow = false;
-        static bool _shownThisRun;
-        [SerializeField, TextArea] string _summary;
+                [SerializeField, TextArea] string _summary;
         float _openedAt;
         Edge _a, _x;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { _shownThisRun = false; Shown = 0; AutoShow = false; }
+        static void ResetStatics() { Shown = 0; AutoShow = false; }
 
         public static void Poll()
         {
-            var dm = DungeonManager.I; var P = PlayerRig.I;
-            if (P == null) return;
-            if (DIn.Down(UnityEngine.InputSystem.Key.F1) && !Open) { ShowNow(); return; }
+            var P = PlayerRig.I;
+            if (P == null || P.IsXR || ControlHints.DeveloperKeys) return;
+            if (DIn.Down(UnityEngine.InputSystem.Key.F1))
+            {
+                if (Open) ForceClose();
+                else ShowNow();
+            }
 
         }
 
         public static void ShowNow()
         {
             var P = PlayerRig.I;
-            if (P == null || _i != null) return;
-            if (BestiaryCard.Open) BestiaryCard.ForceClose();
-            _shownThisRun = true; Shown++;
+            if (P == null || HudPanel.ModalOpen) return;
+            Shown++;
             var cam = P.Cam.transform;
             var config = SavedDungeonAssets.Active;
             var template = P.IsXR ? config?.HuntIntroVr : config?.HuntIntroPc;
@@ -48,10 +50,36 @@ namespace Podz
             go.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
             go.transform.localScale = Vector3.one * 0.88f;
             _i._openedAt = Time.unscaledTime;
+            SavedDungeonAssets.RestoreText(go);
+            if (P.IsXR) _i.RefreshVrCopy();
             LastText = _i._summary;
             Prim.OnTop(go.transform);
             DTime.Paused = true;
             Sfx.Play(SfxId.Card);
+        }
+
+        const string ToolLine = "Grip у крепления: взять. Отпусти рядом: убрать.";
+        const string MotionLine = "Левый стик — идти · правый — повернуть · пригнись";
+        const string MenuLine = "Y — бестиарий · A — настройки · Trigger — кнопки";
+        const string BagLine = "Grip: возьми рюкзак, второй рукой опусти добычу внутрь.";
+
+        void RefreshVrCopy()
+        {
+            foreach (var label in GetComponentsInChildren<TextMesh>(true))
+            {
+                float y = label.transform.localPosition.y;
+                string copy = null;
+                if (Mathf.Abs(y + .1f) < .01f) copy = ToolLine;
+                if (Mathf.Abs(y + .21f) < .01f) copy = MotionLine;
+                if (Mathf.Abs(y + .3f) < .01f) copy = MenuLine;
+                if (Mathf.Abs(y + .4f) < .01f) copy = "Понятно · A / X";
+                if (Mathf.Abs(y + .465f) < .01f) copy = BagLine;
+                if (copy == null) continue;
+                label.text = copy;
+                label.characterSize = Mathf.Max(label.characterSize, .043f * 10f / 64f);
+                Prim.FitWidth(label, 1.43f);
+            }
+            _summary = string.Join("\n", ToolLine, MotionLine, MenuLine, BagLine);
         }
 
         public static HuntIntro BuildVisual(bool xr)
@@ -106,15 +134,15 @@ namespace Podz
             }
             else
             {
-                T(root, new Vector3(-0.72f, y1, 0), "Инструменты — на поясе (бери рукой), Y — бестиарий, F2 на клавиатуре — настройки", 0.03f, Color.white);
-                T(root, new Vector3(-0.72f, y2, 0), "Пригнись — присесть, Grip — схватить, взмах — бить", 0.03f, Color.white);
-                sb.AppendLine("VR: инструменты на поясе, Y — бестиарий, F2 — настройки, пригнись, Grip, взмах");
+                T(root, new Vector3(-0.72f, y1, 0), ToolLine, 0.03f, Color.white);
+                T(root, new Vector3(-0.72f, y2, 0), MotionLine, 0.03f, Color.white);
+                sb.AppendLine(ToolLine).AppendLine(MotionLine).AppendLine(MenuLine).AppendLine(BagLine);
             }
-            T(root, new Vector3(0, -0.3f, 0), "B — открыть бестиарий вручную; F2 — настройки помощи", 0.03f, new Color(0.8f, 0.9f, 1f), TextAnchor.MiddleCenter);
+            T(root, new Vector3(0, -0.3f, 0), xr ? MenuLine : "B — открыть бестиарий вручную; F2 — настройки помощи", 0.03f, new Color(0.8f, 0.9f, 1f), TextAnchor.MiddleCenter);
             Q(root, new Vector3(0, -0.4f, 0.004f), new Vector2(0.5f, 0.085f), new Color(0.2f, 0.55f, 0.25f), 3);
             T(root, new Vector3(0, -0.4f, 0), xr ? "Понятно (A)" : "Понятно (Enter)", 0.048f, Color.white, TextAnchor.MiddleCenter);
-            T(root, new Vector3(0, -0.465f, 0), "F1 — открыть этот экран снова", 0.024f, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleCenter);
-            sb.AppendLine("Понятно (Enter)");
+            T(root, new Vector3(0, -0.465f, 0), xr ? BagLine : "F1 — открыть этот экран снова", 0.024f, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleCenter);
+            sb.AppendLine(xr ? "Понятно · A / X" : "Понятно (Enter)");
             return sb.ToString();
         }
 
@@ -126,7 +154,13 @@ namespace Podz
         }
 
         public static void ForceClose() { if (_i != null) _i.Close(); }
-        void Close() { Destroy(gameObject); }
+        void Close()
+        {
+            if (_i != this) return;
+            _i = null;
+            DTime.Paused = false;
+            Destroy(gameObject);
+        }
         void OnDestroy() { if (_i == this) { _i = null; DTime.Paused = false; } }
     }
 }

@@ -191,26 +191,27 @@ namespace Podz
             if (Dead) return;
             if (State == "Маскировка")
             {
-                if (h.Speed < TapMinSpeed) return;
+                if (h.Speed < TapMinSpeed) { ReportHuntHit(h, "too-slow"); return; }
                 Vector3 direction = transform.InverseTransformDirection(h.Dir);
                 // Крышку простукивают сверху или спереди. Боковое скольжение не является тычком.
                 bool inward = Mathf.Max(-direction.y, -direction.z) > Mathf.Abs(direction.x);
                 if (h.Type == ToolType.Hammer && zone == Zone.Lid && inward && h.Speed < .5f)
                 {
                     Reveal(true);
-                    Hints.Show("Звонко! Это мимик!", HintPri.Window);
+                    ReportHuntHit(h, "mimic-revealed", "Звонко! Это мимик!", true);
                 }
                 else if (h.Type == ToolType.Hammer && zone == Zone.Lid)
-                    Hints.Show("Слегка постучи молотком по крышке сверху или спереди", HintPri.Action);
+                    ReportHuntHit(h, "incorrect-tap", "Слегка постучи молотком по крышке");
+                else ReportHuntHit(h, "incorrect-tap");
                 return;
             }
-            if (State == "Треснул") return;
+            if (State == "Треснул") { ReportHuntHit(h, "grab-window", "Хватай открытую ногу"); return; }
             if (h.Type == ToolType.Hammer)
             {
-                if (h.Speed < 2f) { if (h.Speed > 0f) Hints.Show("Размахнись сильнее — нужно 2 м/с", HintPri.Error); return; }
-                if (zone != Zone.Lid) { Hints.Show("Бей по крышке, а не по корпусу", HintPri.Error); return; }
+                if (h.Speed < 2f) { ReportHuntHit(h, "too-slow", "Размахнись сильнее"); return; }
+                if (zone != Zone.Lid) { ReportHuntHit(h, "wrong-zone", "Бей по крышке"); return; }
                 _hits++;
-                Hints.Show($"Раковина трещит {_hits}/3", HintPri.Window);
+                ReportHuntHit(h, "mimic-hit", $"Раковина трещит {_hits}/3", true);
                 if (_hits >= 3)
                 {
                     SetState("Треснул");
@@ -218,8 +219,8 @@ namespace Podz
                     Hints.Show("Мимик потерял равновесие", HintPri.Window);
                 }
             }
-            else if (h.Type == ToolType.Cleaver && h.Speed >= 1.5f) Ruin("острый тесак разрубил панцирь вместе с мясом. Мимика простукивают и бьют молотком (клавиша 4)");
-            else if (h.IsHuntingTool && h.Speed >= 1f) Hints.Show("Отскок — раковину берёт только молоток", HintPri.Error);
+            else if (h.Type == ToolType.Cleaver && h.Speed >= 1.5f) RuinFromHit(h, "wrong-tool", "Мясо испорчено. Панцирь мимика бьют молотком");
+            else if (h.IsHuntingTool && h.Speed >= 1f) ReportHuntHit(h, "wrong-tool", "Раковину берёт только молоток");
         }
 
         protected override void OnStateChanged(string from, string to)

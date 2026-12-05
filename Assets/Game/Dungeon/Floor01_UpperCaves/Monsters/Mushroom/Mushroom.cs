@@ -147,24 +147,30 @@ namespace Podz
             Hints.Show("Гриб убегает! Загони в угол или дай устать", HintPri.Action);
         }
 
-        internal void ShowNetDirectionHint() =>
-            Hints.Show("Держи обод над шляпкой и веди сачок сверху вниз", HintPri.Error);
+        internal void ReportNetDirection(Vector3 velocity, Collider cap) =>
+            ReportHuntHit(new HitInfo { Type = ToolType.Net, Collider = cap, Speed = velocity.magnitude },
+                "wrong-direction", "Веди сачок сверху вниз");
 
         internal void TryNetCatch(Vector3 velocity, bool inside)
         {
             if (Dead) return;
-            var hit = new HitInfo { Velocity = velocity, Speed = velocity.magnitude };
-            if (!hit.Down) { ShowNetDirectionHint(); return; }
-            if (hit.Speed < 1f) { Hints.Show("Слишком медленно — опусти сачок быстрее", HintPri.Error); return; }
-            if (!inside) { Hints.Show("Шляпка не вошла в обод — наведи центр сачка над грибом", HintPri.Error); return; }
-            if (State == "Устал" || State == "Загнан в угол" || State == "Покой") Capture(ItemId.MushroomLegs);
-            else { Hints.Show("Гриб выскользнул — загони его в угол или дай устать", HintPri.Error); _fleeTime += 1.5f; }
+            var hit = new HitInfo { Type = ToolType.Net, Velocity = velocity, Speed = velocity.magnitude,
+                Collider = CaptureCap, Point = CaptureCap.bounds.center };
+            if (!hit.Down) { ReportNetDirection(velocity, CaptureCap); return; }
+            if (hit.Speed < 1f) { ReportHuntHit(hit, "too-slow", "Опусти сачок быстрее"); return; }
+            if (!inside) { ReportHuntHit(hit, "outside-hoop", "Совмести обод со шляпкой"); return; }
+            if (State == "Устал" || State == "Загнан в угол" || State == "Покой")
+            {
+                ReportHuntHit(hit, "mushroom-caught", accepted: true);
+                Capture(ItemId.MushroomLegs);
+            }
+            else { ReportHuntHit(hit, "window-closed", "Загони гриб в угол или дай ему устать"); _fleeTime += 1.5f; }
         }
 
         public override void OnHit(HitInfo h, Zone zone)
         {
             if (h.Type != ToolType.Net && h.IsHuntingTool && h.Speed >= 1f)
-                Ruin("гриб ударили — он растёкся споровой жижей. Накрой его сачком сверху");
+                RuinFromHit(h, "wrong-tool", "Гриб раздавлен. Для него нужен сачок");
         }
     }
 }

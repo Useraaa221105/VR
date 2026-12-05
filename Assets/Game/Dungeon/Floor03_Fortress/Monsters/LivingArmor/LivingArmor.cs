@@ -15,6 +15,9 @@ namespace Podz
         const float HelmetLift = .20f;
         const float SideBand = .05f;
         Collider _shield;
+        Renderer _helmetCue, _swordCue;
+        Pose _seatedHelmet;
+        float HelmetRise => _helmetHand == null ? 0f : Mathf.Max(0, GripHeight(_helmetHand) - _helmetGripHeight);
         Vector3 _swordDirection;
         const float KneelPoseSeconds = .28f;
         Transform _leftLeg, _rightLeg;
@@ -107,7 +110,34 @@ namespace Podz
 
         bool CanRemoveHelmet => !Dead && State == "На колене" && KneelAge >= 0f && KneelAge < kneelTime;
         float GripHeight(HandController hand) => P.transform.InverseTransformPoint(hand.transform.position).y;
-        bool LiftedHelmet => _helmetHand != null && GripHeight(_helmetHand) - _helmetGripHeight >= HelmetLift;
+        void ShowHelmetCue(bool held)
+        {
+            var color = held ? new Color(.26f, 1f, .74f) : new Color(1f, .82f, .20f);
+            if (_helmetCue == null)
+                _helmetCue = Prim.Sphere("HelmetGripCue", transform, Vector3.zero, Vector3.one * .08f, color).GetComponent<Renderer>();
+            _helmetCue.transform.position = _helm.position + Vector3.up * .22f;
+            Prim.SetColor(_helmetCue, color, color);
+            _helmetCue.enabled = true;
+        }
+
+        void ShowRemovedHelmet()
+        {
+            var visual = new GameObject("RemovedHelmet");
+            visual.transform.SetParent(Dungeon != null ? Dungeon.WorldRoot : null, false);
+            visual.transform.SetPositionAndRotation(_helm.position, _helm.rotation);
+            foreach (var source in _helm.GetComponentsInChildren<MeshRenderer>())
+            {
+                var filter = source.GetComponent<MeshFilter>();
+                if (!source.enabled || source == _helmetCue || filter == null || filter.sharedMesh == null) continue;
+                var part = new GameObject(source.name);
+                part.transform.SetParent(visual.transform, false);
+                part.transform.SetPositionAndRotation(source.transform.position, source.transform.rotation);
+                part.transform.localScale = source.transform.lossyScale;
+                part.AddComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
+                part.AddComponent<MeshRenderer>().sharedMaterials = source.sharedMaterials;
+            }
+            Destroy(visual, .48f);
+        }
 
         bool ShieldBlocks(HitInfo hit)
         {
@@ -140,7 +170,8 @@ namespace Podz
                     break;
                 case "Замах":
                     Telegraph();
-                    _sword.localPosition = _swordRest + new Vector3(0, 0.6f, -0.2f);
+                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / .8f);
+                    _sword.localPosition = _swordRest + new Vector3(0, .6f, -.2f) * windup;
                     if (StateTime > 0.8f)
                     {
                         _sword.localPosition = _swordRest + new Vector3(0, -0.55f, 0.3f);
@@ -167,10 +198,24 @@ namespace Podz
                         {
                             Physics.SyncTransforms();
                             _helmet.Active = true;
+                            _seatedHelmet = Rest(_helm);
+                            ShowHelmetCue(false);
+                            Hints.Show(IsXR ? "Схвати шлем · Grip, затем подними руку" : "Сними шлем · E", HintPri.Window);
                         }
                     }
                     WindowTimer(kneelTime - Mathf.Max(0f, KneelAge), kneelTime);
-                    if (CanRemoveHelmet && _helmet.Held && LiftedHelmet) { Capture(ItemId.ShellfishMeat); return; }
+                    if (CanRemoveHelmet && _helmet.Held && _helmetHand != null)
+                    {
+                        float rise = Mathf.Min(HelmetLift, HelmetRise);
+                        _helm.localPosition = _seatedHelmet.position + transform.InverseTransformVector(P.transform.up * rise);
+                        ShowHelmetCue(true);
+                        if (rise >= HelmetLift)
+                        {
+                            ShowRemovedHelmet();
+                            Capture(ItemId.ShellfishMeat);
+                            return;
+                        }
+                    }
                     if (KneelAge >= kneelTime)
                     {
                         SetState("Наступает");
@@ -200,23 +245,23 @@ namespace Podz
             if (h.Type == ToolType.Hammer)
             {
                 if (Dead) return;
-                if (State == "На колене") { Hints.Show("Хватай шлем, пока доспех на колене", HintPri.Action); return; }
-                if (h.Speed < 2f) { if (h.Speed > 0f) Hints.Show("Размахнись сильнее — нужно 2 м/с", HintPri.Error); return; }
+                if (State == "На колене") { ReportHuntHit(h, "grab-window", "Хватай шлем, пока доспех на колене"); return; }
+                if (h.Speed < 2f) { ReportHuntHit(h, "too-slow", "Размахнись сильнее"); return; }
                 if (zone == Zone.Shield || ShieldBlocks(h))
-                { Hints.Show("Молоток отскочил от щита — бей по открытой броне", HintPri.Error); return; }
+                { ReportHuntHit(h, "shield-blocked", "Щит отбил удар — бей по броне"); return; }
                 float z = transform.InverseTransformPoint(h.Point).z;
                 bool exposed = State == "Меч застрял" && StateTime < stuckTime;
                 if (z >= -SideBand && !exposed)
                 {
-                    Hints.Show(z > SideBand ? "Спереди доспех защищён — зайди за спину" :
-                        "Сбоку дождись промаха меча или зайди за спину", HintPri.Error);
+                    ReportHuntHit(h, "front-protected", z > SideBand ? "Спереди доспех закрыт — зайди за спину" :
+                        "Дождись промаха меча или зайди за спину");
                     return;
                 }
                 // One swing can meet both the helmet and the torso; count it once.
                 if (Time.time - _lastHammerHit < .25f) return;
                 _lastHammerHit = Time.time;
                 _hits++;
-                Hints.Show($"Удар молотком {_hits}/3", HintPri.Window);
+                ReportHuntHit(h, "armor-hit", $"Удар молотком {_hits}/3", true);
                 if (State == "Спит" || State == "Патруль") SetState("Наступает");
                 if (_hits >= 3)
                 {
@@ -227,7 +272,7 @@ namespace Podz
             else if (h.IsHuntingTool && h.Speed >= 1f)
             {
                 if (h.Tool != null) h.Tool.Break(10f);
-                Hints.Show("О броню ломается всё, кроме молотка", HintPri.Error);
+                ReportHuntHit(h, "wrong-tool", "Броню пробивает только молоток");
             }
         }
 
@@ -239,6 +284,7 @@ namespace Podz
             {
                 _helmet.ForceDrop();
                 _helmet.Active = false;
+                if (_helmetCue != null) _helmetCue.enabled = false;
                 _helmetHand = null;
                 _hits = 0;
                 Kneel(0f);
@@ -251,8 +297,19 @@ namespace Podz
             if (to == "Замах")
             {
                 _swordDirection = transform.forward;
+                var color = new Color(1f, .37f, .14f);
+                if (_swordCue == null)
+                {
+                    _swordCue = Prim.Sphere("SwordWindupCue", _sword, Vector3.zero, Vector3.one, color).GetComponent<Renderer>();
+                    var local = _sword.lossyScale;
+                    _swordCue.transform.localScale = new Vector3(.13f / local.x, .13f / local.y, .13f / local.z);
+                    Prim.SetEmission(_swordCue, color * .8f);
+                }
+                _swordCue.enabled = true;
+                Sfx.Play(SfxId.Warn, _sword.position, .35f);
                 Hints.Show("Замах мечом — шагни вбок или назад", HintPri.Danger);
             }
+            else if (_swordCue != null) _swordCue.enabled = false;
         }
 
         public override void OnGrab(MonsterGrabPoint p, HandController hand)
@@ -261,6 +318,7 @@ namespace Podz
             if (!IsXR) { Capture(ItemId.ShellfishMeat); return; }
             _helmetHand = hand;
             _helmetGripHeight = GripHeight(hand);
+            ShowHelmetCue(true);
             Hints.Show("Держи грип и подними руку на 20 см", HintPri.Window);
         }
 
@@ -268,7 +326,12 @@ namespace Podz
         {
             if (p != _helmet || hand != _helmetHand) return;
             _helmetHand = null;
-            if (CanRemoveHelmet) Hints.Show("Шлем ещё на месте — схвати и подними его", HintPri.Action);
+            if (CanRemoveHelmet)
+            {
+                _helm.SetLocalPositionAndRotation(_seatedHelmet.position, _seatedHelmet.rotation);
+                ShowHelmetCue(false);
+                Hints.Show("Шлем ещё на месте — схвати и подними его", HintPri.Action);
+            }
         }
 
         protected override void OnCleanup()

@@ -14,7 +14,13 @@ namespace Podz
         public string LastSource { get; private set; }
         readonly Dictionary<Status, float> _until = new Dictionary<Status, float>();
         Renderer _overlay;
-        float _flash;
+        static readonly int Tint = Shader.PropertyToID("_Tint");
+        const float FlashDuration = .20f, FlashInterval = .48f;
+        Renderer _damageEdge;
+        Material _damageMaterial;
+        MaterialPropertyBlock _damageProps;
+        float _flash, _nextFlash;
+        public bool IsDead => HP <= 0;
         float _lastDamageHint;
 
         public void Init(PlayerRig rig)
@@ -22,7 +28,14 @@ namespace Podz
             var holder = new GameObject("StatusOverlay").transform;
             holder.SetParent(rig.Cam.transform, false);
             holder.localPosition = new Vector3(0, 0, 0.1f);
-            _overlay = Prim.Quad("Overlay", holder, Vector3.zero, new Vector2(1f, 1f), new Color(0, 0, 0, 0));
+            _overlay = Prim.Quad("Overlay", holder, Vector3.zero, new Vector2(1f, 1f), Color.clear);
+            var shader = Resources.Load<Shader>("DamageEdges");
+            if (shader == null) return;
+            _damageEdge = Prim.Quad("DamageEdges", holder, Vector3.zero, Vector2.one, Color.clear);
+            _damageMaterial = new Material(shader);
+            _damageProps = new MaterialPropertyBlock();
+            _damageEdge.sharedMaterial = _damageMaterial;
+            _damageEdge.enabled = false;
         }
 
         public bool Has(Status s) => _until.TryGetValue(s, out var t) && Time.time < t;
@@ -55,7 +68,7 @@ namespace Podz
         {
             get
             {
-                if (Has(Status.Petrified) || Has(Status.Stunned)) return 0f;
+                if (IsDead || Has(Status.Petrified) || Has(Status.Stunned)) return 0f;
                 if (Has(Status.Slowed) || Has(Status.Spores)) return 0.5f;
                 return 1f;
             }
@@ -72,7 +85,11 @@ namespace Podz
             HP -= amount;
             Sfx.Play(SfxId.Hurt);
             TotalDamage += amount; LastSource = source;
-            _flash = 0.35f;
+            if (Time.unscaledTime >= _nextFlash)
+            {
+                _flash = FlashDuration;
+                _nextFlash = Time.unscaledTime + FlashInterval;
+            }
             _pendingDamage += amount; // непрерывный урон (дыхание, яд) копится, чтобы не писать «−0 HP»
             if (Time.time - _lastDamageHint > 0.8f)
             {
@@ -84,6 +101,14 @@ namespace Podz
             if (HP <= 0)
             {
                 HP = 0;
+                ClearVisuals();
+                _until.Clear();
+                var player = GetComponent<PlayerRig>();
+                if (player != null)
+                {
+                    player.Left.ClearForDeath();
+                    player.Right.ClearForDeath();
+                }
                 Debug.Log("[Player] смерть");
                 GameEvents.RaisePlayerDied();
             }
@@ -102,7 +127,24 @@ namespace Podz
         }
         /// <summary>Обморок: Тоби вытащил в таверну — снова полные HP (новая попытка, не лечение).</summary>
         public static int Revives;
-        public void Revive() { Revives++; HP = Max; _until.Clear(); _petrifyProtectedUntil = Time.time + PetrifyProtection; }
+        public void Revive()
+        {
+            Revives++;
+            ResetAll();
+            _petrifyProtectedUntil = Time.time + PetrifyProtection;
+        }
+
+        public void ClearVisuals()
+        {
+            _flash = _heal = _nextFlash = _pendingDamage = 0;
+            if (_overlay != null) _overlay.enabled = false;
+            if (_damageEdge != null) _damageEdge.enabled = false;
+        }
+
+        void OnDestroy()
+        {
+            if (_damageMaterial != null) Destroy(_damageMaterial);
+        }
 
         float _heal;
         /// <summary>Пункт 5: зелёная вспышка экрана, когда выпит эликсир.</summary>
@@ -111,6 +153,7 @@ namespace Podz
 
         public void ResetAll()
         {
+            ClearVisuals();
             _petrifyProtectedUntil = 0; _stunProtectedUntil = 0; _entryUntil = 0;
             HP = Max;
             _until.Clear();
@@ -118,16 +161,26 @@ namespace Podz
 
         void Update()
         {
-            _flash = Mathf.Max(0, _flash - Time.deltaTime);
+            if (IsDead || _overlay == null) return;
+            _flash = Mathf.Max(0, _flash - Time.unscaledDeltaTime);
+            if (_damageEdge != null)
+            {
+                float low = HP < 30 ? .13f * Mathf.InverseLerp(30, 0, HP) : 0f;
+                float alpha = Mathf.Max(low, .24f * _flash / FlashDuration);
+                _damageEdge.enabled = alpha > .001f;
+                if (_damageEdge.enabled)
+                {
+                    _damageProps.SetColor(Tint, new Color(.83f, .07f, .04f, alpha));
+                    _damageEdge.SetPropertyBlock(_damageProps);
+                }
+            }
             Color c = new Color(0, 0, 0, 0);
             if (Has(Status.Slowed)) c = new Color(0.2f, 0.4f, 0.9f, 0.18f);
             if (Has(Status.Spores)) c = new Color(0.9f, 0.85f, 0.2f, 0.3f);
             if (Has(Status.Petrified)) c = new Color(0.5f, 0.5f, 0.5f, 0.55f);
             if (Has(Status.Stunned)) c = new Color(1f, 1f, 1f, 0.3f);
-            if (_flash > 0) c = Color.Lerp(c, new Color(1f, 0f, 0f, 0.45f), _flash / 0.35f);
             _heal = Mathf.Max(0, _heal - Time.deltaTime);
             if (_heal > 0) c = Color.Lerp(c, new Color(0.2f, 1f, 0.35f, 0.4f), _heal / 0.6f);
-            if (HP < 30 && c.a < 0.1f && _heal <= 0) c = new Color(0.6f, 0f, 0f, 0.12f + 0.06f * Mathf.Sin(Time.time * 5f));
             Prim.SetOverlayColor(_overlay, c);
             _overlay.enabled = c.a > 0.01f;
         }

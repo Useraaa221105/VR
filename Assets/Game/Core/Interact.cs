@@ -77,10 +77,10 @@ namespace Podz
             switch (t)
             {
                 case ToolType.Spatula: return "левое бедро";
-                case ToolType.Net: return "за спиной";
+                case ToolType.Net: return "слева за поясом";
                 case ToolType.Cleaver: return "правое бедро";
                 case ToolType.Hammer: return "пояс сзади";
-                case ToolType.Shield: return "левое плечо";
+                case ToolType.Shield: return "справа за спиной";
                 default: return "кухня";
             }
         }

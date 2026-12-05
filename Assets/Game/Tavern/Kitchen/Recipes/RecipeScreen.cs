@@ -172,13 +172,15 @@ namespace Podz
         static string SenshiLine(Cauldron c, Recipe r, int cur, List<(ItemId id, bool ok, string where)> rows)
         {
             if (cur < 0) return "Всё сделано! Гость будет доволен.";
-            if (cur == 0) return "Налей воду: нажми «Вода» на котле (E), потом продукт — в котёл.";
+            if (cur == 0) return ControlHints.ForMode("Налей воду: нажми «Вода» на котле (E), потом продукт — в котёл.", "Нажми «Вода» курком, потом положи продукт в котёл.");
             var item = StepItem(r, cur);
             if (item.HasValue)
             {
                 var id = item.Value; var info = Items.Get(id); string n = info.Name;
                 if (cur - 1 < rows.Count && !rows[cur - 1].ok) return Clip($"Нет «{n}»! Добудь: {FoodModels.SourceText(id)}", 64);
                 string knife = Tools.KitchenKey(ToolType.Knife), cleaver = Tools.KitchenKey(ToolType.Cleaver), hammer = Tools.KitchenKey(ToolType.Hammer);
+                if (ControlHints.XR)
+                    return id == ItemId.MushroomLegs ? "Проведи ножом плашмя 15 см, затем два реза сверху." : $"{n}: {info.PrepText}.";
                 if (id == ItemId.MushroomLegs) return "Ножки: плашмя15см (ПКМ), затем2реза сверху (ЛКМ).";
                 switch (info.Prep)
                 {
@@ -191,7 +193,7 @@ namespace Podz
                     default: return $"{n}: просто брось в котёл.";
                 }
             }
-            if (cur == r.Items.Length + 1) return $"Пусть кипит. Котёл позовёт — мешай половником ({Tools.KitchenKey(ToolType.Ladle)}).";
+            if (cur == r.Items.Length + 1) return $"Пусть кипит. Котёл позовёт — мешай половником {ControlHints.ForMode(" (" + Tools.KitchenKey(ToolType.Ladle) + ")", "")}.";
             return "Готово! «Разлить» → миску на окно → колокольчик.";
         }
     }
@@ -349,15 +351,24 @@ namespace Podz
         {
             bool modal = HudPanel.ModalOpen || FridgeScreen.IsOpen || BestiaryCard.Open;
             if (modal || !Compute(out var pos, out var name)) { Show(false); TargetName = ""; return; }
+            var player = PlayerRig.I;
+            if (player != null && player.IsXR && Vector3.Distance(player.HeadPos, pos) < .75f)
+            {
+                Show(false);
+                TargetName = "";
+                return;
+            }
             Show(true);
             Target = pos; TargetName = name;
             float t = Time.unscaledTime;
-            _arrow.position = pos + Vector3.up * (0.22f + Mathf.Abs(Mathf.Sin(t * 4f)) * 0.08f);
+            float lift = ControlHints.XR ? .16f : .22f;
+            _arrow.position = pos + Vector3.up * (lift + Mathf.Abs(Mathf.Sin(t * 4f)) * .05f);
             var cam = PlayerRig.I != null ? PlayerRig.I.HeadPos : pos + Vector3.back;
             var d = cam - _arrow.position; d.y = 0;
             if (d.sqrMagnitude > 0.001f) _arrow.rotation = Quaternion.LookRotation(-d.normalized);
             _ring.position = pos + Vector3.up * 0.01f;
-            _ring.localScale = Vector3.one * (1f + 0.18f * Mathf.Sin(t * 5f));
+            _arrow.localScale = Vector3.one * (ControlHints.XR ? .58f : 1f);
+            _ring.localScale = Vector3.one * (ControlHints.XR ? .72f : 1f) * (1f + .1f * Mathf.Sin(t * 5f));
             _ring.Rotate(0, 60f * Time.unscaledDeltaTime, 0, Space.World);
         }
     }

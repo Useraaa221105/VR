@@ -1,6 +1,6 @@
 # Карта проекта «Подземелье вкусностей»
 
-Состояние этапа 12.1, Unity 6000.6.0f1.
+Состояние исходников после этапа 13.9.3, Unity 6000.6.0f1.
 
 ## Как открыть и найти объект
 
@@ -25,6 +25,18 @@
 - [Аватар охотника и крепления](Assets/Game/Resources/Hunter/HunterAvatar.prefab)
 - [Поза рук и обзор от первого лица](Assets/Game/Player/HunterAvatar.cs). Для HunterAvatar включены **Show On Desktop**, **Visible Body** и **Clear Downward View**.
 - [Начальная поза дракона](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonReferenceMotion.cs) считывается в Start после создания крыльев и лап.
+
+## VR после второго цикла доработок
+
+| Что менять | Где искать | Что делает |
+| --- | --- | --- |
+| Передвижение и безопасный пол | [PlayerRig.cs](Assets/Game/Player/Movement/PlayerRig.cs) | Движение капсулы, границы комнаты, отслеживание головы и восстановление после падения. |
+| Поза тела, кисти и крепления | [HunterAvatar.prefab](Assets/Game/Resources/Hunter/HunterAvatar.prefab), [HunterAvatar.cs](Assets/Game/Player/HunterAvatar.cs) | Поза тела, вид вниз, кисти и точки крепления. Крепление сачка находится у левой стороны пояса. Его положение задаётся на дочернем Transform, а редакторский пресет хранится в [HunterAuthor.cs](Assets/Game/Editor/HunterAuthor.cs). |
+| Захват, падение и возврат | [HandController.cs](Assets/Game/Player/Hands/HandController.cs), [Tool.cs](Assets/Game/Player/Tools/Tool.cs), [BackpackView.cs](Assets/Game/Player/Inventory/BackpackView.cs) | Выбор ближайшего предмета, подсветка крепления, физика отпущенного инструмента и приём добычи горловиной рюкзака. |
+| Урон и смерть | [PlayerHealth.cs](Assets/Game/Player/Health/PlayerHealth.cs), [DamageEdges.shader](Assets/Game/Resources/DamageEdges.shader), [DragonAdventure.cs](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonAdventure.cs) | Краевое предупреждение об уроне и низком здоровье. В меню смерти левый курок повторяет попытку, правый возвращает в таверну. |
+| Обход препятствий драконом | [DragonGroundNavigation.cs](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonGroundNavigation.cs), [Dragon.cs](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/Dragon.cs) | Поиск маршрута вокруг укрытий. Когда обзор перекрыт, дракон может продолжить обход к последней видимой позиции игрока. |
+| Ввод и подсказки | [Inputs.cs](Assets/Game/Core/Inputs.cs), [Hints.cs](Assets/Game/UI/Hints.cs), [DungeonSettings.cs](Assets/Game/UI/DungeonSettings.cs) | Отдельные привязки и подсказки для ПК и VR. В настройках доступна кнопка «Как охотиться». В VR правая A открывает настройки. |
+| Жар, специи и помешивание | [Cauldron.cs](Assets/Game/Tavern/Kitchen/Cooking/Cauldron.cs), [Recipes.cs](Assets/Game/Tavern/Kitchen/Recipes/Recipes.cs) | Очаг остывает на расширенном этапе. В окне помешивания засчитываются два круга половником внутри котла. Специи сверяются с рецептом перед выдачей блюда. |
 
 ## Реальное дерево Assets
 
@@ -438,6 +450,7 @@
     │   │               ├── Dragon_Generated/
     │   │               │   └── Dragon.prefab
     │   │               ├── Dragon.cs
+    │   │               ├── DragonGroundNavigation.cs
     │   │               ├── DragonFinisher.cs
     │   │               ├── DragonReference.cs
     │   │               └── DragonReferenceMotion.cs
@@ -465,6 +478,11 @@
     │   │   └── Tools/
     │   │       ├── Tool.cs
     │   │       └── ToolRules.cs
+    │   ├── Resources/
+    │   │   ├── DamageEdges.shader
+    │   │   ├── DragonEndingText.json
+    │   │   └── Hunter/
+    │   │       └── HunterAvatar.prefab
     │   ├── Scenes/
     │   │   └── Main.unity
     │   ├── Shared/
@@ -671,7 +689,7 @@
 | [Assets/_Project/Prefabs/Original/FridgeScreen/FridgeScreen.prefab](Assets/_Project/Prefabs/Original/FridgeScreen/FridgeScreen.prefab) | [FridgeScreen.cs](Assets/Game/Tavern/Kitchen/Ingredients/FridgeScreen.cs) | Строки продуктов, числа и кнопки выдачи. |
 | [Assets/_Project/Prefabs/Original/DungeonSettings/DungeonSettings.prefab](Assets/_Project/Prefabs/Original/DungeonSettings/DungeonSettings.prefab) | [DungeonSettings.cs](Assets/Game/UI/DungeonSettings.cs) | Панель настроек помощи и закрытие. |
 | [Assets/_Project/Prefabs/Original/BestiaryCanvas/BestiaryCanvas.prefab](Assets/_Project/Prefabs/Original/BestiaryCanvas/BestiaryCanvas.prefab) | [Bestiary.cs](Assets/Game/Dungeon/Common/Monsters/Bestiary.cs) | Рамки и фон страниц Face и Details. |
-| [Assets/_Project/Prefabs/Original/HuntIntroPc/HuntIntroPc.prefab](Assets/_Project/Prefabs/Original/HuntIntroPc/HuntIntroPc.prefab) | [HuntIntro.cs](Assets/Game/UI/HuntIntro.cs) | Экран F1 с клавишами ПК. |
+| [Assets/_Project/Prefabs/Original/HuntIntroPc/HuntIntroPc.prefab](Assets/_Project/Prefabs/Original/HuntIntroPc/HuntIntroPc.prefab) | [HuntIntro.cs](Assets/Game/UI/HuntIntro.cs) | Экран обучения ПК. Повторно открывается через «Как охотиться» в настройках подземелья. |
 | [Assets/_Project/Prefabs/Original/HuntIntroVr/HuntIntroVr.prefab](Assets/_Project/Prefabs/Original/HuntIntroVr/HuntIntroVr.prefab) | [HuntIntro.cs](Assets/Game/UI/HuntIntro.cs) | Версия вводного экрана для контроллеров. |
 | [Assets/_Project/Prefabs/Original/GuideCanvas/GuideCanvas.prefab](Assets/_Project/Prefabs/Original/GuideCanvas/GuideCanvas.prefab) | [Guide.cs](Assets/Game/UI/Guide.cs) | Задача, карточка и стрелка. |
 | [Assets/_Project/Prefabs/Original/HuntCoachCanvas/HuntCoachCanvas.prefab](Assets/_Project/Prefabs/Original/HuntCoachCanvas/HuntCoachCanvas.prefab) | [HuntCoach.cs](Assets/Game/UI/HuntCoach.cs) | Подсказка охоты и контур. |

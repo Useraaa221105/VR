@@ -34,7 +34,7 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
             public void Initialize(InputAction action, string name, Sprite icon)
             {
                 m_Action = action;
-                m_BindText.text = m_Action.controls[0].displayName;
+                m_BindText.text = XRDeviceSimulatorUI.BindingLabel(m_Action);
                 m_TitleText.text = $"[{name}]";
                 if (icon != null)
                     m_Sprite = icon;
@@ -50,7 +50,7 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
                 m_Icon.color = color;
 
                 m_Icon.transform.localScale = Vector3.one;
-                m_Icon.sprite = uiManager.GetInputIcon(m_Action?.controls[0]);
+                m_Icon.sprite = uiManager.GetInputIcon(XRDeviceSimulatorUI.BindingControl(m_Action));
             }
 
             public void SetButtonColor(Color color)

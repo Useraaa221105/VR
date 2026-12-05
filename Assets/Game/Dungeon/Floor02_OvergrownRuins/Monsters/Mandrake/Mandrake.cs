@@ -80,13 +80,13 @@ namespace Podz
                 case "Схвачена":
                     Window(); // пункт 9: листья схвачены — жёлтый, режь тесаком (таймер над ней)
                     WindowTimer(holdTime - StateTime, holdTime);
-                    if (_leaves.Held && _leaves.PullUp > 0.25f) { Scream(Dmg.MandrakePulled); Ruin("ты выдернул её, не срезав листья — она закричала и испортилась. Сначала срежь тесаком (клавиша 3)"); return; }
+                    if (_leaves.Held && _leaves.PullUp > 0.25f) { Scream(Dmg.MandrakePulled); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); return; }
                     if (StateTime >= holdTime) ExpireGrip();
                     break;
                 case "Срезана":
                     Window();
                     WindowTimer(wiltTime - StateTime, wiltTime);
-                    if (StateTime > wiltTime) Ruin("корень слишком долго ждал и завял. Срезал листья — сразу вытягивай корень (E)");
+                    if (StateTime > wiltTime) Ruin(ControlHints.ForMode("Корень завял. Срезал листья — сразу схвати корень (E).", "Корень завял. После среза сразу схвати его кнопкой Grip."));
                     break;
             }
         }
@@ -127,7 +127,7 @@ namespace Podz
             {
                 _leafHand = hand;
                 SetState("Схвачена");
-                Hints.Show($"Держишь! Срежь тесаком горизонтально — {holdTime:0} с (ПК: ПКМ)", HintPri.Window);
+                Hints.Show($"Держишь! Срежь тесаком горизонтально — {holdTime:0} с{ControlHints.ForMode(" (ПКМ)", "")}", HintPri.Window);
             }
             else if (p == _root && State == "Срезана")
             {
@@ -140,7 +140,7 @@ namespace Podz
         {
             if (p != _leaves || State != "Схвачена") return;
             _leafHand = null;
-            if (pulled) { Scream(Dmg.MandrakePulled); Ruin("ты выдернул её, не срезав листья — она закричала и испортилась. Сначала срежь тесаком (клавиша 3)"); }
+            if (pulled) { Scream(Dmg.MandrakePulled); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); }
             else SetState("Настороже");
         }
 
@@ -148,22 +148,23 @@ namespace Podz
         {
             if (h.Type == ToolType.Cleaver)
             {
-                if (State == "Срезана" || Dead) return;
-                if (h.Speed < 1.5f) { Hints.Show("Слишком слабо — режь тесаком от 1,5 м/с", HintPri.Error); return; }
+                if (Dead) return;
+                if (State == "Срезана") { ReportHuntHit(h, "grab-window", "Вытяни открытый корень"); return; }
+                if (h.Speed < 1.5f) { ReportHuntHit(h, "too-slow", "Размахнись сильнее перед срезом"); return; }
                 if (State != "Схвачена" || !_leaves.Held || _leafHand == null || _leafHand.Held != _leaves)
                 {
-                    Ruin("Листья не удерживаются — сначала схвати их свободной рукой");
+                    RuinFromHit(h, "leaves-not-held", "Сначала схвати листья свободной рукой");
                     return;
                 }
-                if (_leaves.PullUp > .25f) { Scream(Dmg.MandrakePulled); Ruin("Не выдёргивай листья до среза"); return; }
-                if (StateTime >= holdTime) { ExpireGrip(); return; }
+                if (_leaves.PullUp > .25f) { Scream(Dmg.MandrakePulled); RuinFromHit(h, "leaves-pulled", "Не выдёргивай листья до среза"); return; }
+                if (StateTime >= holdTime) { ReportHuntHit(h, "window-closed"); ExpireGrip(); return; }
                 var cutter = h.Tool != null ? h.Tool.Holder : null;
                 if (cutter == null || cutter == _leafHand || cutter.Held != h.Tool)
-                { Hints.Show("Удерживай листья одной рукой, режь тесаком другой", HintPri.Error); return; }
-                if (!h.Horizontal) { Hints.Show("Режь горизонтально, слева направо или наоборот", HintPri.Error); return; }
-                if (!h.Edge) { Hints.Show("Режь лезвием, а не плашмя", HintPri.Error); return; }
+                { ReportHuntHit(h, "wrong-hand", "Держи листья одной рукой, режь другой"); return; }
+                if (!h.Horizontal) { ReportHuntHit(h, "wrong-direction", "Режь горизонтально в любую сторону"); return; }
+                if (!h.Edge) { ReportHuntHit(h, "wrong-edge", "Режь лезвием, не плашмя"); return; }
                 if (zone != Zone.Leaves || h.Collider != CutZone)
-                { Hints.Show("Целься в основание листьев у земли", HintPri.Error); return; }
+                { ReportHuntHit(h, "wrong-zone", "Целься в основание листьев"); return; }
                 _leaves.ForceDrop();
                 _leafHand = null;
                 CutZone.enabled = false;
@@ -173,9 +174,9 @@ namespace Podz
                 _rootGo.GetComponent<Collider>().enabled = true;
                 _root.Active = true;
                 SetState("Срезана");
-                Hints.Show("Срезано! Вытяни корень рукой (ПК: E)", HintPri.Window);
+                ReportHuntHit(h, "mandrake-cut", IsXR ? "Срезано! Вытяни корень рукой" : "Срезано! Вытяни корень · E", true);
             }
-            else if (h.IsHuntingTool && h.Speed >= 1f) Ruin("этим инструментом её разбили в щепки. Мандрагору срезают только тесаком (клавиша 3)");
+            else if (h.IsHuntingTool && h.Speed >= 1f) RuinFromHit(h, "wrong-tool", "Мандрагора испорчена. Листья срезают тесаком");
         }
     }
 }

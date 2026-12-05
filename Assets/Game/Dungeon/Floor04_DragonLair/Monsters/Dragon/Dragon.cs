@@ -30,7 +30,7 @@ namespace Podz
         float K => _phase >= 3 ? .8f : 1f;
 
         float _breathIn, _breathBlocked;
-        Vector3 _rainSource, _breathDir, _biteTarget, _biteStart, _biteEnd, _flightStart, _flightEnd, _landingPoint;
+        Vector3 _rainSource, _breathDir, _biteOrigin, _biteTarget, _biteStart, _biteEnd, _flightStart, _flightEnd, _landingPoint;
         [SerializeField, Min(.1f)] float groundRecovery=.95f;
         Vector3 pawTarget, flankTarget;
         bool tailDodged;
@@ -85,14 +85,26 @@ namespace Podz
             }
             fireMesh.vertices=fireVertices;fireMesh.RecalculateNormals();fireMesh.RecalculateBounds();
         }
-        bool ShieldInPath()
+        bool ShieldInPath() => ShieldInPathFrom(Mouth);
+
+        bool ShieldInPathFrom(Vector3 source)
         {
-            if(!P.ShieldRaisedTowards(Mouth))return false;
+            if(!P.ShieldRaisedTowards(source))return false;
             var shield=P.Tools[ToolType.Shield].transform.position;
-            var line=P.HeadPos-Mouth;
-            float along=Vector3.Dot(shield-Mouth,line.normalized);
-            return along>=0 && along<=line.magnitude+.12f && Vector3.Distance(shield,Mouth+line.normalized*along)<.63f;
+            var line=P.HeadPos-source;
+            float along=Vector3.Dot(shield-source,line.normalized);
+            return along>=0 && along<=line.magnitude+.12f && Vector3.Distance(shield,source+line.normalized*along)<.63f;
         }
+        bool ShieldStopsBite()
+        {
+            if (ShieldInPath()) return true;
+            if (!ShieldInPathFrom(_biteOrigin)) return false;
+            var shield = P.Tools[ToolType.Shield].transform.position;
+            var direction = P.HeadPos - _biteOrigin;
+            // A fast lunge may put the muzzle past a correctly raised shield in the impact frame.
+            return Vector3.Dot(Mouth - shield, direction) >= 0;
+        }
+
         void SwingTail(float angle)
         {
             var rotation=Quaternion.Euler(0,angle,0);
@@ -171,9 +183,8 @@ namespace Podz
         [SerializeField, Min(1)] float wakeDistance=13f;
         [SerializeField, Min(.1f)] float walkingSpeed=1.65f;
         [SerializeField, Min(1)] float stoppingRange=4.8f;
-        readonly RaycastHit[] groundHits=new RaycastHit[48];
         Vector3 lastSeen;
-        float groundSpeed, steeringSide=1;
+        float groundSpeed;
         public float StepCycle {get; private set;}
         public float StepWeight {get; private set;}
         public float WakeAmount => State=="Спит" ? 0 : State=="Пробуждается" ? Mathf.SmoothStep(0,1,StateAge/2.8f) : 1;
@@ -189,34 +200,9 @@ namespace Podz
             }
             _head.localPosition=new Vector3(0,1.05f,3.2f);
             groundSpeed=StepWeight=StepCycle=0;
+            escapeLeft=blockedFor=0;
+            navigation?.Reset();
             SetState("Спит");
-        }
-        readonly Collider[] footprintHits=new Collider[24];
-        static readonly Vector3[] footprint={new Vector3(-4.9f,3.3f,-1.6f),new Vector3(4.9f,3.3f,-1.6f),new Vector3(.7f,.9f,-6.25f),new Vector3(0,3.3f,3.85f)};
-        bool FitsPose(Vector3 position,Quaternion facing)
-        {
-            foreach(var point in footprint){
-                var center=position+facing*point;
-                int count=Physics.OverlapSphereNonAlloc(center,.34f,footprintHits,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
-                if(count==footprintHits.Length)return false;
-                for(int i=0;i<count;i++){
-                    var t=footprintHits[i].transform;
-                    if(!t.IsChildOf(transform) && !t.IsChildOf(P.transform))return false;
-                }
-            }
-            return true;
-        }
-        bool ClearGround(Vector3 dir,float distance)
-        {
-            var next=transform.position+dir*distance;
-            var room=RoomBounds;
-            if(Mathf.Abs(next.x-room.center.x)>room.extents.x-6.8f || Mathf.Abs(next.z-room.center.z)>room.extents.z-6.8f)return false;
-            int count=Physics.SphereCastNonAlloc(transform.position+Vector3.up*1.78f,1.52f,dir,groundHits,distance+1.1f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
-            for(int i=0;i<count;i++){
-                var t=groundHits[i].transform;
-                if(!t.IsChildOf(transform)&&!t.IsChildOf(P.transform))return false;
-            }
-            return count<groundHits.Length;
         }
         Vector3 FindFlank(FireCover cover,Vector3 previous)
         {
@@ -237,13 +223,66 @@ namespace Podz
             }
             return best;
         }
+        DragonGroundNavigation navigation;
+        Vector3 escapeHeading;
+        float escapeLeft, blockedFor;
+        string lastRouteMode;
+        float routeLogAfter;
+        bool NavigationLog => XRIn.Diagnostics;
+        public string GroundRoute => navigation != null ? navigation.Mode : "idle";
+        public Vector3 GroundTarget => navigation != null ? navigation.Target : transform.position;
+
+        void PrepareNavigation()
+        {
+            // The authored and fallback models both supply a solid Body box.
+            BoxCollider body = null;
+            foreach(var shape in _physical)
+                if(shape is BoxCollider box && shape.name=="Body"){body=box;break;}
+            if(body!=null)navigation=new DragonGroundNavigation(transform,P.transform,body,RoomBounds);
+        }
+
+        bool CanGroundStep(Vector3 next,Quaternion facing,float current)
+        {
+            float overlap=navigation.PoseOverlap(next,facing);
+            // Recover from a pose already touching a column by shrinking contact, never by entering another collider.
+            if(overlap>.004f && !(current>.004f && overlap<current-.0004f))return false;
+            return navigation.CameraClear(next,facing,P.HeadPos) || !navigation.CameraClear(transform.position,transform.rotation,P.HeadPos);
+        }
+
+        Vector3 Backstep(Vector3 desired,float current)
+        {
+            float best=float.PositiveInfinity;
+            Vector3 choice=Vector3.zero;
+            for(int i=0;i<8;i++)
+            {
+                var way=Quaternion.AngleAxis(i*45f,Vector3.up)*-transform.forward;
+                var point=transform.position+way*.38f;
+                if(!CanGroundStep(point,transform.rotation,current))continue;
+                float score=navigation.PoseOverlap(point,transform.rotation)*12-Vector3.Dot(way,desired)*.55f+i*.001f;
+                if(score<best){best=score;choice=way;}
+            }
+            return choice;
+        }
+
+        void GroundLog(string message)
+        {
+            if(NavigationLog)
+                Debug.Log($"[Dragon] {message} state={State} phase={Phase} hits={TotalThroatHits} distance={DistToPlayer:F2} route={GroundRoute} target={GroundTarget:F2}");
+        }
+
         void Pursue(float dt)
         {
+            if(navigation==null)PrepareNavigation();
+            if(navigation==null)return;
             var obstruction=FireCover.Between(transform.position+Vector3.up*2.2f,P.HeadPos,out _);
             bool visible=obstruction==null && CanSeePlayer(32);
             if(visible){lastSeen=P.Feet;flankTarget=lastSeen;flankAge=0;flankAttempt=0;}
             else flankAge+=dt;
-            if(!visible && ((transform.position-flankTarget).sqrMagnitude<3 || flankTarget==lastSeen || flankAge>3.2f)){
+            // Let the obstacle-aware ground route pursue the last visible position.
+            // Replacing that goal every few seconds can lead the dragon away from the player.
+            if (!visible && obstruction != null && (transform.position - lastSeen).sqrMagnitude > 3f)
+                flankTarget = lastSeen;
+            else if(!visible && ((transform.position-flankTarget).sqrMagnitude<3 || flankTarget==lastSeen || flankAge>3.2f)){
                 var side=Vector3.Cross(Vector3.up,(lastSeen-transform.position).normalized)*flankSide;
                 flankAge=0;
                 flankAttempt++;
@@ -251,36 +290,60 @@ namespace Podz
                 if(obstruction!=null)flankTarget=FindFlank(obstruction,flankTarget);
                 flankSide=-flankSide;
             }
-            var delta=Vector3.ProjectOnPlane((visible?lastSeen:flankTarget)-transform.position,Vector3.up);
-            var dir=delta.normalized;
-            var wanted=dir;
+            var eyeDirection=Flat(P.Feet-transform.position).normalized;
+            var delta=Flat((visible?lastSeen:flankTarget)-transform.position);
             bool travel=delta.magnitude>(visible?stoppingRange:.7f);
-            if(travel && !ClearGround(dir,1.2f)){
-                travel=false;
-                for(int i=0;i<6;i++){
-                    float side=i%2==0?steeringSide:-steeringSide;
-                    var alternative=Quaternion.Euler(0,side*(38+24*(i/2)),0)*dir;
-                    if(!ClearGround(alternative,1.2f))continue;
-                    wanted=alternative;steeringSide=side;travel=true;break;
-                }
-            }
+            var goal=transform.position+delta-(visible?delta.normalized*stoppingRange:Vector3.zero);
+            float maxX=RoomBounds.extents.x-2.7f,maxZ=RoomBounds.extents.z-2.7f;
+            goal.x=Mathf.Clamp(goal.x,RoomBounds.center.x-maxX,RoomBounds.center.x+maxX);
+            goal.z=Mathf.Clamp(goal.z,RoomBounds.center.z-maxZ,RoomBounds.center.z+maxZ);
+            var route=travel?Flat(navigation.Steer(transform.position,goal,dt,blockedFor>.30f)).normalized:eyeDirection;
             var before=transform.rotation;
-            if(wanted.sqrMagnitude>.1f)Face(wanted,dt,48);
-            if(!FitsPose(transform.position,transform.rotation))transform.rotation=before;
+            float overlap=navigation.PoseOverlap(transform.position,before);
+            bool movingAway=escapeLeft>0;
+            bool sidestep=false;
+            if(!movingAway && route.sqrMagnitude>.1f)
+            {
+                var turnTo=Quaternion.RotateTowards(before,Quaternion.LookRotation(route),48*dt);
+                if(CanGroundStep(transform.position,turnTo,overlap))transform.rotation=turnTo;
+                else if(travel && CanGroundStep(transform.position+route*.18f,before,overlap))sidestep=true;
+            }
             float turn=Quaternion.Angle(before,transform.rotation);
-            float yaw=Mathf.Clamp(Vector3.SignedAngle(transform.forward,dir,Vector3.up),-35,35);
+            float yaw=Mathf.Clamp(Vector3.SignedAngle(transform.forward,eyeDirection,Vector3.up),-35,35);
             _head.localRotation=Quaternion.RotateTowards(_head.localRotation,Quaternion.Euler(0,yaw,0),dt*90);
-            float target=travel?walkingSpeed*Mathf.Clamp01(Vector3.Dot(transform.forward,wanted)):0;
+            float target=travel?walkingSpeed*Mathf.Clamp01(Vector3.Dot(transform.forward,route)):0;
+            if(escapeLeft>0 || sidestep)target=walkingSpeed*.62f;
             groundSpeed=Mathf.MoveTowards(groundSpeed,target,dt*2.6f);
             float step=groundSpeed*dt;
-            if(step>0 && ClearGround(transform.forward,step) && FitsPose(transform.position+transform.forward*step,transform.rotation))transform.position+=transform.forward*step;
+            var direction=movingAway?escapeHeading:sidestep?route:transform.forward;
+            var next=transform.position+direction*step;
+            if(step>0 && CanGroundStep(next,transform.rotation,overlap))transform.position=next;
             else step=0;
+            if(movingAway)escapeLeft=Mathf.Max(0,escapeLeft-dt);
+            if(!travel || step>.002f || turn>.12f)blockedFor=0;
+            else blockedFor+=dt;
+            if(travel && blockedFor>.48f && escapeLeft<=0)
+            {
+                escapeHeading=Backstep(route,overlap);
+                if(escapeHeading!=Vector3.zero)
+                {
+                    escapeLeft=.65f;
+                    blockedFor=.24f;
+                    navigation.MarkEscape(transform.position+escapeHeading*.65f);
+                }
+            }
             float stride=step+turn*.025f;
             StepCycle+=stride*3.6f;
             StepWeight=Mathf.MoveTowards(StepWeight,Mathf.Clamp01(stride/Mathf.Max(dt,.001f)),dt*5);
             _tail.localRotation=Quaternion.Euler(0,Mathf.Sin(StepCycle)*7*StepWeight,0);
-            if(visible && (_phase==1 ? StateTime>.28f*K : StateTime>1.5f*K && (DistToPlayer<stoppingRange+.75f || (!travel && DistToPlayer<11)) && Vector3.Dot(transform.forward,dir)>.70f))ChooseAttack();
+            if(lastRouteMode!=GroundRoute || (blockedFor>.5f && DTime.Now>=routeLogAfter))
+            {
+                lastRouteMode=GroundRoute;routeLogAfter=DTime.Now+.8f;
+                GroundLog(blockedFor>.5f?"ground blocked":"ground route");
+            }
+            if(visible && escapeLeft<=0 && (_phase==1 ? StateTime>.28f*K : StateTime>1.5f*K && (DistToPlayer<stoppingRange+.75f || (!travel && DistToPlayer<11)) && Vector3.Dot(transform.forward,eyeDirection)>.70f))ChooseAttack();
         }
+
         void HeadTo(Vector3 target,float dt) => _head.localPosition=Vector3.MoveTowards(_head.localPosition,target,4*dt);
         void SetAirborne(bool value)
         {
@@ -307,7 +370,8 @@ namespace Podz
                 DragonAdventure.I?.BeginDragonAttempt();
                 if(TryGetComponent<AudioSource>(out var voice))voice.PlayDelayed(.94f);
             }
-            if(to!="Ждёт"){groundSpeed=0;StepWeight=0;}
+            if(to!="Ждёт"){groundSpeed=0;StepWeight=0;escapeLeft=blockedFor=0;navigation?.Reset();}
+            GroundLog($"transition {from} -> {to}");
             if(to=="Вдох" || to=="Лапа: замах" || to=="Хвост: замах" || to=="Укус: замах" || to=="Тень посадки")
                 Sfx.Play(SfxId.Warn,transform.position,.65f);
             if(to=="Перелёт")Sfx.Play(SfxId.Whoosh,transform.position,.55f);
@@ -440,6 +504,7 @@ namespace Podz
                     if(StateTime>.7f*K)
                     {
                         _biteStart=_head.localPosition;
+                        _biteOrigin=Mouth;
                         var end=transform.InverseTransformPoint(_biteTarget)-Vector3.forward*.8f;
                         _biteEnd=new Vector3(Mathf.Clamp(end.x,-.65f,.65f),Mathf.Clamp(end.y,1,2.3f),Mathf.Clamp(end.z,1.8f,4.8f));
                         _hitDone=false;SetState("Укус");
@@ -451,7 +516,7 @@ namespace Podz
                     {
                         _hitDone=true;
                         if(Vector3.Distance(Mouth,P.HeadPos)<1.15f && PlayerInFront(.2f))
-                            HurtFrom(Mouth,ShieldInPath()?shieldedBiteDamage:biteDamage,"укус дракона");
+                            HurtFrom(Mouth,ShieldStopsBite()?shieldedBiteDamage:biteDamage,"укус дракона");
                     }
                     if(StateTime>.5f*K)SetState("Восстановление");break;
                 case "Разбег":
@@ -666,16 +731,17 @@ namespace Podz
         }
         public override void OnHit(HitInfo h,Zone zone)
         {
-            if(State=="Каменеет" || Dead || (FallKind!=0 && State!=FinalWindow))return;
-            if(zone!=Zone.Throat || h.Type!=ToolType.Cleaver){if(h.IsHuntingTool && h.Speed>=1.5f)Hints.Show("Только тесаком по золотой чешуе",HintPri.Error);return;}
-            if(!Vulnerable){Hints.Show("Чешуя закрыта — жди окна",HintPri.Error);return;}
+            if(State=="Каменеет" || Dead || (FallKind!=0 && State!=FinalWindow)){GroundLog("hit rejected: transition");return;}
+            if(zone!=Zone.Throat || h.Type!=ToolType.Cleaver){GroundLog($"hit rejected: {h.Type} / {zone}");if(h.IsHuntingTool && h.Speed>=1.5f)Hints.Show("Только тесаком по золотой чешуе",HintPri.Error);return;}
+            if(!Vulnerable){GroundLog("hit rejected: closed scale");Hints.Show("Чешуя закрыта — жди окна",HintPri.Error);return;}
             if(TotalThroatHits==8)
             {
                 if(h.Collider!=_throatR.GetComponent<Collider>() || !DragonFinisher.TwoHands(h) || !DragonFinisher.ForwardThrust(h,_throatR.transform.position))
-                {Hints.Show(IsXR?"Нужны две руки и укол вперёд ≥2 м/с":"Финал: свободная левая рука, Shift + F",HintPri.Error);return;}
+                {GroundLog("hit rejected: final grip or thrust");Hints.Show(IsXR?"Нужны две руки и укол вперёд ≥2 м/с":"Финал: свободная левая рука, Shift + F",HintPri.Error);return;}
             }
-            else if(h.Speed<1.5f || !h.Edge){Hints.Show("Нужен удар лезвием ≥1,5 м/с",HintPri.Error);return;}
+            else if(h.Speed<1.5f || !h.Edge){GroundLog("hit rejected: edge or speed");Hints.Show("Нужен удар лезвием ≥1,5 м/с",HintPri.Error);return;}
             _throatHits++;
+            GroundLog($"hit accepted: throat, speed={h.Speed:F2}");
             Hints.Show($"Золотая чешуя: {TotalThroatHits}/9",HintPri.Window);
             switch(TotalThroatHits){
                 case 3:BeginFall(FirstFall);return;

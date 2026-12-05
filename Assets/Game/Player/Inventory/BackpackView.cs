@@ -7,7 +7,9 @@ namespace Podz
     {
         public static BackpackView I;
         static Transform _pcPanel;
-        Transform _home, _view;
+        Transform _home, _view, _depositGlow;
+        float _depositGlowUntil;
+        public const float ShoulderReach = .18f;
         TextMesh _title;
         int _shown = -1; string _signature = "";
         public static bool Open => _pcPanel != null;
@@ -30,12 +32,35 @@ namespace Podz
         }
         public static void ClosePanel() { if (_pcPanel != null) Object.Destroy(_pcPanel.gameObject); _pcPanel=null; }
         public override bool CanGrab(HandController h) => Tools.InDungeon && PlayerRig.I != null && PlayerRig.I.IsXR && !IsHeld;
+
+        public Vector3 NearestGrabPoint(Vector3 handPosition)
+        {
+            // Both sides of the shoulder mount are reachable from the corresponding hand.
+            Vector3 left = _home.TransformPoint(new Vector3(-.18f, .025f, 0));
+            Vector3 right = _home.TransformPoint(new Vector3(.18f, .025f, 0));
+            return (left - handPosition).sqrMagnitude <= (right - handPosition).sqrMagnitude ? left : right;
+        }
+
+        public void ConfirmDeposit(HandController hand)
+        {
+            if (_depositGlow == null)
+            {
+                var color = new Color(.38f, 1f, .55f);
+                _depositGlow = FX.Disc(transform, Vector3.up * .131f, .12f, color).transform;
+                _depositGlow.name = "Подтверждение сбора в рюкзак";
+                Prim.SetEmission(_depositGlow.GetComponent<Renderer>(), color * 1.4f);
+            }
+            _depositGlowUntil = Time.unscaledTime + .32f;
+            _depositGlow.gameObject.SetActive(true);
+            InteractionFeedback.Emit(Opening, hand, true);
+        }
         public override void Release(HandController h, Vector3 v)
         {
             // Не бросаем постоянный рюкзак в мир, возвращаем в крепление.
             base.Release(h,Vector3.zero); Rb.isKinematic=true;
             transform.SetParent(_home,false); transform.localPosition=Vector3.zero; transform.localRotation=Quaternion.identity;
             _view.gameObject.SetActive(false);
+            if (_depositGlow != null) _depositGlow.gameObject.SetActive(false);
         }
         void Update()
         {
@@ -54,6 +79,8 @@ namespace Podz
             foreach (var r in GetComponentsInChildren<Renderer>())
                 if (!r.transform.IsChildOf(_view)) r.enabled=p.IsXR && Tools.InDungeon;
             _view.gameObject.SetActive(p.IsXR && Tools.InDungeon && IsHeld);
+            if (_depositGlow != null && Time.unscaledTime >= _depositGlowUntil)
+                _depositGlow.gameObject.SetActive(false);
             string sig=""; foreach (var kv in Inventory.Backpack.All) sig+=kv.Key+":"+kv.Value+";";
             if (sig != _signature || _shown != (IsHeld ? 1:0))
             {

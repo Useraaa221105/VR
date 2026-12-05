@@ -44,7 +44,7 @@ namespace Podz
         {
             var P = PlayerRig.I;
             if (P == null || _i != null) return;
-            if (BestiaryCard.Open) return;
+            if (HudPanel.ModalOpen) return;
             var cam = P.Cam.transform;
             var template = SavedDungeonAssets.Active?.FridgeDisplay;
             bool saved = template != null && template._buttons.Count == Fridge.Order.Length;
@@ -56,6 +56,13 @@ namespace Podz
             go.transform.localScale = Vector3.one * 0.5f;
             _i._openedAt = P.Feet; _i._openedTime = Time.unscaledTime;
             if (saved) SavedDungeonAssets.RestoreText(go);
+            foreach (var label in go.GetComponentsInChildren<TextMesh>(true))
+            {
+                if (label.text.StartsWith("Смотри на «Взять»"))
+                    label.text = ControlHints.ForMode("Наведи прицел на «Взять»\nи нажми E.", "Наведи луч на «Взять»\nи нажми Trigger.");
+                if (label.text.StartsWith("Закрыть: Enter"))
+                    label.text = ControlHints.ForMode("Закрыть: Enter / Пробел / отойти", "Закрыть: A / X или Trigger на кнопке");
+            }
             _i.Bind();
             Prim.OnTop(go.transform); // пункт 6: экран ледника поверх всего
             Opened++;
@@ -151,7 +158,7 @@ namespace Podz
                 {
                     count.text = $"×{n}";
                     count.color = n > 0 ? new Color(0.55f, 1f, 0.6f) : new Color(1f, 0.45f, 0.4f);
-                    button.SetLabel(n > 0 ? "Взять (E)" : "нет");
+                    button.SetLabel(n > 0 ? ControlHints.ForMode("Взять (E)", "Взять") : "нет");
                     if (n <= 0)
                     {
                         Prim.SetColor(_rowBackgrounds[i], new Color(0.16f, 0.09f, 0.09f));
@@ -184,7 +191,7 @@ namespace Podz
                 int n = Fridge.Count(kv.Key);
                 kv.Value.text = $"×{n}";
                 kv.Value.color = n > 0 ? new Color(0.55f, 1f, 0.6f) : new Color(1f, 0.45f, 0.4f);
-                _btns[kv.Key].SetLabel(n > 0 ? "Взять (E)" : "нет");
+                _btns[kv.Key].SetLabel(n > 0 ? ControlHints.ForMode("Взять (E)", "Взять") : "нет");
                 _btns[kv.Key].SetInteractable(n > 0);
             }
             if (Time.unscaledTime - _openedTime < 0.3f) return;

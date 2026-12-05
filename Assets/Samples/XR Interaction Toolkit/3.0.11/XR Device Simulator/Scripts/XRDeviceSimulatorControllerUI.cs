@@ -98,11 +98,11 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
 
         internal void Initialize(XRDeviceSimulator simulator)
         {
-            m_PrimaryButtonText.text = simulator.primaryButtonAction.action.controls[0].displayName;
-            m_SecondaryButtonText.text = simulator.secondaryButtonAction.action.controls[0].displayName;
-            m_GripButtonText.text = simulator.gripAction.action.controls[0].displayName;
-            m_TriggerButtonText.text = simulator.triggerAction.action.controls[0].displayName;
-            m_MenuButtonText.text = simulator.menuAction.action.controls[0].displayName;
+            m_PrimaryButtonText.text = XRDeviceSimulatorUI.BindingLabel(simulator.primaryButtonAction.action);
+            m_SecondaryButtonText.text = XRDeviceSimulatorUI.BindingLabel(simulator.secondaryButtonAction.action);
+            m_GripButtonText.text = XRDeviceSimulatorUI.BindingLabel(simulator.gripAction.action);
+            m_TriggerButtonText.text = XRDeviceSimulatorUI.BindingLabel(simulator.triggerAction.action);
+            m_MenuButtonText.text = XRDeviceSimulatorUI.BindingLabel(simulator.menuAction.action);
 
             var disabledImgColor = m_MainUIManager.disabledColor;
             m_ThumbstickButtonImage.color = disabledImgColor;
@@ -112,18 +112,15 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
 
         internal void SetAsActiveController(bool active, XRDeviceSimulator simulator, bool isRestingHand = false)
         {
-            var controls = isRestingHand ?
-                simulator.restingHandAxis2DAction.action.controls :
-                simulator.axis2DAction.action.controls;
+            var axis = isRestingHand ? simulator.restingHandAxis2DAction.action : simulator.axis2DAction.action;
+            m_ThumbstickButtonText.text = XRDeviceSimulatorUI.AxisLabels(axis);
 
-            m_ThumbstickButtonText.text = $"{controls[0].displayName}, {controls[1].displayName}, {controls[2].displayName}, {controls[3].displayName}";
-
-            UpdateButtonVisuals(active, m_PrimaryButtonIcon, m_PrimaryButtonText, simulator.primaryButtonAction.action.controls[0]);
-            UpdateButtonVisuals(active, m_SecondaryButtonIcon, m_SecondaryButtonText, simulator.secondaryButtonAction.action.controls[0]);
-            UpdateButtonVisuals(active, m_TriggerButtonIcon, m_TriggerButtonText, simulator.triggerAction.action.controls[0]);
-            UpdateButtonVisuals(active, m_GripButtonIcon, m_GripButtonText, simulator.gripAction.action.controls[0]);
-            UpdateButtonVisuals(active, m_MenuButtonIcon, m_MenuButtonText, simulator.menuAction.action.controls[0]);
-            UpdateButtonVisuals(active || isRestingHand, m_ThumbstickButtonIcon, m_ThumbstickButtonText, simulator.axis2DAction.action.controls[0]);
+            UpdateButtonVisuals(active, m_PrimaryButtonIcon, m_PrimaryButtonText, XRDeviceSimulatorUI.BindingControl(simulator.primaryButtonAction.action));
+            UpdateButtonVisuals(active, m_SecondaryButtonIcon, m_SecondaryButtonText, XRDeviceSimulatorUI.BindingControl(simulator.secondaryButtonAction.action));
+            UpdateButtonVisuals(active, m_TriggerButtonIcon, m_TriggerButtonText, XRDeviceSimulatorUI.BindingControl(simulator.triggerAction.action));
+            UpdateButtonVisuals(active, m_GripButtonIcon, m_GripButtonText, XRDeviceSimulatorUI.BindingControl(simulator.gripAction.action));
+            UpdateButtonVisuals(active, m_MenuButtonIcon, m_MenuButtonText, XRDeviceSimulatorUI.BindingControl(simulator.menuAction.action));
+            UpdateButtonVisuals(active || isRestingHand, m_ThumbstickButtonIcon, m_ThumbstickButtonText, XRDeviceSimulatorUI.BindingControl(simulator.axis2DAction.action));
 
             if (active)
             {
@@ -186,7 +183,7 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
 
             buttonIcon.transform.localScale = Vector3.one;
             buttonIcon.sprite = m_MainUIManager.GetInputIcon(control);
-            switch (control.name)
+            switch (control?.name)
             {
                 case "leftButton":
                     buttonText.text = "L Mouse";

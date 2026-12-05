@@ -35,7 +35,9 @@ namespace Podz
             var knife = Tool.FindWorldTool(ToolType.Knife);
             if (knife == null || knife.Holder == null || knife.Tip == null || Mathf.Abs(knife.BladeNormal.y) < .7f || Vector3.Distance(knife.Tip.position, transform.position) > .18f)
             { _hasCleanTip = false; return; }
-            var tip = knife.Tip.position;
+            var tip = PlayerRig.I != null && PlayerRig.I.IsXR
+                ? PlayerRig.I.transform.InverseTransformPoint(knife.Tip.position)
+                : knife.Tip.position;
             if (_hasCleanTip)
             {
                 var move = tip - _cleanTip;
@@ -91,7 +93,7 @@ namespace Podz
 
         void OnDestroy() { All.Remove(this); }
 
-        public string Status => Id == ItemId.MushroomLegs && !Cleaned && !Spoiled ? "очистить плашмя 15см (ПК: ПКМ), потом 2 реза" : Burnt ? "сгорело — в урну" : Dropped ? "упал — в урну" : Prepared ? "готово" : _info.Prep == PrepKind.WashThenKnife && !Washed ? "помыть" : _info.Prep == PrepKind.WashOnly ? "промыть" :
+        public string Status => Id == ItemId.MushroomLegs && !Cleaned && !Spoiled ? ControlHints.ForMode("очистить плашмя 15 см (ПКМ), потом 2 реза", "провести ножом плашмя 15 см, потом 2 реза") : Burnt ? "сгорело — в урну" : Dropped ? "упал — в урну" : Prepared ? "готово" : _info.Prep == PrepKind.WashThenKnife && !Washed ? "помыть" : _info.Prep == PrepKind.WashOnly ? "промыть" :
             _info.Prep == PrepKind.Grill ? "на гриль" : $"{_hits}/{_info.Hits}";
 
         void Refresh()
@@ -165,7 +167,7 @@ namespace Podz
         {
             if (Dropped) return;
             Dropped = true; DropCount++;
-            Hints.Show($"{_info.Name} упал на пол! Подними (E) — {TrashBin.Tip.ToLower()}", HintPri.Error, 4f);
+            Hints.Show($"{_info.Name} упал на пол! Подними{ControlHints.ForMode(" (E)", " кнопкой Grip")} — {TrashBin.Tip.ToLower()}", HintPri.Error, 4f);
             Refresh();
         }
 
@@ -187,7 +189,7 @@ namespace Podz
             if (Spoiled) { if (h.Speed > 0.5f) Hints.Show($"{_info.Name}: {(Dropped ? "упал на пол" : "сгорел")} — выброси в урну и возьми новый", HintPri.Error); return; }
             if (Prepared) return;
             var k = Kitchen.I;
-            bool onBoard = k != null && k.OnBoard(transform.position);
+            bool onBoard = k != null && !IsHeld && k.OnBoard(transform.position);
             PrepKind need = _info.Prep == PrepKind.WashThenKnife ? PrepKind.Knife : _info.Prep;
             ToolType? tool = need == PrepKind.Knife ? ToolType.Knife : need == PrepKind.Cleaver ? ToolType.Cleaver : need == PrepKind.Hammer ? ToolType.Hammer : (ToolType?)null;
             if (tool == null) { if (h.Speed > 0.5f) Hints.Show($"{_info.Name}: {_info.PrepText}", HintPri.Action); return; }
@@ -197,18 +199,24 @@ namespace Podz
                 {
                     Hints.Show($"{_info.Name}: нужен {Tools.Name(tool.Value)}", HintPri.Error);
                     string verb = tool.Value == ToolType.Knife ? "не режут" : tool.Value == ToolType.Cleaver ? "не рубят" : "не отбивают";
-                    KitchenCoach.Forbid($"Этим {verb} — возьми {Tools.Name(tool.Value).ToLower()} ({Tools.KitchenKey(tool.Value)})");
+                    string key = ControlHints.ForMode(" (" + Tools.KitchenKey(tool.Value) + ")", "");
+                    KitchenCoach.Forbid($"Этим {verb} — возьми {Tools.Name(tool.Value).ToLower()}{key}");
                 }
                 return;
             }
-            if (!onBoard) { Hints.Show("Положи на разделочную доску", HintPri.Error); KitchenCoach.Forbid("Не на весу — сначала положи продукт на доску (E)"); return; }
-            if (Id == ItemId.MushroomLegs && !Cleaned) { Hints.Show("Сначала проведи ножом плашмя 15см: на ПК — ПКМ по ножкам на доске", HintPri.Action); return; }
+            if (!onBoard) { Hints.Show("Положи на разделочную доску", HintPri.Error); KitchenCoach.Forbid(ControlHints.ForMode("Не на весу — сначала положи продукт на доску (E)", "Сначала положи продукт на доску и отпусти Grip")); return; }
+            if (Id == ItemId.MushroomLegs && !Cleaned) { Hints.Show(ControlHints.ForMode("Ножки на доске: сначала ПКМ, потом режь", "Сначала проведи ножом плашмя 15 см"), HintPri.Action); return; }
             if (tool == ToolType.Knife && (!h.Down || !h.Edge || Mathf.Abs(h.BladeNormal.y) > .5f))
-            { Hints.Show("Режь ножом сверху вниз, лезвие вертикально (ПК: ЛКМ)", HintPri.Action); return; }
+            {
+                string correction = !h.Down ? "Веди нож сверху вниз" : "Поверни лезвие вертикально и режь кромкой";
+                Hints.Show(ControlHints.ForMode("Режь ножом сверху вниз (ЛКМ)", correction), HintPri.Error);
+                return;
+            }
             if (_info.Prep == PrepKind.WashThenKnife && !Washed) { Hints.Show("Сначала помыть в мойке", HintPri.Error); KitchenCoach.Forbid("Сначала помой в мойке, потом режь"); return; }
             float min = tool == ToolType.Knife ? 0.8f : 1.5f;
-            if (h.Speed < min) { Hints.Show($"Слабо ({h.Speed:0.0} м/с, нужно {min})", HintPri.Error); return; }
+            if (h.Speed < min) { Hints.Show("Рез слишком медленный — проведи инструментом быстрее", HintPri.Error); return; }
             _hits++;
+            InteractionFeedback.Emit(h.Point, h.Tool?.Holder);
             Sfx.Play(SfxId.Chop, transform.position);
             if (_hits >= _info.Hits) { Prepared = true; Hints.Show($"{_info.Name}: нарезано — неси в котёл", HintPri.Action); }
             Refresh();

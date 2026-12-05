@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
@@ -23,6 +23,10 @@ namespace Podz
         PlayerRig _rig;
         Renderer _vis;
         Edge _grip, _trig, _sec;
+        Transform _equipmentCue;
+        TextMesh _equipmentCueText;
+        const float EquipReach = .25f;
+        const float EquipSeparation = .045f;
         // ---- пункт 5: эликсир в руке (ПК: 6 в подземелье, ЛКМ — выпить; VR: B на правом контроллере) ----
         public bool ElixirOut { get; private set; }
         GameObject _elixirVis;
@@ -60,6 +64,7 @@ namespace Podz
                 transform.localRotation = Quaternion.identity;
             }
             _vis.enabled = xr && _rig.Avatar == null;
+            if (!xr && _equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
         }
 
         public void UpdatePose()
@@ -94,13 +99,20 @@ namespace Podz
         {
             _grip.Update(XRIn.Grip(Node) > 0.6f);
             _trig.Update(XRIn.Trigger(Node) > 0.6f);
-            if (_grip.Down) TryGrabNear();
-            if (_grip.Up && Held != null) Release(Velocity);
+            if (_rig.Health.IsDead || DragonAdventure.I?.DeathOpen == true)
+            {
+                if (_trig.Down) DragonAdventure.I?.ChooseDeathAction(IsLeft);
+                return;
+            }
+            if (_grip.Down && !DTime.Paused) TryGrabNear();
+            if (_grip.Up && Held != null)
+                ReleaseFromGrip(XRIn.Grip(OtherHand.Node) > .6f);
+            UpdateEquipmentCue();
             if (_trig.Down && !TryPressNear()) VrRig.PressHovered(this);
             if (!IsLeft)
             {
                 _sec.Update(XRIn.Secondary(Node));
-                if (_sec.Down) VrDrinkElixir();
+                if (_sec.Down && !DTime.Paused) VrDrinkElixir();
             }
         }
 
@@ -145,26 +157,131 @@ namespace Podz
             return ok;
         }
 
+        HandController OtherHand => IsLeft ? _rig.Right : _rig.Left;
+
+        bool CanSupport(Tool cleaver)
+        {
+            // Same free-hand and handle criteria used by DragonFinisher. The supporting hand
+            // stays free in Held until ownership actually changes.
+            return cleaver != null && cleaver.Type == ToolType.Cleaver && cleaver.Holder == OtherHand &&
+                   Held == null && !ElixirOut &&
+                   Vector3.Distance(transform.position, cleaver.transform.TransformPoint(new Vector3(0, 0, -.035f))) < .16f;
+        }
+
+        void ReleaseFromGrip(bool otherGripHeld)
+        {
+            var tool = HeldTool;
+            var other = OtherHand;
+            if (otherGripHeld && other.CanSupport(tool) && tool.TryTransferGrip(other))
+            {
+                Held = null;
+                return;
+            }
+            Release(Velocity);
+        }
+
+        IGrabbable NearbyEquipment(out Vector3 target)
+        {
+            IGrabbable closest = null;
+            Vector3 position = default;
+            float best = float.PositiveInfinity, second = float.PositiveInfinity;
+
+            void Consider(IGrabbable item, Vector3 point, float reach)
+            {
+                float distance = Vector3.Distance(transform.position, point);
+                if (distance >= reach) return;
+                if (distance < best)
+                {
+                    second = best;
+                    best = distance;
+                    position = point;
+                    closest = item;
+                }
+                else if (distance < second) second = distance;
+            }
+
+            foreach (var tool in _rig.Tools.Values)
+                if (tool.IsHome && tool.CanGrab(this))
+                    Consider(tool, tool.Home.position, EquipReach);
+
+            var bag = BackpackView.I;
+            if (bag != null && bag.CanGrab(this))
+                Consider(bag, bag.NearestGrabPoint(transform.position), BackpackView.ShoulderReach);
+
+            target = position;
+            return second - best < EquipSeparation ? null : closest;
+        }
+
+        void UpdateEquipmentCue()
+        {
+            string label = null;
+            Vector3 target = default;
+            var heldTool = HeldTool;
+            if (heldTool != null && heldTool.Home != null &&
+                Vector3.Distance(heldTool.transform.position, heldTool.Home.position) < Tool.HolsterReturnRadius)
+            {
+                target = heldTool.Home.position;
+                label = "Вернуть · " + Tools.Name(heldTool.Type);
+            }
+            else if (Held == null && !ElixirOut && !CanSupport(OtherHand.HeldTool))
+            {
+                var equipment = NearbyEquipment(out target);
+                if (equipment is Tool tool) label = "Взять · " + Tools.Name(tool.Type);
+                else if (equipment is BackpackView) label = "Взять · рюкзак";
+            }
+
+            if (label == null)
+            {
+                if (_equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
+                return;
+            }
+
+            if (_equipmentCue == null)
+            {
+                _equipmentCue = new GameObject("Подсказка крепления").transform;
+                _equipmentCue.SetParent(transform, false);
+                var color = new Color(.30f, .72f, .60f);
+                var dot = Prim.Sphere("Маркер", _equipmentCue, Vector3.zero, Vector3.one * .035f, color);
+                Prim.SetEmission(dot.GetComponent<Renderer>(), color * .65f);
+                _equipmentCueText = Prim.Text(_equipmentCue, Vector3.up * .06f, "", .027f, new Color(.85f, .96f, .92f));
+            }
+
+            _equipmentCue.position = target;
+            _equipmentCue.gameObject.SetActive(true);
+            if (_equipmentCueText.text != label) _equipmentCueText.text = label;
+            Prim.FaceTo(_equipmentCueText.transform, _rig.HeadPos);
+        }
+
         void TryGrabNear()
         {
-            // 1) инструмент из кобуры на теле
-            foreach (var tool in _rig.Tools.Values)
-            {
-                if (tool.IsHome && Vector3.Distance(tool.transform.position, transform.position) < 0.25f)
-                {
-                    if (!ToolRules.Check(tool.Type)) return; // VR: охотничий инструмент на кухне не достаётся
-                    Grab(tool);
-                    return;
-                }
-            }
-            // 2) ближайший предмет / часть монстра
+            if (Held != null || CanSupport(OtherHand.HeldTool)) return;
             int n = Physics.OverlapSphereNonAlloc(transform.position, 0.13f, _cols, ~0, QueryTriggerInteraction.Collide);
+            MonsterGrabPoint face = null;
+            float faceDistance = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                if (!_cols[i].TryGetComponent<MonsterGrabPoint>(out var point) ||
+                    !(point.Owner is Slime slime) || !slime.IsFaceGrip(point) || !point.CanGrab(this)) continue;
+                float distance = (transform.position - point.transform.position).sqrMagnitude;
+                if (distance < faceDistance) { face = point; faceDistance = distance; }
+            }
+            if (face != null) { Grab(face); return; }
+
+            var equipment = NearbyEquipment(out _);
+            if (equipment != null)
+            {
+                Grab(equipment);
+                return;
+            }
+
+            // Loose tools, loot and the original interaction targets still use their colliders.
             IGrabbable best = null;
             float bd = float.MaxValue;
             for (int i = 0; i < n; i++)
             {
                 var g = _cols[i].GetComponentInParent<IGrabbable>();
                 if (g == null || !g.CanGrab(this)) continue;
+                if (g is BackpackView || (g is Tool parked && parked.IsHome && _rig.Tools.ContainsValue(parked))) continue;
                 float d = Vector3.Distance(_cols[i].ClosestPoint(transform.position), transform.position);
                 if (d < bd) { bd = d; best = g; }
             }
@@ -205,12 +322,24 @@ namespace Podz
             var g = Held;
             Held = null;
             if (g == null || (g as Object) == null) return;
-            g.Release(this, Vector3.zero);
-            if (g is Tool t) t.ReturnHome();
+            if (g is Tool tool) tool.ReturnHome();
+            else g.Release(this, Vector3.zero);
         }
 
         /// <summary>Вызывается объектом, если он уничтожен/забран, чтобы рука не держала «мёртвую» ссылку.</summary>
         public void ClearIfHolding(IGrabbable g) { if (Held == g) Held = null; }
+
+        internal void ClearForDeath()
+        {
+            if (Swinging)
+            {
+                StopAllCoroutines();
+                EndSwing();
+            }
+            ForceRelease();
+            if (ElixirOut) ShowElixir(false);
+            if (_equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
+        }
 
         // ================= ПК-режим =================
         void DesktopUpdate()
@@ -218,6 +347,12 @@ namespace Podz
             var left = _rig.Left;
             // выбор инструментов
             // пункт 7: номера по месту, всегда с 1 (подземелье: 1–5 инструменты, 6 эликсир; кухня: 1 нож, 2 половник, 3 тесак, 4 молоток)
+            if (_rig.Health.IsDead || DragonAdventure.I?.DeathOpen == true)
+            {
+                if (DIn.Down(Key.Digit1)) DragonAdventure.I?.ChooseDeathAction(true);
+                if (DIn.Down(Key.Digit2)) DragonAdventure.I?.ChooseDeathAction(false);
+                return;
+            }
             if (ElixirOut && !InDungeonNow) ShowElixir(false);
             for (int n = 1; n <= 7; n++)
                 if (DIn.Down(Key.Digit1 + (n - 1))) PcKey(n);

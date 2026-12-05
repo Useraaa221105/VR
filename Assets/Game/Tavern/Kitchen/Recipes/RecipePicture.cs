@@ -326,6 +326,8 @@ namespace Podz
         Transform _root, _content;
         string _key = "";
         float _next;
+        Edge _closeVr;
+        float _openedAt;
 
         public static void Ensure()
         {
@@ -342,15 +344,26 @@ namespace Podz
         {
             Ensure();
             if (I == null) return;
-            bool on = !Open;
-            if (on && (DungeonManager.I != null && DungeonManager.I.InDungeon)) { Hints.Show("Рецепт (R) — на кухне", HintPri.Action); return; }
-            I._root.gameObject.SetActive(on);
-            if (on) { Opened++; I._key = ""; I.Rebuild(); }
+            if (Open) { Close(); return; }
+            if (HudPanel.ModalOpen) return;
+            if (DungeonManager.I != null && DungeonManager.I.InDungeon) { Hints.Show("Рецепты доступны на кухне", HintPri.Action); return; }
+            I._root.gameObject.SetActive(true);
+            I._closeVr.Update(XRIn.Primary(UnityEngine.XR.XRNode.LeftHand));
+            I._openedAt = Time.unscaledTime;
+            Opened++;
+            I._key = "";
+            I.Rebuild();
         }
         public static void Close() { if (Open) I._root.gameObject.SetActive(false); }
 
         void Update()
         {
+            _closeVr.Update(ControlHints.XR && XRIn.Primary(UnityEngine.XR.XRNode.LeftHand));
+            if ((_closeVr.Down && Time.unscaledTime - _openedAt > .2f) || DragonAdventure.I?.DeathOpen == true)
+            {
+                Close();
+                return;
+            }
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 0.25f;
             if (DungeonManager.I != null && DungeonManager.I.InDungeon) { Close(); return; }
@@ -378,7 +391,7 @@ namespace Podz
             KIcons.Dish(_content, r, new Vector3(-0.68f, 0.44f, -0.05f), 0.13f);
             Title = r.Name;
             var tt = Prim.Text(_content, new Vector3(-0.58f, 0.45f, -0.01f), r.Name, 0.085f, new Color(1f, 0.85f, 0.35f), TextAnchor.MiddleLeft); tt.fontStyle = FontStyle.Bold;
-            Prim.Text(_content, new Vector3(0.76f, 0.45f, -0.01f), "R — закрыть", 0.04f, new Color(0.8f, 0.75f, 0.65f), TextAnchor.MiddleRight);
+            Prim.Text(_content, new Vector3(0.76f, 0.45f, -0.01f), ControlHints.ForMode("R — закрыть", "X — закрыть"), 0.04f, new Color(0.8f, 0.75f, 0.65f), TextAnchor.MiddleRight);
             Tiles = RecipePicture.Grid(_content, steps, r, 0.36f, 1f);
             Prim.OnTop(_root);
         }

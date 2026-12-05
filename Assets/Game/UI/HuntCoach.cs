@@ -103,7 +103,9 @@ namespace Podz
             var s = m.Hunt();
             Step = s;
             var need = Guide.RequiredTool(m.Kind);
-            var held = P.Right.HeldTool != null ? P.Right.HeldTool.Type : (ToolType?)null;
+            var right = P.Right.HeldTool?.Type;
+            var left = P.Left.HeldTool?.Type;
+            var held = left == need ? left : right ?? left;
             bool hasTool = held == need;
             ToolStep = !hasTool && !s.NoTool;
             string msg; Color col;
@@ -141,7 +143,7 @@ namespace Podz
                 _bg.transform.localScale = new Vector3(Mathf.Clamp(HudPanel.TextWidth(_text) + 0.07f, 0.4f, 2f * HudPanel.HalfW - 0.06f), 0.072f * lines + 0.035f, 1f);
             }
             _text.color = col;
-            Show(true);
+            Show(!Hints.Visible);
 
             // контур цели: только когда сейчас можно бить/хватать и в руке правильный инструмент (или шаг — рукой)
             var t = s.Strike && s.Target != null && s.Target.gameObject.activeInHierarchy && (hasTool || s.NoTool) ? s.Target : null;

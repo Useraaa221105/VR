@@ -13,7 +13,8 @@ namespace Podz
         [field: SerializeField] public Transform Tip { get; private set; }
         public Transform Home { get; private set; }
         public HandController Holder { get; private set; }
-        public bool IsHome => Holder == null && transform.parent == Home;
+        public bool IsHome => Home != null && Holder == null && transform.parent == Home;
+        public const float HolsterReturnRadius = .40f;
         public bool Broken => Time.time < _brokenUntil;
         public Vector3 TipVelocity { get; private set; }
         public Vector3 BladeNormal => transform.TransformDirection(_normalLocal);
@@ -42,7 +43,12 @@ namespace Podz
         const float NetRimRadius = .48f;
         const float NetRimHalfWidth = .011f;
         bool _canHit = true;
-        float _brokenUntil, _freeAt = -1;
+        float _brokenUntil, _returnAt = -1;
+        const float DropReturnSeconds = 3f;
+        Rigidbody _dropBody;
+        BoxCollider _dropCollider;
+        Transform _dropWorld;
+        float _dropMinY;
         [SerializeField] Renderer[] _rends;
         [SerializeField] Color[] _baseColors;
         bool _greyed;
@@ -165,13 +171,13 @@ namespace Podz
                     Tip.localPosition = new Vector3(0, 0, 0.32f); _normalLocal = Vector3.up; _castR = 0.07f;
                     boxC = new Vector3(0, 0, 0.18f); boxS = new Vector3(0.1f, 0.1f, 0.38f); break;
                 case ToolType.Shield: // котёл-щит: круглый золотой котёл дном к врагу, обод и ручки
-                    Part(PrimitiveType.Cylinder, "Shield", new Vector3(0, 0, 0.06f), new Vector3(0.5f, 0.04f, 0.5f), col * 0.9f, 0.55f, new Vector3(90, 0, 0));
-                    Part(PrimitiveType.Cylinder, "Rim", new Vector3(0, 0, 0.085f), new Vector3(0.54f, 0.015f, 0.54f), new Color(0.55f, 0.35f, 0.15f), 0f, new Vector3(90, 0, 0));
+                    Part(PrimitiveType.Cylinder, "Shield", new Vector3(0, 0, 0.06f), new Vector3(0.69444444f, 0.043f, 0.69444444f), col * 0.9f, 0.55f, new Vector3(90, 0, 0));
+                    Part(PrimitiveType.Cylinder, "Rim", new Vector3(0, 0, 0.085f), new Vector3(0.75f, 0.015f, 0.75f), new Color(0.55f, 0.35f, 0.15f), 0f, new Vector3(90, 0, 0));
                     Part(PrimitiveType.Sphere, "Boss", new Vector3(0, 0, 0.02f), new Vector3(0.14f, 0.14f, 0.06f), col, 0.6f);
-                    Box("HandleL", new Vector3(-0.29f, 0, 0.08f), new Vector3(0.05f, 0.1f, 0.03f), new Color(0.3f, 0.2f, 0.1f));
-                    Box("HandleR", new Vector3(0.29f, 0, 0.08f), new Vector3(0.05f, 0.1f, 0.03f), new Color(0.3f, 0.2f, 0.1f));
+                    Box("HandleL", new Vector3(-0.395f, 0, 0.08f), new Vector3(0.05f, 0.1f, 0.03f), new Color(0.3f, 0.2f, 0.1f));
+                    Box("HandleR", new Vector3(0.395f, 0, 0.08f), new Vector3(0.05f, 0.1f, 0.03f), new Color(0.3f, 0.2f, 0.1f));
                     Tip.localPosition = new Vector3(0, 0, 0.1f); _canHit = false;
-                    boxC = new Vector3(0, 0, 0.06f); boxS = new Vector3(0.5f, 0.5f, 0.1f); break;
+                    boxC = new Vector3(0, 0, 0.06f); boxS = new Vector3(0.75f, 0.75f, 0.1f); break;
                 case ToolType.Knife: // кухонный нож (кухню не меняем — прежняя форма)
                     Box("Handle", new Vector3(0, 0, 0.05f), new Vector3(0.022f, 0.022f, 0.1f), wood);
                     Box("Blade", new Vector3(0, -0.01f, 0.18f), new Vector3(0.008f, 0.045f, 0.17f), steel);
@@ -194,6 +200,7 @@ namespace Podz
 
         public void Grab(HandController hand)
         {
+            StopDrop();
             Holder = hand;
             transform.SetParent(hand.transform, false);
             transform.localPosition = Vector3.zero;
@@ -201,25 +208,90 @@ namespace Podz
             ResetHitTracking();
         }
 
+        internal bool TryTransferGrip(HandController other)
+        {
+            if (!ToolRules.Allowed(Type)) return false;
+            Holder = null;
+            other.Grab(this);
+            return true;
+        }
+
         public void Release(HandController hand, Vector3 v)
         {
             Holder = null;
-            if (PlayerRig.I != null && !PlayerRig.I.IsXR) { ReturnHome(); return; }
-            if (Home != null && Vector3.Distance(transform.position, Home.position) < .4f) { ReturnHome(); InteractionFeedback.Emit(Home.position, hand); return; }
-            var root = Home != null ? Home.root : null;
-            if (PlayerRig.I != null && root == PlayerRig.I.transform) root = null; // не таскать брошенный инструмент вместе с игроком
-            transform.SetParent(root, true);
-            _freeAt = Time.time; // через 3 с сам вернётся на место
+            ResetHitTracking();
+            var player = PlayerRig.I;
+            if (ToolRules.IsKitchenTool(Type) || (player != null && !player.IsXR))
+            {
+                ReturnHome();
+                return;
+            }
+            if (Home != null && Vector3.Distance(transform.position, Home.position) < HolsterReturnRadius)
+            {
+                ReturnHome();
+                InteractionFeedback.Emit(Home.position, hand);
+                return;
+            }
+
+            var homeRoot = Home != null ? Home.root : null;
+            bool playerEquipment = player != null && homeRoot == player.transform;
+            transform.SetParent(playerEquipment ? null : homeRoot, true);
+            _returnAt = Time.time + DropReturnSeconds;
+
+            // Only carried hunting equipment falls.
+            if (playerEquipment && Tools.InDungeon && (int)Type <= (int)ToolType.Shield)
+                BeginDrop(player, v);
+        }
+
+        void BeginDrop(PlayerRig player, Vector3 velocity)
+        {
+            if (_dropBody == null)
+            {
+                // A separate solid is enabled only on the ground. The authored trigger and Tip do not change.
+                var size = GetComponent<BoxCollider>();
+                var solid = new GameObject("DroppedToolSolid");
+                solid.transform.SetParent(transform, false);
+                _dropCollider = solid.AddComponent<BoxCollider>();
+                _dropCollider.center = size != null ? size.center : Vector3.zero;
+                _dropCollider.size = size != null ? size.size : Vector3.one * .12f;
+                _dropBody = gameObject.AddComponent<Rigidbody>();
+                _dropBody.mass = .45f;
+            }
+
+            _dropWorld = DungeonManager.I.WorldRoot;
+            _dropMinY = Mathf.Min(player.Feet.y, transform.position.y) - 3f;
+            _dropCollider.enabled = true;
+            var capsule = player.GetComponentInChildren<CharacterController>();
+            if (capsule != null) Physics.IgnoreCollision(_dropCollider, capsule);
+            _dropBody.isKinematic = false;
+            _dropBody.position = transform.position;
+            _dropBody.rotation = transform.rotation;
+            _dropBody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            _dropBody.interpolation = RigidbodyInterpolation.Interpolate;
+            _dropBody.angularVelocity = Vector3.zero;
+            GrabItem.SetVelocity(_dropBody, Vector3.ClampMagnitude(velocity, 3f));
+        }
+
+        void StopDrop()
+        {
+            _returnAt = -1;
+            _dropWorld = null;
+            if (_dropBody == null) return;
+            _dropCollider.enabled = false;
+            _dropBody.interpolation = RigidbodyInterpolation.None;
+            _dropBody.collisionDetectionMode = CollisionDetectionMode.Discrete;
+            _dropBody.isKinematic = true;
         }
 
         public void ReturnHome()
         {
+            StopDrop();
+            ResetHitTracking();
             if (Holder != null) { var h = Holder; Holder = null; h.ClearIfHolding(this); }
             if (Home == null) return;
             transform.SetParent(Home, false);
             transform.localPosition = Vector3.zero;
             transform.localRotation = Quaternion.identity;
-            _freeAt = -1;
         }
 
         public void Break(float seconds)
@@ -230,7 +302,11 @@ namespace Podz
 
         void Update()
         {
-            if (_freeAt > 0 && Holder == null && Time.time - _freeAt > 3f) ReturnHome();
+            if (_returnAt >= 0f && Holder == null &&
+                (Time.time >= _returnAt || (_dropBody != null && !_dropBody.isKinematic &&
+                    (transform.position.y < _dropMinY || DungeonManager.I == null ||
+                     !ReferenceEquals(_dropWorld, DungeonManager.I.WorldRoot)))))
+                ReturnHome();
             bool grey = Broken;
             if (grey != _greyed)
             {
@@ -239,7 +315,7 @@ namespace Podz
             }
         }
 
-        void ResetHitTracking()
+        internal void ResetHitTracking()
         {
             _hasLast = false;
             _sampleCount = 0;
@@ -250,7 +326,7 @@ namespace Podz
 
         void LateUpdate()
         {
-            if (Holder == null || !_canHit)
+            if (Holder == null || !_canHit || (Fader.I != null && Fader.I.Busy))
             {
                 if (_hasLast) ResetHitTracking();
                 return;
@@ -291,13 +367,16 @@ namespace Podz
             var d = tip - previousTip;
             float dist = d.magnitude;
             bool moving = dist > 0.001f;
-            if (moving)
+            int sweeps = moving ? Physics.SphereCastNonAlloc(previousTip, _castR, d / dist,
+                _castBuf, dist, ~0, QueryTriggerInteraction.Collide) : 0;
+            int overlaps = Physics.OverlapSphereNonAlloc(tip, _castR, _overBuf, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < sweeps; i++)
             {
-                int n = Physics.SphereCastNonAlloc(previousTip, _castR, d / dist, _castBuf, dist, ~0, QueryTriggerInteraction.Collide);
-                for (int i = 0; i < n; i++) Consider(_castBuf[i].collider, _castBuf[i].point == Vector3.zero ? tip : _castBuf[i].point, previousTip, tip);
+                var hit = _castBuf[i];
+                Consider(hit.collider, hit.point == Vector3.zero ? tip : hit.point, previousTip, tip, sweeps, overlaps);
             }
-            int m = Physics.OverlapSphereNonAlloc(tip, _castR, _overBuf, ~0, QueryTriggerInteraction.Collide);
-            for (int i = 0; i < m; i++) Consider(_overBuf[i], tip, previousTip, tip, frame == null || moving);
+            for (int i = 0; i < overlaps; i++)
+                Consider(_overBuf[i], tip, previousTip, tip, sweeps, overlaps, frame == null || moving);
 
             var tmp = _contactPrev; _contactPrev = _contactNow; _contactNow = tmp;
             _lastTip = sample;
@@ -305,7 +384,16 @@ namespace Podz
             if (Time.time > _pruneAt) PruneCooldowns();
         }
 
-        void Consider(Collider col, Vector3 point, Vector3 previousTip, Vector3 tip, bool allowHit = true)
+        static bool BroadNeckContact(Collider collider, Basilisk basilisk, RaycastHit[] sweeps, int sweepCount,
+            Collider[] overlaps, int overlapCount)
+        {
+            if (basilisk.IsWeakNeck(collider)) return false;
+            for (int i = 0; i < sweepCount; i++) if (basilisk.IsWeakNeck(sweeps[i].collider)) return true;
+            for (int i = 0; i < overlapCount; i++) if (basilisk.IsWeakNeck(overlaps[i])) return true;
+            return false;
+        }
+
+        void Consider(Collider col, Vector3 point, Vector3 previousTip, Vector3 tip, int sweeps, int overlaps, bool allowHit = true)
         {
             if (col == null) return;
             var t = col.transform;
@@ -318,6 +406,8 @@ namespace Podz
                 if (allowHit && _contactNow.Add(mushroom.GetHashCode())) TryCatchMushroom(mushroom, previousTip, tip);
                 return;
             }
+            if (Type == ToolType.Cleaver && target is HitZone neck && neck.Zone == Zone.Neck &&
+                neck.Owner is Basilisk basilisk && BroadNeckContact(col, basilisk, _castBuf, sweeps, _overBuf, overlaps)) return;
             int id = ((Component)target).GetHashCode();
             if (_contactNow.Contains(id)) return;
             _contactNow.Add(id);
@@ -331,8 +421,14 @@ namespace Podz
                 Point = point, BladeNormal = BladeNormal, Collider = col
             };
             LastHit = h; LastHitTime = Time.time;
-            if (Holder != null && Tools.InDungeon && Rays.Blocked(Holder.transform.position, point, transform)) return;
-            InteractionFeedback.Emit(point,Holder);
+            var ordinary = target is HitZone ordinaryZone && ordinaryZone.Owner != null &&
+                ordinaryZone.Owner.Kind != MonsterKind.Dragon ? ordinaryZone.Owner : null;
+            if (Holder != null && Tools.InDungeon && Rays.Blocked(Holder.transform.position, point, transform))
+            {
+                ordinary?.ReportHuntHit(h, "environment-blocked");
+                return;
+            }
+            if (ordinary == null && !(target is Ingredient)) InteractionFeedback.Emit(point, Holder);
             target.OnToolHit(h);
         }
 
@@ -348,7 +444,7 @@ namespace Podz
             if (normal.y <= 0f || previousHeight <= 0f || height > 0f)
             {
                 if (TipVelocity.sqrMagnitude >= .25f && (normal.y <= 0f || TipVelocity.normalized.y >= -.5f))
-                    mushroom.ShowNetDirectionHint();
+                    mushroom.ReportNetDirection(TipVelocity, cap);
                 return;
             }
 

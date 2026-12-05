@@ -132,9 +132,9 @@ namespace Podz
             }
             // пункт 2 (баги): урна у стола — упавший/испорченный продукт выбросить и взять новый из ледника
             TrashBin.Create(t, new Vector3(-3.55f, 0, 1.95f));
-            Prim.Text(t, new Vector3(-2.3f, 0.97f, 2.3f), "Мойка", 0.04f).transform.localRotation = Quaternion.Euler(90, 0, 0);
-            Prim.Text(t, new Vector3(-0.9f, 0.97f, 2.3f), "Доска", 0.04f).transform.localRotation = Quaternion.Euler(90, 0, 0);
-            Prim.Text(t, new Vector3(0.6f, 0.97f, 2.3f), "Гриль", 0.04f).transform.localRotation = Quaternion.Euler(90, 0, 0);
+            StationLabel(t, _sink.center, "МОЙКА");
+            StationLabel(t, _board.center, "ДОСКА");
+            StationLabel(t, _grill.center, "ГРИЛЬ");
             _ingredientSpot = new Vector3(-1.6f, 1.05f, 2.5f);
             var knifeHome = Panel("KnifeHome", new Vector3(-0.35f, 0.94f, 2.4f), 90f); knifeHome.localRotation = Quaternion.Euler(0, 90, 90);
             Tool.Create(ToolType.Knife, knifeHome, true);
@@ -150,6 +150,8 @@ namespace Podz
             _recipeText = Prim.Text(rb, new Vector3(0, 0.56f, -0.01f), "", 0.07f, new Color(1f, 0.85f, 0.4f), TextAnchor.MiddleCenter);
             _recipeText.fontStyle = FontStyle.Bold;
             _bookRows = new GameObject("BookRows").transform; _bookRows.SetParent(rb, false);
+            Pressable.Create("Рецепт крупно", rb, new Vector3(0, -.77f, -.06f),
+                new Color(.26f, .34f, .28f), RecipeCardHud.Toggle, new Vector3(.66f, .13f, .04f), .047f);
 
             // ---------- котлы и очаг (запад) ----------
             var serve = Panel("ServeTable", new Vector3(-2.6f, 0, 0.15f), 0);
@@ -219,6 +221,18 @@ namespace Podz
             _floorButtons[1] = Pressable.Create("Войти в подземелье", door, new Vector3(0,1.2f,0), new Color(.35f,.3f,.45f), () => GameFlow.I.GoDown(1), new Vector3(.9f,.16f,.03f), .035f);
             Pressable.Create("Настройки",door,new Vector3(0,.85f,0),new Color(.25f,.4f,.35f),DungeonSettings.Toggle,new Vector3(.8f,.12f,.03f),.035f);
 
+        }
+
+        static void StationLabel(Transform parent, Vector3 worldCenter, string title)
+        {
+            var sign = parent.InverseTransformPoint(worldCenter);
+            sign.y = 1.20f;
+            sign.z += .27f;
+            Prim.Cube("Табличка " + title, parent, sign, new Vector3(.43f, .11f, .018f),
+                new Color(.07f, .065f, .055f), false);
+            var text = Prim.Text(parent, sign - Vector3.forward * .013f, title, .046f,
+                new Color(1f, .94f, .78f));
+            text.fontStyle = FontStyle.Bold;
         }
 
         public static void BuildPreparationGeometry(Transform t)

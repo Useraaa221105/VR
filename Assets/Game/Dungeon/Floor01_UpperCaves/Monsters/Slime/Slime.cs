@@ -34,7 +34,6 @@ namespace Podz
                     material.HasProperty("_Color") ? material.GetColor("_Color") : Color.white;
                 Prim.SetColor(renderer, color);
             }
-            BuildFaceGrip();
             return true;
         }
 
@@ -48,7 +47,12 @@ namespace Podz
         MonsterGrabPoint _faceGrip;
         HandController _faceHand;
         Vector3 _gripStart;
-        const float SafeHeadDistance = .25f;
+        Renderer _faceMarker;
+        TextMesh _faceInstruction;
+        static readonly Color FaceReady = new Color(.88f, 1f, .30f);
+        static readonly Color FaceHeld = new Color(.30f, 1f, .76f);
+        const float SafeHeadDistance = .30f;
+        internal bool IsFaceGrip(MonsterGrabPoint point) => point == _faceGrip && State == "На лице";
         const float DetachTravel = .18f;
         float _stunnedAt = -10f;
         public const float StunTime = 2f;
@@ -62,7 +66,6 @@ namespace Podz
             _col = b.GetComponent<Collider>(); _body = b.transform;
             HitZone.Add(b, this, Zone.Body);
             Prim.Cube("Core", transform, new Vector3(0, 0.2f, 0.12f), Vector3.one * 0.12f, new Color(0.1f, 0.45f, 0.15f), false);
-            BuildFaceGrip();
         }
 
         protected override void Tick(float dt)
@@ -113,7 +116,7 @@ namespace Podz
                 case "На лице":
                 {
                     UpdateFacePose();
-                    DamagePlayer(Dmg.SlimePerSec * dt, IsXR ? "слайм душит — схвати метку и потяни от лица" : "слайм душит (E ×3 — сорвать)");
+                    DamagePlayer(Dmg.SlimePerSec * dt, IsXR ? "слайм душит" : "слайм душит (E ×3 — сорвать)");
                     if (Dead || State != "На лице") return;
 
                     if (IsXR)
@@ -168,7 +171,12 @@ namespace Podz
 
         void BuildFaceGrip()
         {
-            var zone = Prim.Sphere("FaceGrip", transform, Vector3.zero, Vector3.one * .07f, new Color(.85f, 1f, .3f));
+            var zone = Prim.Sphere("FaceGrip", transform, Vector3.zero, Vector3.one * .095f, FaceReady);
+            _faceMarker = Prim.Hud(zone.GetComponent<Renderer>());
+            Prim.SetOverlayColor(_faceMarker, FaceReady);
+            _faceInstruction = Prim.Text(zone.transform, Vector3.zero, "", .25f, Color.white);
+            _faceInstruction.transform.localPosition = Vector3.up * .86f;
+            _faceInstruction.GetComponent<Renderer>().sharedMaterial = Prim.HudTextMaterial;
             zone.AddComponent<SphereCollider>().isTrigger = true;
             _faceGrip = MonsterGrabPoint.Add(zone, this, false);
             _faceGrip.GrabFilter = hand => IsXR && State == "На лице" && hand != null && hand.Held == null &&
@@ -179,8 +187,9 @@ namespace Podz
         void UpdateFacePose()
         {
             var cam = P.Cam.transform;
-            transform.position = cam.position + cam.forward * .15f - Vector3.up * .2f;
-            _faceGrip.transform.position = cam.TransformPoint(new Vector3(0f, -.16f, .40f));
+            transform.position = IsXR ? cam.TransformPoint(new Vector3(0f, -.53f, .36f)) : cam.position + cam.forward * .15f - Vector3.up * .2f;
+            var offset = new Vector3(0f, -.16f, .55f);
+            _faceGrip.transform.SetPositionAndRotation(cam.TransformPoint(offset), cam.rotation);
         }
 
         Vector3 HandFromHead() =>
@@ -198,6 +207,8 @@ namespace Podz
             if (point != _faceGrip || State != "На лице" || hand.Held != point) return;
             _faceHand = hand;
             _gripStart = HandFromHead();
+            UpdateGripCue(true);
+            InteractionFeedback.Emit(point.transform.position, hand, true);
             Hints.Show("Держи грип и оттяни руку от лица", HintPri.Danger);
         }
 
@@ -207,6 +218,14 @@ namespace Podz
             if (State == "В руке") StartFalling(hand.transform.position - Vector3.up * .15f);
             else if (State == "На лице") Hints.Show("Грип отпущен — схвати метку и потяни снова", HintPri.Danger);
             _faceHand = null;
+            if (_faceGrip != null && _faceGrip.gameObject.activeSelf) UpdateGripCue(false);
+        }
+
+        void UpdateGripCue(bool held)
+        {
+            var color = held ? FaceHeld : FaceReady;
+            Prim.SetOverlayColor(_faceMarker, color);
+            _faceInstruction.text = held ? "Оттяни руку от лица" : "Схвати · Grip";
         }
 
         void StartFalling(Vector3 from)
@@ -225,48 +244,58 @@ namespace Podz
                 _faceGrip.gameObject.SetActive(false);
             }
             _faceHand = null;
+            if (_faceGrip != null && _faceGrip.gameObject.activeSelf) UpdateGripCue(false);
         }
 
         public override void OnHit(HitInfo h, Zone zone)
         {
-            if (State == "Прыжок" || State == "На лице" || State == "В руке" || State == "Падает") return;
+            if (State == "Прыжок" || State == "На лице" || State == "В руке" || State == "Падает")
+            {
+                ReportHuntHit(h, "window-closed", "Дождись, когда слайм окажется на полу");
+                return;
+            }
             if (h.Type == ToolType.Spatula)
             {
                 if (h.Speed < MinimumSpatulaSpeed)
                 {
-                    Hints.Show("Слишком слабо — ударь лопаткой не медленнее 1,5 м/с", HintPri.Error);
+                    ReportHuntHit(h, "too-slow", "Размахнись сильнее");
                     return;
                 }
                 if (!h.Down)
                 {
-                    Hints.Show("Бей лопаткой сверху вниз", HintPri.Error);
+                    ReportHuntHit(h, "wrong-direction", "Бей лопаткой сверху вниз");
                     return;
                 }
                 if (h.Edge)
                 {
-                    Ruin("Удар ребром разбрызгал желе. Бей лопаткой плашмя сверху");
+                    RuinFromHit(h, "wrong-edge", "Удар ребром разбрызгал желе. Бей лопаткой плашмя сверху");
                     return;
                 }
                 if (!h.Flat || Mathf.Abs(Vector3.Dot(h.BladeNormal.normalized, Vector3.up)) < HorizontalBladeDot)
                 {
-                    Hints.Show("Держи лопатку плашмя, ближе к горизонтали", HintPri.Error);
+                    ReportHuntHit(h, "wrong-edge", "Держи лопатку плашмя");
                     return;
                 }
                 if (State == "Оглушён" && StateTime < StunTime)
                 {
-                    if (Time.time - _stunnedAt > 0.35f) Capture(ItemId.SlimeJelly);
+                    if (Time.time - _stunnedAt > .35f)
+                    {
+                        ReportHuntHit(h, "jelly-released", accepted: true);
+                        Capture(ItemId.SlimeJelly);
+                    }
+                    else ReportHuntHit(h, "repeat-too-soon");
                     return;
                 }
                 SetState("Оглушён");
                 StateTime = 0f;
                 _stunnedAt = Time.time;
-                Hints.Show("Оглушил! Пока слайм светится, повтори удар плашмя сверху", HintPri.Window, StunTime);
+                ReportHuntHit(h, "slime-stunned", "Оглушён! Повтори удар плашмя сверху", true);
                 return;
             }
             else if (h.IsHuntingTool && h.Speed >= 1f)
             {
                 Hints.Show($"Для слайма нужна лопатка (левое бедро, ПК: {Tools.Key(ToolType.Spatula)})", HintPri.Error);
-                Ruin($"{Tools.Name(h.Type)} не подходит — от слайма ничего не осталось. Слайма бьют только лопаткой (клавиша {Tools.Key(ToolType.Spatula)})");
+                RuinFromHit(h, "wrong-tool", "От слайма ничего не осталось. Его бьют только лопаткой");
             }
         }
 
@@ -293,11 +322,13 @@ namespace Podz
             if (to == "Готовится" && P != null) _to = P.HeadPos - Vector3.up * .2f;
             if (to == "На лице")
             {
+                if (_faceGrip == null) BuildFaceGrip();
                 _shake = 0;
                 _col.enabled = false;
                 UpdateFacePose();
                 _faceGrip.Active = IsXR;
                 _faceGrip.gameObject.SetActive(IsXR);
+                if (IsXR) UpdateGripCue(false);
                 Hints.Show(IsXR ? "Слайм на лице! Схвати светлую метку перед собой свободной рукой" : "Слайм на лице! Нажми E три раза", HintPri.Danger);
             }
             else if (to == "В руке")

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -200,6 +200,7 @@ namespace Podz
             else startPos = BuildFloor(level, b);
             BackpackView.ClosePanel();
             PlayerRig.I.Teleport(startPos, 0f);
+            PlayerRig.I.Health.ClearVisuals();
             PlayerRig.I.Health.ProtectEntry(3f);
             CreatedThisVisit = _mine.Count; Refills = 0; LastRefill = null; LastRefillRoom = -1;
             Hints.Show(b.Name, HintPri.Window, 4f);
@@ -564,13 +565,14 @@ namespace Podz
                 BackpackView.ClosePanel();
                 var spawn = TavernSpawn != null ? TavernSpawn() : Vector3.zero;
                 PlayerRig.I.Teleport(spawn, TavernYaw);
+                PlayerRig.I.Health.ClearVisuals();
                 if (died) PlayerRig.I.Health.Revive(); // пункт 11: таверна НЕ лечит; после обморока Тоби ставит на ноги (это не лечение, а «новая попытка»)
                 WorldLighting.Apply(WorldLighting.Tavern);
                 string msg = moved > 0 ? $"В ледник на кухне: {moved} шт. — {string.Join(", ", parts)}" : "Без добычи";
                 if (lost > 0) msg += $" (осталось в рюкзаке: {lost})";
                 LastHomeLoot = msg;
                 Hints.Show(died ? "Тоби вытащил тебя в таверну. " + msg : msg, HintPri.Window, 5f);
-                if (moved > 0) Banner.Show(true, "Добыча в леднике!", string.Join(" · ", parts), "Ледник — шкаф у стены кухни справа. Подойди и нажми E");
+                if (moved > 0) Banner.Show(true, "Добыча в леднике!", string.Join(" · ", parts), ControlHints.ForMode("Ледник — шкаф у стены кухни справа. Подойди и нажми E", "Ледник у правой стены кухни. Нажми кнопку указательным курком"));
                 Returned?.Invoke(died);
             });
         }
@@ -614,10 +616,8 @@ namespace Podz
             if (!InDungeon) { PlayerRig.I.Health.Revive(); return; }
             Inventory.Backpack.LoseHalf();
             DragonAdventure.I?.RecordDeath();
-            if(Level==4 && DragonAdventure.I!=null){DragonAdventure.I.ShowDeath();return;}
-            Hints.Clear(); // пункт 6: старые подсказки этажа не остаются после смерти
-            Hints.Show("Ты потерял сознание… Тоби вытащил тебя. Половина рюкзака потеряна.", HintPri.Danger, 5f);
-            Exit(true);
+            if (DragonAdventure.I != null) DragonAdventure.I.ShowDeath();
+            else Exit(true);
         }
 
         public void OnDragonDefeated()

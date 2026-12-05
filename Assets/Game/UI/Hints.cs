@@ -3,6 +3,15 @@ using UnityEngine;
 
 namespace Podz
 {
+    internal static class ControlHints
+    {
+        public static bool XR => PlayerRig.I?.IsXR == true;
+        public static string ForMode(string desktop, string vr) => XR ? vr : desktop;
+
+        public static bool DeveloperKeys { get; } =
+            System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg == "-podz-debug-ui");
+    }
+
     public enum HintPri { Tutorial = 0, Action = 1, Window = 2, Error = 3, Danger = 4 }
 
     /// <summary>Одна подсказка за раз, по приоритету. Одинаковая — не чаще раза в 8 с.</summary>
@@ -61,9 +70,9 @@ namespace Podz
 
         void ShowInternal(string msg, HintPri pri, float duration, bool good)
         {
-            if (string.IsNullOrEmpty(msg) || _text == null) return;
-            if (!good && Tools.InDungeon && !HintsToggle.On) { Suppressed++; return; } // пункт 10: подсказки выключены (H); ошибки, опасность и зелёные «готово» — остаются
-            bool visible = Time.unscaledTime < _hideAt;
+            if (string.IsNullOrEmpty(msg) || _text == null || HudPanel.ModalOpen) return;
+            if (!good && Tools.InDungeon && !HintsToggle.On && pri < HintPri.Error) { Suppressed++; return; } // пункт 10: подсказки выключены (H); ошибки, опасность и зелёные «готово» — остаются
+            bool visible = Visible && Time.unscaledTime < _hideAt;
             if (visible && pri < _cur) return;
             if (_lastShown.TryGetValue(msg, out var t) && Time.unscaledTime - t < 8f && pri < HintPri.Danger) return;
             _lastShown[msg] = Time.unscaledTime;
@@ -77,6 +86,11 @@ namespace Podz
                 if (cut2 > 0 && (cut < 0 || cut2 - mid < mid - cut)) cut = cut2;
                 if (cut > 0) shown = msg.Substring(0, cut) + "\n" + msg.Substring(cut + 1);
             }
+            transform.localPosition = new Vector3(0, -Mathf.Min(.42f, HudPanel.HalfH * .6f), HudPanel.Z);
+            _text.characterSize = .05f * 10f / 64f;
+            float maxWidth = Mathf.Min(ControlHints.XR ? 1.24f : 1.7f, 2f * HudPanel.HalfW - .12f);
+            float width = HudPanel.TextWidth(_text, shown);
+            if (width > maxWidth) _text.characterSize *= maxWidth / width;
             _text.text = shown;
             _text.color = good ? new Color(0.45f, 1f, 0.45f) : pri >= HintPri.Error ? new Color(1f, 0.55f, 0.5f) : pri == HintPri.Window ? new Color(1f, 0.85f, 0.3f) : new Color(1f, 0.93f, 0.75f);
             int lines = shown.Split('\n').Length, longest = 0;

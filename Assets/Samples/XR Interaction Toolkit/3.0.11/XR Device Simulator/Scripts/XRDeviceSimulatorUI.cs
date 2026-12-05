@@ -465,26 +465,24 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
             m_XRDeviceSimulatorMainPanel.GetComponent<Image>().color = bckgrdColor;
             m_XRDeviceSimulatorCollapsedPanel.GetComponent<Image>().color = bckgrdColor;
 
-            m_CycleDevicesText.text = m_Simulator.cycleDevicesAction.action.controls[0].displayName;
+            m_CycleDevicesText.text = BindingLabel(m_Simulator.cycleDevicesAction.action);
 
             // Headset
-            var toggleManipulateBodyActionControl = m_Simulator.toggleManipulateBodyAction.action.controls[0];
-            m_HeadsetSelectedValueText.text = $"{toggleManipulateBodyActionControl.displayName}";
+            var toggleManipulateBodyActionControl = BindingControl(m_Simulator.toggleManipulateBodyAction.action);
+            m_HeadsetSelectedValueText.text = toggleManipulateBodyActionControl?.displayName ?? "—";
 
-            var ctrlsBinding1 = m_Simulator.axis2DAction.action.controls;
-            var ctrlsBinding2 = m_Simulator.keyboardYTranslateAction.action.controls;
-            m_HeadsetMoveValueText.text = $"{ctrlsBinding1[0].displayName},{ctrlsBinding1[1].displayName},{ctrlsBinding1[2].displayName},{ctrlsBinding1[3].displayName} + " +
-                $"{ctrlsBinding2[0].displayName},{ctrlsBinding2[1].displayName}";
+            m_HeadsetMoveValueText.text = AxisLabels(m_Simulator.axis2DAction.action) + " + " +
+                AxisLabels(m_Simulator.keyboardYTranslateAction.action);
 
-            m_CursorLockValueText.text = m_Simulator.toggleCursorLockAction.action.controls[0].displayName;
+            m_CursorLockValueText.text = BindingLabel(m_Simulator.toggleCursorLockAction.action);
             m_CursorLockButton.color = Cursor.lockState == CursorLockMode.Locked ? selectedColor : buttonColor;
 
             m_HeadsetLookButtonText.text = m_Simulator.mouseTransformationMode == XRDeviceSimulator.TransformationMode.Translate ? k_TranslateLookText : k_RotateLookText;
-            m_MouseModeValueText.text = m_Simulator.toggleMouseTransformationModeAction.action.controls[0].displayName;
+            m_MouseModeValueText.text = BindingLabel(m_Simulator.toggleMouseTransformationModeAction.action);
 
-            var manipulateHeadActionControl = m_Simulator.manipulateHeadAction.action.controls[0];
+            var manipulateHeadActionControl = BindingControl(m_Simulator.manipulateHeadAction.action);
             m_HeadsetLookValueIcon.sprite = GetInputIcon(manipulateHeadActionControl);
-            if (manipulateHeadActionControl.name.Equals("leftButton") || manipulateHeadActionControl.name.Equals("rightButton"))
+            if (manipulateHeadActionControl != null && (manipulateHeadActionControl.name == "leftButton" || manipulateHeadActionControl.name == "rightButton"))
             {
                 m_HeadsetLookValueIcon.color = Color.white;
 
@@ -492,12 +490,12 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
                 if (manipulateHeadActionControl.name.Equals("leftButton"))
                     m_HeadsetLookValueIcon.transform.localScale = new Vector3(-1f, 1f, 1f);
             }
-            m_HeadsetLookValueText.text = manipulateHeadActionControl.device.name == k_MouseDeviceType ? k_MouseDeviceType : manipulateHeadActionControl.displayName;
+            m_HeadsetLookValueText.text = manipulateHeadActionControl?.device.name == k_MouseDeviceType ? k_MouseDeviceType : manipulateHeadActionControl?.displayName ?? "—";
 
             m_LeftController.Initialize(m_Simulator);
             m_RightController.Initialize(m_Simulator);
-            var toggleSlashHoldLeftText = $"{m_Simulator.toggleManipulateLeftAction.action.controls[0].displayName} / {m_Simulator.manipulateLeftAction.action.controls[0].displayName} [Hold]";
-            var toggleSlashHoldRightText = $"{m_Simulator.toggleManipulateRightAction.action.controls[0].displayName} / {m_Simulator.manipulateRightAction.action.controls[0].displayName} [Hold]";
+            var toggleSlashHoldLeftText = $"{BindingLabel(m_Simulator.toggleManipulateLeftAction.action)} / {BindingLabel(m_Simulator.manipulateLeftAction.action)} [Hold]";
+            var toggleSlashHoldRightText = $"{BindingLabel(m_Simulator.toggleManipulateRightAction.action)} / {BindingLabel(m_Simulator.manipulateRightAction.action)} [Hold]";
             m_LeftControllerButtonText.text = toggleSlashHoldLeftText;
             m_RightControllerButtonText.text = toggleSlashHoldRightText;
 
@@ -555,9 +553,9 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
 
         void UpdateDeviceInputMethod()
         {
-            var toggleManipulateText = $"{m_Simulator.toggleManipulateLeftAction.action.controls[0].displayName}, {m_Simulator.toggleManipulateRightAction.action.controls[0].displayName} [Toggle]";
+            var toggleManipulateText = $"{BindingLabel(m_Simulator.toggleManipulateLeftAction.action)}, {BindingLabel(m_Simulator.toggleManipulateRightAction.action)} [Toggle]";
 #if XR_HANDS_1_1_OR_NEWER
-            var modeChangeText = m_Simulator.handControllerModeAction != null ? $"{m_Simulator.handControllerModeAction.action.controls[0].displayName}" : string.Empty;
+            var modeChangeText = m_Simulator.handControllerModeAction != null ? $"{BindingLabel(m_Simulator.handControllerModeAction.action)}" : string.Empty;
 #else
             var modeChangeText = string.Empty;
 #endif
@@ -572,6 +570,22 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
             modeColor = m_Simulator.deviceMode == XRDeviceSimulator.DeviceMode.Hand ? enabledColor : disabledColor;
             m_HandsSelectedIcon.color = modeColor;
             m_HandsSelectedText.color = modeColor;
+        }
+
+        // A binding may have no resolved device during startup or in batch mode.
+        internal static InputControl BindingControl(InputAction action)
+        {
+            return action != null && action.controls.Count > 0 ? action.controls[0] : null;
+        }
+
+        internal static string BindingLabel(InputAction action) => BindingControl(action)?.displayName ?? "—";
+
+        internal static string AxisLabels(InputAction action)
+        {
+            if (action == null || action.controls.Count == 0) return "—";
+            var names = new string[action.controls.Count];
+            for (int i = 0; i < names.Length; i++) names[i] = action.controls[i].displayName;
+            return string.Join(", ", names);
         }
 
         internal Sprite GetInputIcon(InputControl control)

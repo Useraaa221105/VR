@@ -137,6 +137,7 @@ namespace Podz
         {
             var P = PlayerRig.I;
             if (P == null) return;
+            _showcase.SetLabel(ControlHints.ForMode("Витрина (E)", "Витрина"));
             bool near = (P.Feet - transform.position).sqrMagnitude < 2.6f * 2.6f || FridgeScreen.IsOpen;
             _open = Mathf.MoveTowards(_open, near ? 1f : 0f, Time.deltaTime * 2.5f);
             float a = Mathf.SmoothStep(0, 1, _open) * 105f;
@@ -168,7 +169,7 @@ namespace Podz
             Taken++; LastTaken = id;
             if (toHand) hand.Grab(ing);
             Sfx.Play(SfxId.Pickup, transform.position, 0.6f);
-            Hints.Show(toHand ? $"Взял: {Items.Name(id)} — {(id == ItemId.MushroomLegs ? "очистить ножом плашмя15см, затем2реза (ПК: ПКМ → ЛКМ×2)" : Items.Get(id).PrepText)}" : $"{Items.Name(id)} — на столе у доски ({(id == ItemId.MushroomLegs ? "очистить ножом плашмя15см, затем2реза (ПК: ПКМ → ЛКМ×2)" : Items.Get(id).PrepText)})", HintPri.Tutorial);
+            Hints.Show(toHand ? $"Взял: {Items.Name(id)} — {(id == ItemId.MushroomLegs ? ControlHints.ForMode("очистить (ПКМ), затем ЛКМ ×2", "провести ножом плашмя 15 см, затем 2 реза") : Items.Get(id).PrepText)}" : $"{Items.Name(id)} — на столе у доски ({(id == ItemId.MushroomLegs ? ControlHints.ForMode("очистить (ПКМ), затем ЛКМ ×2", "провести ножом плашмя 15 см, затем 2 реза") : Items.Get(id).PrepText)})", HintPri.Tutorial);
             return ing;
         }
     }

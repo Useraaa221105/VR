@@ -34,7 +34,7 @@ namespace Podz
         // Кнопки в существующей F1-панели разработки: только проверка таверны, не порталы этажей.
         void OnGUI()
         {
-            if (!Visible || GameFlow.I == null || GameFlow.I.Save == null) return;
+            if (!ControlHints.DeveloperKeys || ControlHints.XR || !Visible || GameFlow.I == null || GameFlow.I.Save == null) return;
             var gf = GameFlow.I;
             if (PlayerRig.I != null && !PlayerRig.I.IsXR) PlayerRig.I.Capture(false);
             float width = Mathf.Min(420f, Screen.width - 20f);
@@ -60,6 +60,13 @@ namespace Podz
 
         void Update()
         {
+            if (!ControlHints.DeveloperKeys || ControlHints.XR)
+            {
+                Visible = false;
+                if (_text != null) _text.gameObject.SetActive(false);
+                if (_bg != null) _bg.enabled = false;
+                return;
+            }
             if (DIn.Down(Key.F1))
             {
                 Visible = !Visible;

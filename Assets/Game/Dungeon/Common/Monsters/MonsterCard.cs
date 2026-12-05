@@ -33,37 +33,37 @@ namespace Podz
 
         public static CardData Get(MonsterKind k)
         {
-            string key(ToolType t) => Tools.DungeonKey(t);
+            string key(ToolType t) => ControlHints.ForMode(Tools.DungeonKey(t), Tools.VrSlot(t));
             switch (k)
             {
                 case MonsterKind.Slime: return new CardData {
                     Who = "Живое желе. Прыгает на лицо и душит (−2 HP в секунду). Слабый.",
                     YellowWhen = "оглушён (после удара лопаткой или промаха)", Dont2 = "Не бей сачком, тесаком, молотком — раздавишь",
-                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого света"), CardStep.Of(CardIcon.Tool, $"Возьми лопатку ({key(ToolType.Spatula)})", ToolType.Spatula), CardStep.Of(CardIcon.Lmb, "Бей ЛКМ") } };
+                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого света"), CardStep.Of(CardIcon.Tool, $"Возьми лопатку ({key(ToolType.Spatula)})", ToolType.Spatula), CardStep.Of(CardIcon.Lmb, ControlHints.ForMode("Бей ЛКМ", "Ударь сверху плашмя")) } };
                 case MonsterKind.Mushroom: return new CardData {
                     Who = "Ходячий гриб. Убегает, вблизи пускает споры (−3 HP). Слабый.",
                     YellowWhen = "устал после бега или загнан в угол", Dont2 = "Не бей лопаткой, тесаком, молотком — растечётся",
-                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого: устал"), CardStep.Of(CardIcon.Tool, $"Возьми сачок ({key(ToolType.Net)})", ToolType.Net), CardStep.Of(CardIcon.Lmb, "Накрой сверху ЛКМ") } };
+                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого: устал"), CardStep.Of(CardIcon.Tool, $"Возьми сачок ({key(ToolType.Net)})", ToolType.Net), CardStep.Of(CardIcon.Lmb, ControlHints.ForMode("Накрой сверху ЛКМ", "Накрой гриб обручем сверху")) } };
                 case MonsterKind.Mandrake: return new CardData {
                     Who = "Корень с листьями. Кричит, если разбудить или выдернуть (−8…−15 HP).",
                     YellowWhen = "листья схвачены рукой", Dont2 = "Не выдёргивай, не срезав листья — крик и порча",
-                    Steps = new[] { CardStep.Of(CardIcon.KeyC, $"Подкрадись присев ({Tools.CrouchKey})"), CardStep.Of(CardIcon.KeyE, "Схвати листья (E) — станет жёлтой"), CardStep.Of(CardIcon.Tool, $"Тесак ({key(ToolType.Cleaver)})", ToolType.Cleaver), CardStep.Of(CardIcon.Rmb, "Срежь ПКМ, потом E") } };
+                    Steps = new[] { CardStep.Of(CardIcon.KeyC, ControlHints.ForMode("Подкрадись присев (C)", "Пригнись и подкрадись")), CardStep.Of(CardIcon.KeyE, ControlHints.ForMode("Схвати листья (E) — станет жёлтой", "Удерживай листья кнопкой Grip")), CardStep.Of(CardIcon.Tool, $"Тесак ({key(ToolType.Cleaver)})", ToolType.Cleaver), CardStep.Of(CardIcon.Rmb, ControlHints.ForMode("Срежь ПКМ, потом E", "Срежь листья, затем возьми корень")) } };
                 case MonsterKind.Basilisk: return new CardData {
                     Who = "Петух-змей. Клюёт (−12 HP), взгляд окаменяет, хвост кусает сзади.",
                     YellowWhen = "клюв застрял в полу / оглушён", Dont2 = "Не смотри в глаза, не заходи сзади",
-                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого: клюв застрял"), CardStep.Of(CardIcon.Tool, $"Возьми тесак ({key(ToolType.Cleaver)})", ToolType.Cleaver), CardStep.Of(CardIcon.Lmb, "Бей по шее ЛКМ ×2"), CardStep.Of(CardIcon.KeyE, "Хватай голову (E)") } };
+                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого: клюв застрял"), CardStep.Of(CardIcon.Tool, $"Возьми тесак ({key(ToolType.Cleaver)})", ToolType.Cleaver), CardStep.Of(CardIcon.Lmb, ControlHints.ForMode("Бей по шее ЛКМ ×2", "Руби лезвием по шее дважды")), CardStep.Of(CardIcon.KeyE, ControlHints.ForMode("Хватай голову (E)", "Схвати голову кнопкой Grip")) } };
                 case MonsterKind.Armor: return new CardData {
                     Who = "Пустые доспехи с мечом (−12 HP). Внутри живут моллюски.",
                     YellowWhen = "меч застрял / доспех на колене", Dont2 = "Не бей спереди и по щиту — отскок",
-                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого: меч застрял"), CardStep.Of(CardIcon.Tool, $"Возьми молоток ({key(ToolType.Hammer)})", ToolType.Hammer), CardStep.Of(CardIcon.Lmb, "Бей ЛКМ ×3"), CardStep.Of(CardIcon.KeyE, "Сорви шлем (E)") } };
+                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого: меч застрял"), CardStep.Of(CardIcon.Tool, $"Возьми молоток ({key(ToolType.Hammer)})", ToolType.Hammer), CardStep.Of(CardIcon.Lmb, ControlHints.ForMode("Бей ЛКМ ×3", "Три удара по открытой броне")), CardStep.Of(CardIcon.KeyE, ControlHints.ForMode("Сорви шлем (E)", "Grip на шлеме и движение вверх")) } };
                 case MonsterKind.Mimic: return new CardData {
                     Who = "Сундук-ловушка. Засада (−18 HP) и клешни (−15 HP).",
                     YellowWhen = "панцирь треснул", Dont2 = "Не открывай подозрительный сундук рукой",
-                    Steps = new[] { CardStep.Of(CardIcon.KeyF, "Простучи сундук (F)"), CardStep.Of(CardIcon.Tool, $"Возьми молоток ({key(ToolType.Hammer)})", ToolType.Hammer), CardStep.Of(CardIcon.Lmb, "Бей по крышке ЛКМ ×3"), CardStep.Of(CardIcon.KeyE, "Жёлтый: тяни за ногу (E)") } };
+                    Steps = new[] { CardStep.Of(CardIcon.KeyF, ControlHints.ForMode("Простучи сундук (F)", "Простучи крышку молотком")), CardStep.Of(CardIcon.Tool, $"Возьми молоток ({key(ToolType.Hammer)})", ToolType.Hammer), CardStep.Of(CardIcon.Lmb, ControlHints.ForMode("Бей по крышке ЛКМ ×3", "Три сильных удара по крышке")), CardStep.Of(CardIcon.KeyE, ControlHints.ForMode("Жёлтый: тяни за ногу (E)", "Grip на ноге и потяни к себе")) } };
                 default: return new CardData {
                     Who = "Босс логова. Огонь, лапа, хвост и огненные круги (до −25 HP).",
                     YellowWhen = "перегрев (голова внизу) / хвост пролетел", Dont2 = "Не стой в огне и в красных кругах",
-                    Steps = new[] { CardStep.Of(CardIcon.Shield, $"Щит ({key(ToolType.Shield)}) — лови огонь", ToolType.Shield), CardStep.Of(CardIcon.Yellow, "Дождись жёлтого: перегрев"), CardStep.Of(CardIcon.Tool, $"Возьми тесак ({key(ToolType.Cleaver)})", ToolType.Cleaver), CardStep.Of(CardIcon.Lmb, "Руби горло ЛКМ ×3") } };
+                    Steps = new[] { CardStep.Of(CardIcon.Shield, $"Щит ({key(ToolType.Shield)}) — лови огонь", ToolType.Shield), CardStep.Of(CardIcon.Yellow, "Дождись жёлтого: перегрев"), CardStep.Of(CardIcon.Tool, $"Возьми тесак ({key(ToolType.Cleaver)})", ToolType.Cleaver), CardStep.Of(CardIcon.Lmb, ControlHints.ForMode("Руби горло ЛКМ ×3", "Руби открытую чешую. 9-й удар — двумя руками")) } };
             }
         }
 
@@ -144,6 +144,11 @@ namespace Podz
         public static void Icon(Transform p, Vector3 pos, CardStep s)
         {
             var dark = new Color(0.08f, 0.06f, 0.05f);
+            if (ControlHints.XR && s.Icon != CardIcon.Yellow)
+            {
+                Q(p, pos, new Vector2(.075f, .075f), Tools.ColorOf(s.Tool));
+                return;
+            }
             switch (s.Icon)
             {
                 case CardIcon.Yellow:
@@ -225,7 +230,8 @@ namespace Podz
             Prim.FitWidth(d2, W - 0.155f);
             sb.AppendLine("НЕЛЬЗЯ: " + DontGreen + "; " + d.Dont2);
             string win = WindowText(kind);
-            Tx(root, new Vector3(L, -0.135f, 0), "ОКНО УДАРА: " + win, 0.044f, new Color(1f, 0.85f, 0.25f), TextAnchor.UpperLeft);
+            var window = Tx(root, new Vector3(L, -0.135f, 0), "ОКНО УДАРА: " + win, 0.044f, new Color(1f, 0.85f, 0.25f), TextAnchor.UpperLeft);
+            Prim.FitWidth(window, W);
             sb.AppendLine("ОКНО УДАРА: " + win);
             // светофор
             Q(root, new Vector3(0, -0.245f, 0.007f), new Vector2(1.5f, 0.004f), new Color(0.5f, 0.4f, 0.3f));
@@ -238,10 +244,10 @@ namespace Podz
             sb.AppendLine("ЗЕЛЁНЫЙ — бить НЕЛЬЗЯ, лут испортится; ЖЁЛТЫЙ — можно бить: " + d.YellowWhen);
             // кнопка
             Q(root, new Vector3(0, -0.4f, 0.004f), new Vector2(0.5f, 0.085f), new Color(0.2f, 0.55f, 0.25f), 3);
-            Tx(root, new Vector3(0, -0.4f, 0), "Понятно (Enter)", 0.048f, Color.white);
-            string foot = (reopen ? "← → листать · " : "") + "Tab — подробнее · B — бестиарий (перечитать) · VR: A/X — понятно, Y — бестиарий";
+            Tx(root, new Vector3(0, -0.4f, 0), ControlHints.ForMode("Понятно (Enter)", "Понятно · A"), 0.048f, Color.white);
+            string foot = ControlHints.ForMode("← → листать · Tab — детали · B — бестиарий", "Стик ← → листать · X — детали · A / Y — закрыть");
             Tx(root, new Vector3(0, -0.465f, 0), foot, 0.024f, new Color(1, 1, 1, 0.6f));
-            sb.AppendLine("Понятно (Enter)");
+            sb.AppendLine(ControlHints.ForMode("Понятно (Enter)", "Понятно · A"));
             return sb.ToString();
         }
 

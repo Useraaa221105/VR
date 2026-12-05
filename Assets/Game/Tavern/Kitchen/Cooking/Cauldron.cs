@@ -577,7 +577,9 @@ namespace Podz
 
         void StirLogic(int heat)
         {
-            if (_stirWindowUntil == 0 && DTime.Now >= _stirAt) { _stirWindowUntil = DTime.Now + StirWindow; _stirs = 0; _angleAcc = 0; _hasLastAngle = false; Hints.Show($"Помешай! ({StirsNeeded} круга половником, ПК: {Tools.KitchenKey(ToolType.Ladle)} → E по котлу)", HintPri.Action); }
+            if (_stirWindowUntil == 0 && DTime.Now >= _stirAt) { _stirWindowUntil = DTime.Now + StirWindow; _stirs = 0; _angleAcc = 0; _hasLastAngle = false; Hints.Show(ControlHints.ForMode(
+                $"Помешай! {Tools.KitchenKey(ToolType.Ladle)} → E по котлу",
+                $"Помешай половником: {StirsNeeded} круга внутри котла"), HintPri.Action); }
             if (_stirWindowUntil > 0)
             {
                 // XR: кончик половника внутри котла, считаем угол обхода центра

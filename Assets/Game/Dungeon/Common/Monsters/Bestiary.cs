@@ -30,7 +30,7 @@ namespace Podz
             { MonsterKind.Slime, new MonsterInfo { Name = "Слайм", Floor = "−1", FloorName = "Пещеры слизи", Danger = 1, Tool = ToolType.Spatula, Loot = ItemId.SlimeJelly,
                 Steps = new[] {
                     "Возьми лопатку и подойди. Слайм сожмётся и покраснеет — сейчас прыгнет.",
-                    "Ударь лопаткой плашмя сверху (на ПК — ЛКМ) или шагни вбок, чтобы слайм промахнулся.",
+                    "Ударь лопаткой плашмя сверху{0pc} или шагни вбок, чтобы слайм промахнулся.",
                     "Пока слайм светится золотым, ударь снова плашмя сверху. Скорость движения — от 1,5 м/с." },
                 Dont = new[] {
                     "Бить сачком, тесаком, молотком — от него ничего не останется.",
@@ -42,7 +42,7 @@ namespace Podz
                 Steps = new[] {
                     "Присядь ({C}) — так гриб заметит тебя только с 2 м.",
                     "Подкрадись или гони его в угол: побегав, он устаёт.",
-                    "Гриб «Устал» (3 с; таймер — в добровольной помощи только в добровольной помощи) или «Загнан в угол» — накрой сачком СВЕРХУ (ЛКМ)." },
+                    "Гриб «Устал» (3 с; таймер — в добровольной помощи только в добровольной помощи) или «Загнан в угол» — накрой сачком СВЕРХУ{7pc}" },
                 Dont = new[] {
                     "Лопатка, тесак, молоток — гриб растечётся жижей.",
                     "Махать сачком, пока он бодрый, — выскользнет.",
@@ -53,9 +53,9 @@ namespace Podz
             { MonsterKind.Mandrake, new MonsterInfo { Name = "Мандрагора", Floor = "−2", FloorName = "Заросшие руины", Danger = 2, Tool = ToolType.Cleaver, NeedsHand = true, Loot = ItemId.MandrakeRoot,
                 Steps = new[] {
                     "Подходи тихо, присев ({C}): громкие шаги её будят.",
-                    "Удерживай листья одной рукой (на ПК — E). На срез есть 3 секунды.",
-                    "Другой рукой срежь основание листьев тесаком у земли: горизонтально, лезвием (на ПК — ПКМ).",
-                    "Сразу вытяни корень рукой (E)." },
+                    "Удерживай листья одной рукой{1pc}. На срез есть 3 секунды.",
+                    "Другой рукой срежь основание листьев тесаком у земли: горизонтально, лезвием{2pc}.",
+                    "Сразу вытяни корень рукой{3pc}" },
                 Dont = new[] {
                     "Выдёргивать, не срезав листья, — крик (−15 HP), корень испорчен.",
                     "Рубить её прямо в земле — испорчена.",
@@ -69,7 +69,7 @@ namespace Podz
                     "Не смотри ему в глаза — держи взгляд на лапах.",
                     "Подпусти близко: дождись замаха, затем шагни вбок, когда голова пойдёт вниз.",
                     "Клюв застрял в полу на 5 с (таймер только в добровольной помощи) — руби тесаком лезвием по середине открытой шеи 2 раза (от 2 м/с). После 1-го удара окно не пропадает.",
-                    "Он оглушён на 5 с — схвати за голову рукой (E)." },
+                    "Он оглушён на 5 с — схвати за голову рукой{3pc}" },
                 Dont = new[] {
                     "Смотреть в глаза 2 с — окаменеешь на 3 с.",
                     "Заходить сзади — кусает хвост-змея (−8 HP).",
@@ -80,8 +80,8 @@ namespace Podz
             { MonsterKind.Armor, new MonsterInfo { Name = "Живые доспехи", Floor = "−3", FloorName = "Подземный город", Danger = 2, Tool = ToolType.Hammer, NeedsHand = true, Loot = ItemId.ShellfishMeat,
                 Steps = new[] {
                     "Зайди ему за спину — или дождись удара мечом и отступи.",
-                    "Бей молотком трижды по спине или по открытой броне, пока меч застрял. В щит бить нельзя. ПК: ЛКМ.",
-                    "Доспех на колене 3 с. Зажми грип свободной рукой и подними шлем на 20 см. ПК: E." },
+                    "Бей молотком трижды по спине или по открытой броне, пока меч застрял. В щит бить нельзя.{4pc}",
+                    "Доспех на колене 3 с. Зажми грип свободной рукой и подними шлем на 20 см.{5pc}" },
                 Dont = new[] {
                     "Щит отклоняет удар всегда. Спереди и сбоку бей по броне после промаха меча.",
                     "Лопатка, сачок, тесак ломаются о броню на 10 с.",
@@ -91,9 +91,9 @@ namespace Podz
                 Window = "3 с, пока меч застрял; спина открыта всегда; 3 с на колене" } },
             { MonsterKind.Mimic, new MonsterInfo { Name = "Мимик", Floor = "−3", FloorName = "Подземный город", Danger = 2, Tool = ToolType.Hammer, NeedsHand = true, Loot = ItemId.MimicMeat,
                 Steps = new[] {
-                    "На сундуке нет пыли и крышка шевелится. Слегка постучи молотком по крышке сверху или спереди. ПК: F.",
-                    "Бей молотком по крышке СИЛЬНО 3 раза (ЛКМ).",
-                    "Панцирь открыт 3 с. Зажми грип свободной рукой и вытяни ногу от корпуса. ПК: E." },
+                    "На сундуке нет пыли и крышка шевелится. Слегка постучи молотком по крышке сверху или спереди.{6pc}",
+                    "Бей молотком по крышке СИЛЬНО 3 раза{7pc}",
+                    "Панцирь открыт 3 с. Зажми грип свободной рукой и вытяни ногу от корпуса.{5pc}" },
                 Dont = new[] {
                     "Открывать подозрительный сундук рукой — засада (−18 HP).",
                     "Тесак разрубит панцирь вместе с мясом.",
@@ -116,7 +116,38 @@ namespace Podz
         };
 
         public static MonsterInfo Get(MonsterKind k) => Info[k];
-        public static string Fill(string s) => s.Replace("{C}", C).Replace("{K5}", Tools.DungeonKey(ToolType.Shield)).Replace("{K3}", Tools.DungeonKey(ToolType.Cleaver));
+        public static MonsterInfo Presentation(MonsterKind kind)
+        {
+            var info = Get(kind);
+            switch (kind)
+            {
+                case MonsterKind.Slime:
+                    info.Dodge = ControlHints.ForMode("Шагни вбок перед прыжком. Прилип — нажми E три раза.", "Шагни вбок. Прилип — Grip на светлой метке, оттяни руку и отпусти.");
+                    break;
+            }
+            info.Steps = (string[])info.Steps.Clone();
+            switch (kind)
+            {
+                case MonsterKind.Mushroom:
+                    info.Steps[2] = "Устал или загнан в угол: накрой гриб обручем сверху.";
+                    break;
+                case MonsterKind.Dragon:
+                    info.Steps[0] = "При дыхании подними щит и держи его перед огнём.";
+                    info.Steps[2] = "Руби тесаком обратную чешую только в открытое окно. Падения после 3, 6 и 8 попаданий. Девятый удар — двумя руками.";
+                    break;
+            }
+            return info;
+        }
+
+        public static string Fill(string s) => s.Replace(" ({C})", ControlHints.ForMode(" (" + C + ")", "")).Replace("{K5}", Tools.DungeonKey(ToolType.Shield)).Replace("{K3}", ControlHints.ForMode(Tools.DungeonKey(ToolType.Cleaver), Tools.VrSlot(ToolType.Cleaver)))
+            .Replace("{0pc}", ControlHints.ForMode(" (ЛКМ)", ""))
+            .Replace("{1pc}", ControlHints.ForMode(" (E)", " (Grip)"))
+            .Replace("{2pc}", ControlHints.ForMode(" (ПКМ)", ""))
+            .Replace("{3pc}", ControlHints.ForMode(" (E).", " (Grip)."))
+            .Replace("{4pc}", ControlHints.ForMode(" ПК: ЛКМ.", ""))
+            .Replace("{5pc}", ControlHints.ForMode(" ПК: E.", ""))
+            .Replace("{6pc}", ControlHints.ForMode(" ПК: F.", ""))
+            .Replace("{7pc}", ControlHints.ForMode(" (ЛКМ).", "."));
         public static bool Seen(MonsterKind k) => _seen.Contains(k);
         public static void MarkSeen(MonsterKind k) => _seen.Add(k);
         public static IEnumerable<MonsterKind> AllSeen => _seen;
@@ -142,7 +173,8 @@ namespace Podz
         public static void PollButton()
         {
             _y.Update(XRIn.Secondary(XRNode.LeftHand));
-            if (DIn.Down(Key.B) || _y.Down) ToggleBook();
+            bool requested = ControlHints.XR ? _y.Down : DIn.Down(Key.B);
+            if (requested && (BestiaryCard.Open || !HudPanel.ModalOpen)) ToggleBook();
         }
 
         /// <summary>Открыть/закрыть бестиарий (карточка ближайшего знакомого монстра или последнего встреченного).</summary>
@@ -188,7 +220,7 @@ namespace Podz
 
         public static void Show(Monster m)
         {
-            if (_i != null || m == null || PlayerRig.I == null) return;
+            if (HudPanel.ModalOpen || m == null || PlayerRig.I == null) return;
             ShowKind(m.Kind, m, false);
         }
 
@@ -207,15 +239,11 @@ namespace Podz
             var fwd = cam.forward;
             if (Mathf.Abs(fwd.y) > 0.6f) { fwd.y = Mathf.Sign(fwd.y) * 0.6f; }
             fwd.Normalize();
-            // сдвиг вправо, чтобы карточка не налезала на панель HP слева (в координатах HUD на расстоянии HudPanel.Z)
-            float halfHud = 0.81f * 0.88f * HudPanel.Z / 1.4f;
-            float need = -HudPanel.HalfW + HudPanel.Margin + HudPanel.PanelW + 0.03f + halfHud;
-            float maxO = HudPanel.HalfW - 0.01f - halfHud;
-            float o = Mathf.Clamp(need, 0f, Mathf.Max(0f, maxO));
-            HidesHud = need > maxO + 0.001f; // экран слишком узкий — на время карточки панель HP прячется
-            var right = Vector3.Cross(Vector3.up, fwd).normalized;
-            go.transform.position = cam.position + fwd * 1.4f + Vector3.up * 0.1f + right * (o * 1.4f / HudPanel.Z);
-            go.transform.localScale = Vector3.one * 0.88f;
+            // Панель здоровья скрыта, поэтому карточка располагается прямо перед глазами.
+            HidesHud = true;
+            go.transform.position = cam.position + fwd * 1.4f + Vector3.up * .05f;
+            float scale = Mathf.Min(ControlHints.XR ? .98f : .88f, HudPanel.HalfW * 1.12f);
+            go.transform.localScale = Vector3.one * scale;
             go.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
             _i = go.AddComponent<BestiaryCard>();
             _i._target = m;
@@ -265,7 +293,7 @@ namespace Podz
 
         static void Build(Transform root, MonsterKind kind, bool reopen)
         {
-            var info = Bestiary.Get(kind);
+            var info = Bestiary.Presentation(kind);
             var dangerCol = info.Danger >= 3 ? new Color(1f, 0.3f, 0.2f) : info.Danger == 2 ? new Color(1f, 0.7f, 0.2f) : new Color(0.5f, 0.95f, 0.45f);
             float L = -0.75f, R = 0.04f;
             var sb = new System.Text.StringBuilder();
@@ -322,7 +350,7 @@ namespace Podz
             string ing = $"ИНГРЕДИЕНТ: {item.Name} → рюкзак → ледник. На кухне: {item.PrepText}";
             Prim.FitWidth(T(root, L + 0.045f, wy - 0.05f, ing, 0.032f, new Color(0.7f, 0.95f, 1f)), 0.75f - (L + 0.045f));
             sb.AppendLine("ОКНО: " + info.Window).AppendLine(ing);
-            string foot = (reopen ? "← → листать   ·   " : "") + "Закрыть: Enter / Пробел (VR: A/X)   ·   Открыть снова: B — бестиарий (VR: Y)";
+            string foot = ControlHints.ForMode("← → листать · Tab — детали · Enter — закрыть", "Стик ← → листать · X — детали · A / Y — закрыть");
             T(root, 0, -0.47f, foot, 0.028f, new Color(1, 1, 1, 0.65f), TextAnchor.UpperCenter);
             LastText = sb.ToString();
         }
@@ -343,11 +371,11 @@ namespace Podz
             var k = T(root, x + 0.025f, y - 0.022f, Tools.DungeonKey(t), 0.04f, Color.black, TextAnchor.MiddleCenter);
             k.transform.localPosition += new Vector3(0, 0, -0.002f);
             k.fontStyle = FontStyle.Bold;
-            string s = $"ИНСТРУМЕНТ: {Tools.Name(t)} ({Tools.ColorName(t)}) — клавиша {Tools.DungeonKey(t)}{(hand ? " + рука (E)" : "")}";
+            string s = $"ИНСТРУМЕНТ: {Tools.Name(t)} ({Tools.ColorName(t)}) — {ControlHints.ForMode("клавиша " + Tools.DungeonKey(t), Tools.VrSlot(t))}{(hand ? ControlHints.ForMode(" + рука (E)", " + свободная рука") : "")}";
             var main = T(root, x + 0.065f, y, s, 0.034f, col);
             Prim.FitWidth(main, maxW);
             float minSize = 0.034f * 10f / 64f * 0.8f;
-            if (main.characterSize < minSize) { main.characterSize = minSize; main.text = Tools.Name(t) + " — клавиша " + Tools.DungeonKey(t) + (hand ? " + E" : ""); Prim.FitWidth(main, maxW); }
+            if (main.characterSize < minSize) { main.characterSize = minSize; main.text = Tools.Name(t) + " — " + ControlHints.ForMode(Tools.DungeonKey(t), Tools.VrSlot(t)) + (hand ? ControlHints.ForMode(" + E", " + Grip") : ""); Prim.FitWidth(main, maxW); }
             if (ToolRowMaxRight < -0.5f) ToolRowMaxRight = x + 0.065f + HudPanel.TextWidth(main);
             var vr = T(root, x + 0.065f, y - 0.04f, $"в VR: {Tools.VrSlot(t)}", 0.026f, new Color(1, 1, 1, 0.6f));
             Prim.FitWidth(vr, maxW);
@@ -374,7 +402,7 @@ namespace Podz
         {
             _a.Update(XRIn.Primary(XRNode.RightHand));
             _x.Update(XRIn.Primary(XRNode.LeftHand));
-            var st = XRIn.Stick(XRNode.RightHand) + XRIn.Stick(XRNode.LeftHand);
+            var st = XRIn.Stick(XRNode.RightHand);
             _sl.Update(st.x < -0.7f); _sr.Update(st.x > 0.7f);
             if (Time.unscaledTime - _openedAt < 0.3f) return;
             if (DIn.Down(Key.RightArrow) || DIn.Down(Key.LeftArrow) || _sl.Down || _sr.Down)
@@ -388,8 +416,8 @@ namespace Podz
                     return;
                 }
             }
-            if (DIn.Down(Key.Tab) && _face != null && _details != null) { bool det = !_details.activeSelf; _details.SetActive(det); _face.SetActive(!det); return; }
-            bool ok = _a.Down || _x.Down || DIn.Down(Key.Enter) || DIn.Down(Key.NumpadEnter) || DIn.Down(Key.Space);
+            if ((ControlHints.XR ? _x.Down : DIn.Down(Key.Tab)) && _face != null && _details != null) { bool det = !_details.activeSelf; _details.SetActive(det); _face.SetActive(!det); return; }
+            bool ok = ControlHints.XR ? _a.Down || _x.Down : DIn.Down(Key.Enter) || DIn.Down(Key.NumpadEnter) || DIn.Down(Key.Space);
             if (ok) Understood++;
             if (ok || Time.unscaledTime - _openedAt > AutoClose) Close();
         }

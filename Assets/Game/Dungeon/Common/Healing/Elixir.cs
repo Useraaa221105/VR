@@ -30,7 +30,7 @@ namespace Podz
             if (Count >= Max) { Say(FullText, HintPri.Error); return false; }
             Count = Mathf.Min(Max, Count + n);
             Picked++;
-            Say($"+1 {Name} ({Count}/{Max}) — 6 и ЛКМ, чтобы выпить", HintPri.Action);
+            Say($"+1 {Name} ({Count}/{Max}) — {ControlHints.ForMode("6 и ЛКМ", "B (правая рука)")}, чтобы выпить", HintPri.Action);
             Sfx.Play(SfxId.Pickup);
             return true;
         }

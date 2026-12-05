@@ -40,7 +40,7 @@ namespace Podz
             var bc = trig.AddComponent<BoxCollider>(); bc.isTrigger = true; bc.size = new Vector3(0.42f, 0.25f, 0.42f);
             trig.AddComponent<TrashMouth>().Owner = this;
             // табличка-картинка: урна + продукт со стрелкой вниз
-            var sign = Prim.Text(t, new Vector3(0, 1.0f, 0), "УРНА\nупавшее — сюда (E)", 0.06f, new Color(1f, 0.9f, 0.6f));
+            var sign = Prim.Text(t, new Vector3(0, 1.0f, 0), "УРНА\nупавшее — сюда", 0.06f, new Color(1f, 0.9f, 0.6f));
             sign.fontStyle = FontStyle.Bold;
             sign.gameObject.AddComponent<FaceViewer>();
         }

@@ -1,9 +1,7 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
-using InputDevice = UnityEngine.XR.InputDevice;
-using CommonUsages = UnityEngine.XR.CommonUsages;
 
 namespace Podz
 {
@@ -29,7 +27,7 @@ namespace Podz
 
         public Vector3 HeadPos => Cam.transform.position;
         public Vector3 HeadForward => Cam.transform.forward;
-        public Vector3 Feet => new Vector3(Cam.transform.position.x, transform.position.y, Cam.transform.position.z);
+        public Vector3 Feet => _cc.transform.position;
 
         public float MoveSpeed = 3f;
         CharacterController _cc;
@@ -37,6 +35,16 @@ namespace Podz
         bool _deskCrouch, _modeSet;
         bool _snapReady = true;
         Vector3 _lastHead;
+
+        // A separate capsule can collide during room-scale movement without moving the tracked origin.
+        const float FallLimit = 3f;
+        const float StepProbe = .45f;
+        readonly RaycastHit[] _surfaceHits = new RaycastHit[16];
+        readonly Collider[] _overlaps = new Collider[16];
+        Vector3 _spawnFeet, _safeFeet;
+        Transform _safeWorld;
+        bool _hasSafeFeet, _recoveryAttempted;
+        float _nextSafeSample, _wallFade;
 
         public static PlayerRig Create(Vector3 pos, float yaw)
         {
@@ -51,7 +59,10 @@ namespace Podz
         void Build()
         {
             I = this;
-            _cc = gameObject.AddComponent<CharacterController>();
+            var collisionBody = new GameObject("PlayerCollisionBody").transform;
+            collisionBody.SetParent(transform, false);
+            _cc = collisionBody.gameObject.AddComponent<CharacterController>();
+            _spawnFeet = Feet;
             _cc.height = 1.7f; _cc.radius = 0.25f; _cc.center = new Vector3(0, 0.85f, 0);
             _cc.stepOffset = 0.3f; _cc.skinWidth = 0.02f;
 
@@ -127,13 +138,20 @@ namespace Podz
                 IsXR = xr; _modeSet = true;
                 Left.SetMode(xr); Right.SetMode(xr);
                 if (xr) { XRIn.SetFloorOrigin(); VrRig.Attach(this); Capture(false); }
-                else { VrRig.Detach(this); Capture(true); } // исправление 6: на ПК мышь захватывается сразу
+                else
+                {
+                    VrRig.Detach(this);
+                    if (_cc.transform.localPosition.sqrMagnitude > .0001f)
+                        PlaceBody(Feet);
+                    Capture(true);
+                }
             }
 
             if (IsXR) UpdateXRHead(); else UpdateDesktopLook();
             Crouched = IsXR ? Cam.transform.localPosition.y < 1.2f : _deskCrouch;
-            Move();
-            Body.position = new Vector3(HeadPos.x, transform.position.y, HeadPos.z);
+            if (!DTime.Paused) Move();
+            UpdateWallFade();
+            Body.position = Feet;
             Body.rotation = Quaternion.Euler(0, Cam.transform.eulerAngles.y, 0);
 
             var h = HeadPos; h.y = 0;
@@ -177,6 +195,7 @@ namespace Podz
 
         void Move()
         {
+            if (Health.IsDead || !_cc.enabled || (Fader.I != null && Fader.I.Busy)) return;
             Vector2 input;
             if (IsXR) input = XRIn.Stick(XRNode.LeftHand);
             else
@@ -197,24 +216,199 @@ namespace Podz
 
             if (IsXR)
             {
-                var hl = Cam.transform.localPosition;
-                float hgt = Mathf.Clamp(hl.y, 0.9f, 1.85f);
-                _cc.height = hgt;
-                _cc.center = new Vector3(hl.x, hgt * 0.5f + _cc.skinWidth, hl.z);
+                float height = Mathf.Clamp(HeadPos.y - Feet.y, .9f, 1.85f);
+                _cc.height = height;
+                _cc.center = new Vector3(0, height * .5f + _cc.skinWidth, 0);
+                MoveRoomScale();
                 var rs = XRIn.Stick(XRNode.RightHand).x;
                 if (XRIn.SmoothTurn)
                 {
                     if (Mathf.Abs(rs) >= 0.15f)
-                        transform.RotateAround(HeadPos, Vector3.up, rs * 90f * Time.deltaTime);
+                        TurnAroundHead(rs * 90f * Time.deltaTime);
                 }
                 else if (Mathf.Abs(rs) < 0.3f) _snapReady = true;
                 else if (_snapReady && Mathf.Abs(rs) > 0.7f)
                 {
                     _snapReady = false;
-                    transform.RotateAround(HeadPos, Vector3.up, Mathf.Sign(rs) * 30f);
+                    TurnAroundHead(Mathf.Sign(rs) * 30f);
                 }
             }
-            if (_cc.enabled) _cc.Move((v + Vector3.up * _vy) * Time.deltaTime);
+            MoveOrigin(v * Time.deltaTime + Vector3.up * (_vy * Time.deltaTime));
+            CheckRecovery();
+        }
+
+        void MoveRoomScale()
+        {
+            var before = Feet;
+            var delta = HeadPos - before;
+            delta.y = 0;
+            if (delta.sqrMagnitude < .000001f) return;
+            bool grounded = _cc.isGrounded;
+            _cc.Move(delta);
+            if (grounded && !FindFloor(Feet, StepProbe, out _))
+                _cc.transform.position = before;
+        }
+
+        void TurnAroundHead(float angle)
+        {
+            var feet = Feet;
+            transform.RotateAround(HeadPos, Vector3.up, angle);
+            _cc.transform.position = feet;
+        }
+
+        void MoveOrigin(Vector3 delta)
+        {
+            var before = Feet;
+            var flags = _cc.Move(delta);
+            var after = Feet;
+            transform.position += after - before;
+            _cc.transform.position = after;
+            if ((flags & CollisionFlags.Above) != 0 && _vy > 0) _vy = 0;
+        }
+
+        void UpdateWallFade()
+        {
+            if (Fader.I == null) return;
+            if (Health.IsDead)
+            {
+                _wallFade = 0;
+                Fader.I.SetObstruction(0);
+                return;
+            }
+            float target = 0;
+            if (IsXR)
+            {
+                var delta = HeadPos - Feet;
+                delta.y = 0;
+                target = Mathf.InverseLerp(.035f, .20f, delta.magnitude);
+                // An XR device can start with a zero pose on the floor plane.
+                // Keep the lateral obstruction test, but do not black out on that floor contact.
+                if (HeadPos.y - Feet.y > .12f)
+                {
+                    int count = Physics.OverlapSphereNonAlloc(HeadPos, .12f, _overlaps,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                    for (int i = 0; i < count; i++)
+                        if (IsWorldCollider(_overlaps[i])) { target = 1; break; }
+                }
+            }
+            _wallFade = Mathf.MoveTowards(_wallFade, target, Time.unscaledDeltaTime * (target > _wallFade ? 12f : 5f));
+            Fader.I.SetObstruction(_wallFade);
+        }
+
+        bool IsWorldCollider(Collider col) => col != null && !col.transform.IsChildOf(transform);
+
+        bool FindFloor(Vector3 feet, float depth, out RaycastHit floor)
+        {
+            int count = Physics.RaycastNonAlloc(feet + Vector3.up * .12f, Vector3.down, _surfaceHits,
+                depth + .12f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            floor = default;
+            float nearest = float.PositiveInfinity;
+            var dungeon = DungeonManager.I;
+            var world = dungeon != null && dungeon.InDungeon ? dungeon.WorldRoot : null;
+            for (int i = 0; i < count; i++)
+            {
+                var hit = _surfaceHits[i];
+                if (!IsWorldCollider(hit.collider) || hit.normal.y < .65f || hit.distance >= nearest ||
+                    (world != null && !hit.collider.transform.IsChildOf(world))) continue;
+                nearest = hit.distance;
+                floor = hit;
+            }
+            return floor.collider != null;
+        }
+
+        bool SafeLanding(Vector3 near, out Vector3 feet, out Collider floorCollider)
+        {
+            feet = near;
+            floorCollider = null;
+            if (!FindFloor(near, StepProbe, out var floor)) return false;
+            feet.y = floor.point.y + .025f;
+            float support = _cc.radius * .72f;
+            if (!FindFloor(feet + Vector3.right * support, .16f, out _) ||
+                !FindFloor(feet - Vector3.right * support, .16f, out _) ||
+                !FindFloor(feet + Vector3.forward * support, .16f, out _) ||
+                !FindFloor(feet - Vector3.forward * support, .16f, out _)) return false;
+            float clearance = _cc.radius + .01f;
+            int count = Physics.OverlapCapsuleNonAlloc(feet + Vector3.up * (clearance + .035f),
+                feet + Vector3.up * (Mathf.Max(_cc.height, 1.75f) - clearance), clearance,
+                _overlaps, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (count == _overlaps.Length) return false;
+            for (int i = 0; i < count; i++)
+                if (IsWorldCollider(_overlaps[i])) return false;
+            floorCollider = floor.collider;
+            return true;
+        }
+
+        void CheckRecovery()
+        {
+            if (Health.HP <= 0f || Fader.I == null) return;
+            var dungeon = DungeonManager.I;
+            var world = dungeon != null && dungeon.InDungeon ? dungeon.WorldRoot : null;
+            int level = world == null ? 0 : dungeon.Level;
+
+            if (_cc.isGrounded && Time.unscaledTime >= _nextSafeSample)
+            {
+                _nextSafeSample = Time.unscaledTime + .12f;
+                if (SafeLanding(Feet, out var safe, out _))
+                {
+                    _safeFeet = safe;
+                    _safeWorld = world;
+                    _hasSafeFeet = true;
+                    _recoveryAttempted = false;
+                }
+            }
+
+            if (_recoveryAttempted || Feet.y >= _spawnFeet.y - FallLimit) return;
+            _recoveryAttempted = true;
+            var fall = Feet;
+            bool grounded = _cc.isGrounded;
+            Fader.I.Run(() =>
+            {
+                Vector3 target = default;
+                Collider floor = null;
+                if (Health.HP <= 0f) return;
+                bool latest = _hasSafeFeet && _safeWorld == world &&
+                    SafeLanding(_safeFeet, out target, out floor);
+                if (!latest && !TrySpawnLanding(out target, out floor))
+                {
+                    Debug.LogWarning($"[VR safety] No valid landing. Floor={level}, feet={fall:F3}, grounded={grounded}.");
+                    return;
+                }
+                PlaceBody(target);
+                Debug.Log($"[VR safety] Floor={level}, feet={fall:F3}, grounded={grounded}, restored={target:F3}, collider={floor.name}, checkpoint={latest}.");
+            }, () =>
+            {
+                // The normal death handler already applied its rules, but could not start a second fade.
+                if (level > 0 && level < 4 && Health.IsDead && DragonAdventure.I?.DeathOpen != true && dungeon != null && dungeon.WorldRoot == world)
+                    dungeon.Exit(true);
+            });
+        }
+
+        bool TrySpawnLanding(out Vector3 target, out Collider floor)
+        {
+            if (SafeLanding(_spawnFeet, out target, out floor)) return true;
+            // Keep the search close to the portal's authored arrival, even if the exact point is obstructed.
+            for (int i = 0; i < 8; i++)
+            {
+                var offset = Quaternion.Euler(0, i * 45f, 0) * Vector3.forward;
+                if (SafeLanding(_spawnFeet + offset * .55f, out target, out floor)) return true;
+            }
+            return false;
+        }
+
+        void PlaceBody(Vector3 feet)
+        {
+            _cc.enabled = false;
+            var trackingOffset = IsXR ? HeadPos - transform.position : Vector3.zero;
+            trackingOffset.y = 0;
+            transform.position = feet - trackingOffset;
+            _cc.transform.position = feet;
+            _vy = 0;
+            _cc.enabled = true;
+            foreach (var tool in Tools.Values) tool.ResetHitTracking();
+            Physics.SyncTransforms();
+            _lastHead = HeadPos;
+            _lastHead.y = 0;
+            Speed = 0;
         }
 
         /// <summary>Перенос игрока (вызывать только в темноте Fader).</summary>
@@ -239,18 +433,12 @@ namespace Podz
         /// <summary>Встать в точку и посмотреть на цель (руки не отпускаются, если keepHands).</summary>
         public void StandLook(Vector3 feet, Vector3 lookAt, bool keepHands = true)
         {
-            var l = Left.Held; var r = Right.Held;
-            _cc.enabled = false;
-            transform.position = feet;
-            _vy = 0;
-            _cc.enabled = true;
-            Physics.SyncTransforms();
-            _lastHead = HeadPos;
+            PlaceBody(feet);
             LookAt(lookAt);
         }
 
         /// <summary>Шаг персонажем с учётом стен (для автотеста — как WASD).</summary>
-        public void DebugWalk(Vector3 delta) { if (_cc.enabled) _cc.Move(delta); }
+        public void DebugWalk(Vector3 delta) { if (_cc.enabled) MoveOrigin(delta); }
 
         public void SetCrouch(bool on) { _deskCrouch = on; }
 
@@ -278,17 +466,19 @@ namespace Podz
         public void Teleport(Vector3 feet, float yaw)
         {
             BackpackView.ClosePanel(); DungeonSettings.ClosePanel();
-            _cc.enabled = false;
             Left.ForceRelease(); Right.ForceRelease();
             _yaw = yaw; _pitch = 0;
             transform.rotation = Quaternion.Euler(0, yaw, 0);
-            var headLocal = Cam.transform.localPosition; headLocal.y = 0;
-            var offsetWorld = IsXR ? transform.rotation * headLocal : Vector3.zero;
-            transform.position = feet - offsetWorld;
-            _vy = 0;
-            _cc.enabled = true;
+            _spawnFeet = feet;
+            _hasSafeFeet = false;
+            _safeWorld = null;
+            _recoveryAttempted = false;
+            _nextSafeSample = 0;
             Physics.SyncTransforms();
-            _lastHead = HeadPos;
+            // Fall back to the authored portal position if no nearby capsule-sized floor can be verified.
+            if (TrySpawnLanding(out var arrival, out _)) feet = arrival;
+            else Debug.LogWarning($"[VR safety] Portal arrival not validated at {feet:F3}.");
+            PlaceBody(feet);
         }
     }
 }

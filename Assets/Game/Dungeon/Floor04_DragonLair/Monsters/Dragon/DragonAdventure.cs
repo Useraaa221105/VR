@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -40,6 +40,8 @@ namespace Podz
 
         float fightSeconds, checkpoint;
         bool fighting, deathPanel;
+        int deathFloor;
+        public bool DeathOpen => deathPanel && panel != null;
         int confirmed = -1;
         Transform panel;
         TextMesh warning;
@@ -303,13 +305,35 @@ namespace Podz
 
         public void ShowDeath()
         {
-            deathPanel=true;
+            var rig = PlayerRig.I;
+            if (rig == null || DungeonManager.I == null) return;
             BestiaryCard.ForceClose();
-            Open("Попытка окончена","Половина рюкзака потеряна.\nВыбери, где продолжить приключение.");
-            Button("Повторить бой",-.36f,-.34f,()=>Choose(4));
-            Button("Таверна",.36f,-.34f,()=>Choose(0));
+            BackpackView.ClosePanel();
+            Close();
+            deathFloor = DungeonManager.I.Level;
+            deathPanel = true;
+            panel = new GameObject("DeathPanel").transform;
+            panel.SetParent(rig.Cam.transform, false);
+            panel.localPosition = new Vector3(0, -.025f, .85f);
+            HideHud(rig);
+
+            Prim.Cube("Фон", panel, new Vector3(0, 0, .018f), new Vector3(.84f, .39f, .025f),
+                new Color(.045f, .085f, .10f), false);
+            Prim.Text(panel, new Vector3(0, .126f, -.012f), "Попытка окончена", .045f, new Color(1f, .79f, .39f));
+            Prim.Text(panel, new Vector3(0, .064f, -.012f), "Половина рюкзака потеряна", .030f, Color.white);
+            string left = rig.IsXR ? "Левый курок" : "Клавиша 1";
+            string right = rig.IsXR ? "Правый курок" : "Клавиша 2";
+            Prim.Text(panel, new Vector3(-.2f, -.035f, -.012f), left, .030f, new Color(.64f, .92f, .84f));
+            Prim.Text(panel, new Vector3(.2f, -.035f, -.012f), right, .030f, new Color(.64f, .92f, .84f));
+            Prim.Text(panel, new Vector3(-.2f, -.094f, -.012f), deathFloor == 4 ? "Повторить бой" : "Повторить этаж", .032f, Color.white);
+            Prim.Text(panel, new Vector3(.2f, -.094f, -.012f), "В таверну", .032f, Color.white);
+            Prim.OnTop(panel);
         }
 
+        public void ChooseDeathAction(bool retry)
+        {
+            if (DeathOpen) Choose(retry ? deathFloor : 0);
+        }
         void Choose(int level)
         {
             var d=DungeonManager.I;

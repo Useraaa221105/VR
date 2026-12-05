@@ -47,12 +47,18 @@ namespace Podz
 #if UNITY_ANDROID && !UNITY_EDITOR
             Mode = LaunchMode.Standalone;
 #elif UNITY_EDITOR_WIN
-            if (!HasArgument("-podz-desktop") && UnityEditor.EditorUserBuildSettings.activeBuildTarget == UnityEditor.BuildTarget.StandaloneWindows64 &&
-                (HasArgument("-podz-vr") || UnityEditor.EditorPrefs.GetBool("PodzVrLink", false)))
-                Mode = LaunchMode.Link;
-            else if (!HasArgument("-podz-desktop") && (HasArgument("-podz-simulator") ||
-                (!Application.isBatchMode && UnityEditor.EditorPrefs.GetBool("PodzVrSimulator", false))))
-                Mode = LaunchMode.Simulator;
+            if (!HasArgument("-podz-desktop"))
+            {
+                bool windows = UnityEditor.EditorUserBuildSettings.activeBuildTarget == UnityEditor.BuildTarget.StandaloneWindows64;
+                if (windows && HasArgument("-podz-vr"))
+                    Mode = LaunchMode.Link;
+                else if (HasArgument("-podz-simulator"))
+                    Mode = LaunchMode.Simulator;
+                else if (windows && UnityEditor.EditorPrefs.GetBool("PodzVrLink", false))
+                    Mode = LaunchMode.Link;
+                else if (!Application.isBatchMode && UnityEditor.EditorPrefs.GetBool("PodzVrSimulator", false))
+                    Mode = LaunchMode.Simulator;
+            }
 #elif UNITY_STANDALONE_WIN
             if (HasArgument("-podz-vr")) Mode = LaunchMode.Link;
 #endif

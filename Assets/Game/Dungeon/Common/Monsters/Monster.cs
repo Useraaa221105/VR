@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Podz
@@ -134,6 +134,38 @@ namespace Podz
         public abstract void OnHit(HitInfo h, Zone zone);
         public virtual void OnGrab(MonsterGrabPoint p, HandController hand) { }
         public virtual void OnGrabRelease(MonsterGrabPoint p, HandController hand, bool pulled) { }
+        protected virtual bool FinishAttackWithoutSight => false;
+
+        public string LastHuntDecision { get; private set; }
+        string lastLoggedHuntDecision;
+        float nextHuntLog, muteRefusalUntil;
+
+        internal void ReportHuntHit(HitInfo hit, string reason, string hint = null, bool accepted = false)
+        {
+            LastHuntDecision = reason;
+            if ((Debug.isDebugBuild || XRIn.Diagnostics) &&
+                (lastLoggedHuntDecision != reason || Time.unscaledTime >= nextHuntLog))
+            {
+                lastLoggedHuntDecision = reason;
+                nextHuntLog = Time.unscaledTime + .45f;
+                Debug.Log($"[Hunt] {name} state={State} tool={hit.Type} target={hit.Collider?.name ?? "-"} speed={hit.Speed:F2} result={(accepted ? "accepted" : "rejected")} reason={reason}");
+            }
+            if (hint != null && (accepted || Time.unscaledTime >= muteRefusalUntil)) Hints.Show(hint, accepted ? HintPri.Window : HintPri.Error, 1.5f);
+            if (!accepted) return;
+            muteRefusalUntil = Time.unscaledTime + .28f;
+            Sfx.Play(SfxId.Hit, hit.Point, .38f);
+            var color = new Color(.93f, .79f, .32f);
+            var spark = Prim.Sphere("HuntImpact", null, hit.Point, Vector3.one * .075f, color);
+            Prim.SetEmission(spark.GetComponent<Renderer>(), color);
+            Destroy(spark, .16f);
+        }
+
+        protected void RuinFromHit(HitInfo hit, string reason, string message)
+        {
+            ReportHuntHit(hit, reason);
+            Ruin(message);
+        }
+
         protected virtual void OnPlayerDied() { CancelAttack(); }
         protected virtual void CancelAttack()
         {
@@ -162,7 +194,7 @@ namespace Podz
             if (IsAttackState(State))
             {
                 // Дракон завершает ограниченную атаку за укрытием; сам урон всё равно проверяет LOS.
-                if (!CanSeePlayer(16f) && State != "На лице" && Kind != MonsterKind.Dragon) { CancelAttack(); return; }
+                if (!FinishAttackWithoutSight && !CanSeePlayer(16f) && State != "На лице" && Kind != MonsterKind.Dragon) { CancelAttack(); return; }
                 if (!AttackGate.Request(this)) { CancelAttack(); return; }
             }
             // Ждущие не являются физической стеной; попадания/ручной захват работают и по trigger.

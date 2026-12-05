@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -89,11 +89,11 @@ namespace Podz.EditorTools
                 a.leftLeg=BootedLeg(root.transform,-1);a.rightLeg=BootedLeg(root.transform,1);
 
                 a.sockets=new HunterAvatar.Socket[5];
-                var poses=new[]{new Vector3(-.315f,.03f,.025f),new Vector3(-.315f,.20f,-.27f),new Vector3(.315f,.03f,.028f),new Vector3(.03f,-.002f,-.24f),new Vector3(.18f,-.12f,-.345f)};
-                var titles=new[]{"Лопатка — слева","Сачок — левое плечо","Тесак — справа","Молоток — пояс сзади","Щит — за спиной"};
+                var poses=new[]{new Vector3(-.315f,.03f,.025f),new Vector3(-.15f,-.41f,-.11f),new Vector3(.315f,.03f,.028f),new Vector3(.03f,-.002f,-.24f),new Vector3(.425f,-.12f,-.245f)};
+                var titles=new[]{"Лопатка — слева","Сачок — слева за поясом","Тесак — справа","Молоток — пояс сзади","Щит — за спиной"};
                 for(int i=0;i<5;i++){
                     var t=Node(titles[i],i==1||i==4?a.chest:a.waist,poses[i]);
-                    t.localRotation=i==4?Quaternion.Euler(0,180,0):i==1?Quaternion.Euler(75,0,-12):Quaternion.Euler(90,0,0);
+                    t.localRotation=i==4?Quaternion.Euler(0,145,0):i==1?Quaternion.Euler(-54,285,-15):Quaternion.Euler(90,0,0);
                     a.sockets[i]=new HunterAvatar.Socket{tool=(ToolType)i,mount=t};
                     Part("Кожаная петля",t,new Vector3(0,0,.026f),new Vector3(.095f,.065f,.115f),hide,default,true);
                 }
@@ -117,13 +117,13 @@ namespace Podz.EditorTools
             string key=side<0?"Левая":"Правая";
             var arm=new HunterAvatar.Hand();
             arm.upper=Node(key+" — плечо",root,new Vector3(side*.28f,1.25f,0));
-            Part("Рукав",arm.upper,new Vector3(0,.025f,0),new Vector3(.153f,.34f,.17f),coat);
+            Part("Рукав",arm.upper,new Vector3(0,.025f,0),new Vector3(.140f,.34f,.154f),coat);
             arm.elbow=Node(key+" — локоть",root,new Vector3(side*.31f,1.14f,0));
-            Part("Сгиб рукава",arm.elbow,Vector3.zero,new Vector3(.136f,.147f,.145f),shade);
+            Part("Сгиб рукава",arm.elbow,Vector3.zero,new Vector3(.120f,.147f,.129f),shade);
             arm.lower=Node(key+" — предплечье",root,new Vector3(side*.35f,1.03f,0));
-            Part("Рукав с локтем",arm.lower,new Vector3(0,-.025f,0),new Vector3(.134f,.32f,.144f),shade);
-            Part("Наруч",arm.lower,new Vector3(0,.046f,.008f),new Vector3(.14f,.22f,.153f),hide,default,true);
-            Part("Окантовка наруча",arm.lower,new Vector3(0,.123f,0),new Vector3(.144f,.053f,.15f),edge);
+            Part("Рукав с локтем",arm.lower,new Vector3(0,-.025f,0),new Vector3(.117f,.32f,.126f),shade);
+            Part("Наруч",arm.lower,new Vector3(0,.046f,.008f),new Vector3(.123f,.22f,.134f),hide,default,true);
+            Part("Окантовка наруча",arm.lower,new Vector3(0,.123f,0),new Vector3(.126f,.053f,.133f),edge);
             arm.wrist=Node(key+" кисть",root,new Vector3(side*.39f,.94f,.035f));
             arm.palm=Node("Ладонь",arm.wrist,Vector3.zero);
             Part("Кожаная перчатка",arm.palm,new Vector3(0,0,.012f),new Vector3(.086f,.055f,.094f),hide);
