@@ -58,6 +58,8 @@ namespace Podz
             }
             else
             {
+                _validTrackedPose = false;
+                _untrackedGrip = false;
                 transform.SetParent(_rig.Cam.transform, false);
                 _deskRest = IsLeft ? new Vector3(-0.24f, -0.26f, 0.42f) : new Vector3(0.22f, -0.25f, 0.4f);
                 transform.localPosition = _deskRest;
@@ -67,21 +69,32 @@ namespace Podz
             if (!xr && _equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
         }
 
+        bool _validTrackedPose, _untrackedGrip;
+        internal bool TrackingAvailable => !_xr || _validTrackedPose;
+
         public void UpdatePose()
         {
             if (!_xr) return;
-            if (XRIn.Pose(Node, out var p, out var r))
+            bool valid = XRIn.Pose(Node, out var p, out var r);
+            if (valid) transform.SetLocalPositionAndRotation(p, r);
+            if (_validTrackedPose == valid) return;
+
+            _validTrackedPose = valid;
+            for (int i = 0; i < _pos.Length; i++)
             {
-                transform.localPosition = p;
-                transform.localRotation = r;
+                _pos[i] = transform.position;
+                _t[i] = Time.time;
             }
+            Velocity = Vector3.zero;
+            HeldTool?.ResetHitTracking();
+            VrMotionDiagnostics.Item(_rig, valid ? "hand-tracking-valid" : "hand-tracking-invalid", this, Held);
         }
 
         void Update()
         {
             if (_xr) { UpdatePose(); XRUpdate(); }
             else if (!IsLeft) DesktopUpdate();
-            TrackVelocity();
+            if (TrackingAvailable) TrackVelocity();
         }
 
         void TrackVelocity()
@@ -97,14 +110,27 @@ namespace Podz
         // ================= XR =================
         void XRUpdate()
         {
-            _grip.Update(XRIn.Grip(Node) > 0.6f);
+            bool grip = XRIn.Grip(Node) > 0.6f;
+            if (!TrackingAvailable)
+            {
+                if (grip && !_untrackedGrip)
+                    VrMotionDiagnostics.Item(_rig, "grip-denied", this, Held, reason: "tracking-invalid");
+                _untrackedGrip = grip;
+                return;
+            }
+            _untrackedGrip = false;
+            _grip.Update(grip);
             _trig.Update(XRIn.Trigger(Node) > 0.6f);
             if (_rig.Health.IsDead || DragonAdventure.I?.DeathOpen == true)
             {
                 if (_trig.Down) DragonAdventure.I?.ChooseDeathAction(IsLeft);
                 return;
             }
-            if (_grip.Down && !DTime.Paused) TryGrabNear();
+            if (_grip.Down)
+            {
+                if (DTime.Paused) VrMotionDiagnostics.Item(_rig, "grip-denied", this, Held, reason: "paused");
+                else TryGrabNear();
+            }
             if (_grip.Up && Held != null)
                 ReleaseFromGrip(XRIn.Grip(OtherHand.Node) > .6f);
             UpdateEquipmentCue();
@@ -159,12 +185,12 @@ namespace Podz
 
         HandController OtherHand => IsLeft ? _rig.Right : _rig.Left;
 
-        bool CanSupport(Tool cleaver)
+        internal bool CanSupport(Tool cleaver)
         {
             // Same free-hand and handle criteria used by DragonFinisher. The supporting hand
             // stays free in Held until ownership actually changes.
             return cleaver != null && cleaver.Type == ToolType.Cleaver && cleaver.Holder == OtherHand &&
-                   Held == null && !ElixirOut &&
+                   TrackingAvailable && OtherHand.TrackingAvailable && Held == null && !ElixirOut &&
                    Vector3.Distance(transform.position, cleaver.transform.TransformPoint(new Vector3(0, 0, -.035f))) < .16f;
         }
 
@@ -172,15 +198,15 @@ namespace Podz
         {
             var tool = HeldTool;
             var other = OtherHand;
-            if (otherGripHeld && other.CanSupport(tool) && tool.TryTransferGrip(other))
+            if (otherGripHeld && other.CanSupport(tool))
             {
-                Held = null;
-                return;
+                VrMotionDiagnostics.Item(_rig, "transfer-release", this, tool);
+                if (tool.TryTransferGrip(other)) { Held = null; return; }
             }
             Release(Velocity);
         }
 
-        IGrabbable NearbyEquipment(out Vector3 target)
+        IGrabbable NearbyEquipment(out Vector3 target, out bool ambiguous)
         {
             IGrabbable closest = null;
             Vector3 position = default;
@@ -206,10 +232,21 @@ namespace Podz
 
             var bag = BackpackView.I;
             if (bag != null && bag.CanGrab(this))
-                Consider(bag, bag.NearestGrabPoint(transform.position), BackpackView.ShoulderReach);
+            {
+                var point = bag.NearestGrabPoint(transform.position);
+                float distance = Vector3.Distance(transform.position, point);
+                // The bag and a tool compete by distance. The tool-to-tool ambiguity threshold remains unchanged.
+                if (distance < BackpackView.GrabReach && distance <= best)
+                {
+                    target = point;
+                    ambiguous = false;
+                    return bag;
+                }
+            }
 
             target = position;
-            return second - best < EquipSeparation ? null : closest;
+            ambiguous = second - best < EquipSeparation;
+            return ambiguous ? null : closest;
         }
 
         void UpdateEquipmentCue()
@@ -225,9 +262,13 @@ namespace Podz
             }
             else if (Held == null && !ElixirOut && !CanSupport(OtherHand.HeldTool))
             {
-                var equipment = NearbyEquipment(out target);
+                var equipment = NearbyEquipment(out target, out _);
                 if (equipment is Tool tool) label = "Взять · " + Tools.Name(tool.Type);
-                else if (equipment is BackpackView) label = "Взять · рюкзак";
+                else if (equipment is BackpackView)
+                {
+                    target = transform.position + Vector3.up * .025f;
+                    label = "Grip · рюкзак";
+                }
             }
 
             if (label == null)
@@ -254,7 +295,20 @@ namespace Podz
 
         void TryGrabNear()
         {
-            if (Held != null || CanSupport(OtherHand.HeldTool)) return;
+            if (Held != null)
+            {
+                VrMotionDiagnostics.Item(_rig, "grip-denied", this, Held, reason: "hand-occupied");
+                VrMotionDiagnostics.BackpackChoice(_rig, this, null, "hand-occupied");
+                return;
+            }
+            var supported = OtherHand.HeldTool;
+            if (CanSupport(supported))
+            {
+                VrMotionDiagnostics.BackpackChoice(_rig, this, supported, "cleaver-support");
+                VrMotionDiagnostics.Item(_rig, "grip-support", this, supported,
+                    supported.transform.TransformPoint(new Vector3(0, 0, -.035f)));
+                return;
+            }
             int n = Physics.OverlapSphereNonAlloc(transform.position, 0.13f, _cols, ~0, QueryTriggerInteraction.Collide);
             MonsterGrabPoint face = null;
             float faceDistance = float.MaxValue;
@@ -265,55 +319,84 @@ namespace Podz
                 float distance = (transform.position - point.transform.position).sqrMagnitude;
                 if (distance < faceDistance) { face = point; faceDistance = distance; }
             }
-            if (face != null) { Grab(face); return; }
+            if (face != null)
+            {
+                VrMotionDiagnostics.BackpackChoice(_rig, this, face, "face-grip");
+                GrabAt(face, face.transform.position);
+                return;
+            }
 
-            var equipment = NearbyEquipment(out _);
+            var equipment = NearbyEquipment(out var equipmentPoint, out var ambiguous);
             if (equipment != null)
             {
-                Grab(equipment);
+                VrMotionDiagnostics.BackpackChoice(_rig, this, equipment, equipment is BackpackView ? "bag-zone" : "tool-mount");
+                GrabAt(equipment, equipmentPoint);
                 return;
             }
 
             // Loose tools, loot and the original interaction targets still use their colliders.
             IGrabbable best = null;
             float bd = float.MaxValue;
+            var hitPoint = transform.position;
+            IGrabbable unavailable = null;
             for (int i = 0; i < n; i++)
             {
                 var g = _cols[i].GetComponentInParent<IGrabbable>();
-                if (g == null || !g.CanGrab(this)) continue;
+                if (g == null) continue;
+                if (!g.CanGrab(this)) { unavailable ??= g; continue; }
                 if (g is BackpackView || (g is Tool parked && parked.IsHome && _rig.Tools.ContainsValue(parked))) continue;
-                float d = Vector3.Distance(_cols[i].ClosestPoint(transform.position), transform.position);
-                if (d < bd) { bd = d; best = g; }
+                var point = _cols[i].ClosestPoint(transform.position);
+                float d = Vector3.Distance(point, transform.position);
+                if (d < bd) { bd = d; best = g; hitPoint = point; }
             }
-            if (best != null) Grab(best);
+            string reason = best != null ? "loose-object" :
+                ambiguous ? "ambiguous-mounts" : unavailable != null ? "item-unavailable" : "no-target";
+            VrMotionDiagnostics.BackpackChoice(_rig, this, best, reason);
+            if (best != null) GrabAt(best, hitPoint);
+            else VrMotionDiagnostics.Item(_rig, "grip-denied", this, unavailable, reason: reason);
         }
 
         bool TryPressNear()
         {
             int n = Physics.OverlapSphereNonAlloc(transform.position, 0.1f, _cols, ~0, QueryTriggerInteraction.Collide);
+            Pressable nearest = null;
+            float best = float.PositiveInfinity;
             for (int i = 0; i < n; i++)
             {
                 var p = _cols[i].GetComponentInParent<Pressable>();
-                if (p != null && p.Interactable) { p.Press(); return true; }
+                if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p)) continue;
+                if (!DebugOverlay.VrMenuOpen) { p.Press(); return true; }
+
+                float distance = (_cols[i].ClosestPoint(transform.position) - transform.position).sqrMagnitude;
+                if (distance >= best) continue;
+                nearest = p;
+                best = distance;
             }
-            return false;
+            if (nearest == null) return false;
+            nearest.Press();
+            return true;
         }
 
         // ================= общие =================
-        public void Grab(IGrabbable g)
+        public void Grab(IGrabbable g) => GrabAt(g, null);
+
+        void GrabAt(IGrabbable g, Vector3? point)
         {
             if (g == null || !g.CanGrab(this)) return;
             if (Held != null) Release(Vector3.zero);
             if (ElixirOut) ShowElixir(false);
             Held = g;
             g.Grab(this);
+            if (Held == g) VrMotionDiagnostics.Item(_rig, "grab", this, g, point);
         }
 
         public void Release(Vector3 v)
         {
             var g = Held;
             Held = null;
-            if (g != null && (g as Object) != null) g.Release(this, v);
+            if (g == null || (g as Object) == null) return;
+            VrMotionDiagnostics.Item(_rig, "release", this, g);
+            g.Release(this, v);
         }
 
         /// <summary>Отпустить без броска (телепорт, смерть монстра и т.п.). Инструменты возвращаются в кобуру.</summary>
@@ -322,6 +405,7 @@ namespace Podz
             var g = Held;
             Held = null;
             if (g == null || (g as Object) == null) return;
+            VrMotionDiagnostics.Item(_rig, "force-release", this, g);
             if (g is Tool tool) tool.ReturnHome();
             else g.Release(this, Vector3.zero);
         }

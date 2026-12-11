@@ -159,10 +159,9 @@ namespace Podz
             var a=rig.Left;var b=rig.Right;
             var cleaver=a.HeldTool!=null && a.HeldTool.Type==ToolType.Cleaver?a.HeldTool:b.HeldTool;
             bool supportLeft=cleaver!=null && cleaver.Type==ToolType.Cleaver && cleaver.Holder==b &&
-                (rig.IsXR ? a.Held==null && !a.ElixirOut && XRIn.Grip(a.Node)>.6f && Vector3.Distance(a.transform.position,cleaver.transform.TransformPoint(new Vector3(0,0,-.035f)))<.16f :
+                (rig.IsXR ? XRIn.Grip(a.Node)>.6f && a.CanSupport(cleaver) :
                  cleaver.GetComponent<DragonFinisher>() is DragonFinisher f && f.DesktopStroke);
-            bool supportRight=rig.IsXR && cleaver!=null && cleaver.Type==ToolType.Cleaver && cleaver.Holder==a &&
-                b.Held==null && !b.ElixirOut && XRIn.Grip(b.Node)>.6f && Vector3.Distance(b.transform.position,cleaver.transform.TransformPoint(new Vector3(0,0,-.035f)))<.16f;
+            bool supportRight=rig.IsXR && XRIn.Grip(b.Node)>.6f && b.CanSupport(cleaver);
             float leftGrip=rig.IsXR?XRIn.Grip(a.Node):0, rightGrip=rig.IsXR?XRIn.Grip(b.Node):0;
             Pose(rig.Feet,rig.Cam.transform, a.transform,b.transform,leftGrip,rightGrip,
                  rig.IsXR?XRIn.Trigger(a.Node):0,rig.IsXR?XRIn.Trigger(b.Node):0,
@@ -270,6 +269,12 @@ namespace Podz
             float rigYaw = rig != null ? rig.transform.eulerAngles.y : lastRigYaw;
             yaw += Mathf.DeltaAngle(lastRigYaw, rigYaw);
             lastRigYaw = rigYaw;
+            // A stationary glance turns the head. Equipment keeps the torso heading until the rig turns or walks.
+            if (rig != null && rig.IsXR && pace <= .25f)
+            {
+                turningBody = false;
+                return;
+            }
             var flat = Vector3.ProjectOnPlane(eyes.forward, Vector3.up);
             if (flat.sqrMagnitude < .08f) return;
             float target = Quaternion.LookRotation(flat).eulerAngles.y;

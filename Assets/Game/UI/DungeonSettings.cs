@@ -34,9 +34,7 @@ namespace Podz
             _i = template != null && template._toggle != null && template._close != null
                 ? Instantiate(template) : BuildVisual();
             SavedDungeonAssets.RestoreText(_i.gameObject);
-            var facing = cam.forward;
-            facing.y = Mathf.Clamp(facing.y, -.35f, .35f);
-            facing.Normalize();
+            var facing = Prim.PanelForward(cam, PlayerRig.I.transform, .35f);
             _i.transform.position = cam.position + facing * 1.35f;
             _i.transform.rotation = Quaternion.LookRotation(facing, Vector3.up);
             var panel = _i;

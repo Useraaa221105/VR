@@ -8,8 +8,7 @@ namespace Podz
         public static bool XR => PlayerRig.I?.IsXR == true;
         public static string ForMode(string desktop, string vr) => XR ? vr : desktop;
 
-        public static bool DeveloperKeys { get; } =
-            System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg == "-podz-debug-ui");
+        public static bool DeveloperKeys => DebugOverlay.TestMode;
     }
 
     public enum HintPri { Tutorial = 0, Action = 1, Window = 2, Error = 3, Danger = 4 }

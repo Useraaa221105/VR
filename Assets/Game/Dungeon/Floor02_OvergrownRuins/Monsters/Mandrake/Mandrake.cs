@@ -122,7 +122,7 @@ namespace Podz
 
         public override void OnGrab(MonsterGrabPoint p, HandController hand)
         {
-            if (hand == null || hand.Held != p) return;
+            if (hand == null || !ReferenceEquals(hand.Held, p)) return;
             if (p == _leaves && (State == "Спит" || State == "Настороже"))
             {
                 _leafHand = hand;
@@ -151,7 +151,7 @@ namespace Podz
                 if (Dead) return;
                 if (State == "Срезана") { ReportHuntHit(h, "grab-window", "Вытяни открытый корень"); return; }
                 if (h.Speed < 1.5f) { ReportHuntHit(h, "too-slow", "Размахнись сильнее перед срезом"); return; }
-                if (State != "Схвачена" || !_leaves.Held || _leafHand == null || _leafHand.Held != _leaves)
+                if (State != "Схвачена" || !_leaves.Held || _leafHand == null || !ReferenceEquals(_leafHand.Held, _leaves))
                 {
                     RuinFromHit(h, "leaves-not-held", "Сначала схвати листья свободной рукой");
                     return;
@@ -159,7 +159,7 @@ namespace Podz
                 if (_leaves.PullUp > .25f) { Scream(Dmg.MandrakePulled); RuinFromHit(h, "leaves-pulled", "Не выдёргивай листья до среза"); return; }
                 if (StateTime >= holdTime) { ReportHuntHit(h, "window-closed"); ExpireGrip(); return; }
                 var cutter = h.Tool != null ? h.Tool.Holder : null;
-                if (cutter == null || cutter == _leafHand || cutter.Held != h.Tool)
+                if (cutter == null || cutter == _leafHand || !ReferenceEquals(cutter.Held, h.Tool))
                 { ReportHuntHit(h, "wrong-hand", "Держи листья одной рукой, режь другой"); return; }
                 if (!h.Horizontal) { ReportHuntHit(h, "wrong-direction", "Режь горизонтально в любую сторону"); return; }
                 if (!h.Edge) { ReportHuntHit(h, "wrong-edge", "Режь лезвием, не плашмя"); return; }

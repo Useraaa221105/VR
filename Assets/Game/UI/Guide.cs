@@ -22,7 +22,7 @@ namespace Podz
         public string Objective { get; private set; } = "";
         public bool RecipeCardVisible => _card != null && _card.gameObject.activeSelf;
         public string RecipeCardText => _cardText != null ? _cardText.text : "";
-        public static bool God;
+        public static bool God { get; internal set; }
         public readonly Tutorial Tutorial = new Tutorial();
 
         [SerializeField] TextMesh _objective, _cardText;
@@ -262,7 +262,6 @@ namespace Podz
                 else { _objective.gameObject.SetActive(true); _objBg.gameObject.SetActive(true); }
             }
             if (card) return;
-            if (God) P.Health.ResetAll();
             Tutorial.Tick();
             Objective = Tutorial.Active ? $"ОБУЧЕНИЕ {Tutorial.Step + 1}/{Tutorial.Texts.Length}: {Tutorial.Current}" : "ЗАДАЧА: " + ComputeObjective();
             if (Tools.InDungeon && !HintsToggle.On) Objective = "";
@@ -456,30 +455,21 @@ namespace Podz
         void Cheats()
         {
             if (!ControlHints.DeveloperKeys || ControlHints.XR || GameFlow.I?.TavernPreview == true) return;
-            if (DIn.Down(Key.F7)) DemoKit();
-            if (DIn.Down(Key.F8)) { God = !God; Hints.Show(God ? "Бессмертие включено (F8)" : "Бессмертие выключено", HintPri.Action); }
-            if (DIn.Down(Key.F10) && DungeonManager.I != null)
-            {
-                var dm = DungeonManager.I;
-                int next = dm.InDungeon ? Mathf.Min(4, dm.Level + 1) : 1;
-                DemoKit(false);
-                dm.Enter(next);
-            }
             if (DIn.Down(Key.F11)) { Tutorial.Skip(); Hints.Show("Обучение пропущено (F11)", HintPri.Action); }
         }
 
         /// <summary>Набор для показа: все инструменты, +1000 монет, по 5 продуктов каждой добычи в леднике.</summary>
         public static void DemoKit(bool announce = true)
         {
-            if (GameFlow.I != null && GameFlow.I.TavernPreview) return;
-            if (PlayerRig.I == null) return;
-            foreach (var t in new[] { ToolType.Cleaver, ToolType.Hammer, ToolType.Shield }) if (!PlayerRig.I.Has(t)) PlayerRig.I.GiveTool(t);
-            if (GameFlow.I != null) { var s = GameFlow.I.Save; s.hasCleaver = s.hasHammer = s.hasShield = true; }
+            if (!DebugOverlay.TestMode || GameFlow.I?.Save == null || GameFlow.I.TavernPreview || PlayerRig.I == null) return;
+            foreach (var t in new[] { ToolType.Spatula, ToolType.Net, ToolType.Cleaver, ToolType.Hammer, ToolType.Shield }) if (!PlayerRig.I.Has(t)) PlayerRig.I.GiveTool(t);
+            var save = GameFlow.I.Save;
+            save.hasCleaver = save.hasHammer = save.hasShield = true;
             if (announce)
             {
                 Wallet.Add(1000);
                 foreach (var id in Items.MonsterItems) Inventory.Fridge.Add(id, 5);
-                Hints.Show("Демо-набор (F7): все инструменты, +1000 монет, ледник полон", HintPri.Window);
+                Hints.Show("Демо-набор: все инструменты, +1000 монет, ледник пополнен", HintPri.Window);
             }
         }
     }
@@ -517,7 +507,7 @@ namespace Podz
         public string Current => Active ? (ControlHints.XR ? VrTexts : Texts)[Step] : "";
         Vector3 _start;
         int _coins0;
-        const string Key = "podz_tutorial_done";
+        static string Key => SaveSystem.ProfilePreference("podz_tutorial_done");
 
         public void Begin()
         {

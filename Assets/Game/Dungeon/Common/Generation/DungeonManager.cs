@@ -35,6 +35,10 @@ namespace Podz
 
         Transform _root;
         FloorLayout _layout;
+        Vector3 _arrival;
+        readonly Dictionary<MonsterKind, SpawnFootprint> _footprints = new Dictionary<MonsterKind, SpawnFootprint>();
+        readonly RaycastHit[] _placementRays = new RaycastHit[32];
+        readonly Collider[] _placementOverlaps = new Collider[32];
         readonly List<Monster> _mine = new List<Monster>();
         // ---- пункт 4: в каждой комнате ≥ 3 монстров, недостающие появляются через 10–15 с из дальнего угла ----
         public const int PerRoom = 3;            // сколько монстров держим в каждой комнате (кроме стартовой)
@@ -215,6 +219,7 @@ namespace Podz
             _layout = FloorGenerator.Build(_root, Origin, b);
             var startRoom = _layout.Rooms[_layout.Start];
             var floorC = new Vector3(startRoom.center.x, Origin.y, startRoom.center.z);
+            _arrival = floorC + Vector3.back;
             Portal.Create(_root, floorC + new Vector3(0, 0, -2.5f), "В таверну", new Color(1f, 0.8f, 0.4f), () => Exit(false));
             var stairsRoom = _layout.Rooms[_layout.Stairs];
             var stairsC = new Vector3(stairsRoom.center.x, Origin.y, stairsRoom.center.z);
@@ -266,7 +271,7 @@ namespace Podz
                 for (int k = 0; k < PerRoom; k++) SpawnInRoom(b, ri, false);
             }
             DungeonArchitecture.SurfaceAll(_root,level);
-            return floorC + new Vector3(0, 0, -1f);
+            return _arrival;
         }
 
         // Только −2: отдельная городская архитектура. Механики портала/двери/монстров прежние.
@@ -274,7 +279,7 @@ namespace Podz
         {
             _layout=FloorGenerator.Build(_root,Origin,b);
             _roomNames.Clear();_roomTypes.Clear();_roomNames.AddRange(OvergrownRuins.Names);_roomTypes.AddRange(OvergrownRuins.Types);
-            var start=RoomCenter(0);var back=start+Vector3.back*2.8f;OvergrownRuins.Reserve(back);
+            var start=RoomCenter(0);_arrival=start+Vector3.back*.8f;var back=start+Vector3.back*2.8f;OvergrownRuins.Reserve(back);
             Portal.Create(_root,back,"В таверну",new Color(.65f,.53f,.32f),()=>Exit(false));
             var door=TransitionDoor.Create(_root,_layout.TransitionEntrance,3,b);door.transform.rotation=Quaternion.LookRotation(_layout.TransitionForward);
             if (!door.UsesSavedAsset) foreach(var n in new[]{"ArchL","ArchR","ArchTop"}){var r=door.transform.Find(n).GetComponent<Renderer>();r.sharedMaterial=OvergrownRuins.Stone;r.SetPropertyBlock(null);}
@@ -296,7 +301,7 @@ namespace Podz
             if (!darts.UsesSavedVisual) OvergrownRuins.DartWallVisual(_root,RoomCenter(2)+new Vector3(-7.87f,0,-1.8f));
             ElixirsOnFloor=UnityEngine.Random.Range(2,4);for(int k=0;k<ElixirsOnFloor;k++){var p=OvergrownRuins.Point(new[]{1,4,6}[k]);ElixirPickup.Create(_root,p);OvergrownRuins.Reserve(p);}
             Physics.SyncTransforms();for(int ri=1;ri<8;ri++)for(int k=0;k<PerRoom;k++)SpawnInRoom(b,ri,false);
-            return start+Vector3.back*.8f;
+            return _arrival;
         }
 
         // Только −1: штатные портал, дверь, лечение, ловушки и спавн; без старого greybox-декора.
@@ -306,6 +311,7 @@ namespace Podz
             _roomNames.Clear(); _roomTypes.Clear();
             _roomNames.AddRange(UpperCaves.Names); _roomTypes.AddRange(UpperCaves.Types);
             var start = RoomCenter(0);
+            _arrival = start + Vector3.back * .8f;
             var back = start + new Vector3(0,0,-2.6f);
             UpperCaves.Reserve(back);
             Portal.Create(_root,back,"В таверну",new Color(.65f,.53f,.32f),()=>Exit(false));
@@ -335,7 +341,7 @@ namespace Podz
             for(int k=0;k<ElixirsOnFloor;k++){var p=UpperCaves.Point(new[]{1,2,4}[k]);ElixirPickup.Create(_root,p);UpperCaves.Reserve(p);}
             Physics.SyncTransforms();
             for(int ri=1;ri<8;ri++)for(int k=0;k<PerRoom;k++)SpawnInRoom(b,ri,false);
-            return start+Vector3.back*.8f;
+            return _arrival;
         }
         static GameObject UpperStone(string name,Transform parent,Vector3 pos,Vector3 size){var g=Prim.Cube(name,parent,pos,size,Color.white);var r=g.GetComponent<Renderer>();r.sharedMaterial=CavePrototype.Rock;r.SetPropertyBlock(null);return g;}
 
@@ -458,7 +464,14 @@ namespace Podz
             room.min = new Vector3(room.min.x, Origin.y, room.min.z);
             var kind = Level >= 4 ? MonsterKind.Dragon : (UnityEngine.Random.value < 0.5f ? b.A : b.B);
             if (kind == MonsterKind.Dragon) { Hints.Show("В логове дракон уже есть", HintPri.Error); return; }
-            var m = Spawn(kind, new Vector3(pos.x, Origin.y, pos.z), room, Quaternion.LookRotation(-f).eulerAngles.y);
+            pos.y = Origin.y;
+            if (!TryPlaceMonster(pos, kind, out pos))
+            {
+                Hints.Show("Отладка: перед игроком нет свободного места", HintPri.Error);
+                return;
+            }
+            room.min = new Vector3(room.min.x, pos.y, room.min.z);
+            var m = Spawn(kind, pos, room, Quaternion.LookRotation(-f).eulerAngles.y);
             Hints.Show($"Отладка: создан {m.name}. Реестр: {MonsterRegistry.AliveCount}", HintPri.Action);
         }
 
@@ -468,6 +481,178 @@ namespace Podz
             var fav = ri < _roomTypes.Count ? RoomTypes.Favorite(Level, _roomTypes[ri]) : null;
             if (fav.HasValue && UnityEngine.Random.value < 0.75f) kind = fav.Value;
             return kind;
+        }
+
+        struct SpawnFootprint
+        {
+            public float Radius, Top;
+        }
+
+        SpawnFootprint Footprint(MonsterKind kind)
+        {
+            if (_footprints.TryGetValue(kind, out var cached)) return cached;
+            var f = kind switch
+            {
+                MonsterKind.Slime => new SpawnFootprint { Radius = .33f, Top = .50f },
+                MonsterKind.Mushroom => new SpawnFootprint { Radius = .43f, Top = .72f },
+                MonsterKind.Mandrake => new SpawnFootprint { Radius = .40f, Top = .72f },
+                MonsterKind.Basilisk => new SpawnFootprint { Radius = .66f, Top = 1.9f },
+                MonsterKind.Armor => new SpawnFootprint { Radius = .66f, Top = 2.0f },
+                _ => new SpawnFootprint { Radius = .52f, Top = .88f },
+            };
+            var prefab = SavedMonsters?.Get(kind);
+            if (prefab != null)
+            {
+                foreach (var col in prefab.GetComponentsInChildren<Collider>(true))
+                {
+                    Bounds bounds;
+                    if (col is BoxCollider box) bounds = new Bounds(box.center, box.size);
+                    else if (col is SphereCollider sphere) bounds = new Bounds(sphere.center, Vector3.one * (sphere.radius * 2f));
+                    else if (col is CapsuleCollider cap)
+                    {
+                        var dimensions = Vector3.one * (cap.radius * 2f);
+                        dimensions[cap.direction] = Mathf.Max(cap.height, cap.radius * 2f);
+                        bounds = new Bounds(cap.center, dimensions);
+                    }
+                    else if (col is MeshCollider mesh && mesh.sharedMesh != null) bounds = mesh.sharedMesh.bounds;
+                    else continue;
+
+                    var matrix = prefab.transform.worldToLocalMatrix * col.transform.localToWorldMatrix;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        var v = matrix.MultiplyPoint3x4(new Vector3(
+                            (i & 1) == 0 ? bounds.min.x : bounds.max.x,
+                            (i & 2) == 0 ? bounds.min.y : bounds.max.y,
+                            (i & 4) == 0 ? bounds.min.z : bounds.max.z));
+                        f.Radius = Mathf.Max(f.Radius, new Vector2(v.x, v.z).magnitude);
+                        f.Top = Mathf.Max(f.Top, v.y);
+                    }
+                }
+            }
+            f.Radius += .025f;
+            _footprints.Add(kind, f);
+            return f;
+        }
+
+        static Vector2 Horizontal(Vector3 v) => new Vector2(v.x, v.z);
+
+        internal bool BlocksPortalStep(MonsterKind kind, Vector3 from, Vector3 to)
+        {
+            if (!InDungeon || Level < 1 || Level > 3 || _root == null || kind == MonsterKind.Dragon) return false;
+            float radius = Footprint(kind).Radius;
+            foreach (var portal in Portal.All)
+            {
+                if (portal == null || !portal.transform.IsChildOf(_root)) continue;
+                float reach = portal.ActivationRadius + .45f + radius;
+                var origin = Horizontal(from - portal.transform.position);
+                var end = Horizontal(to - portal.transform.position);
+                float limit = reach * reach;
+                if (origin.sqrMagnitude < limit)
+                {
+                    // A monster placed here by another interaction can leave the protected area.
+                    if (end.sqrMagnitude <= origin.sqrMagnitude) return true;
+                    continue;
+                }
+                var delta = end - origin;
+                float t = Mathf.Clamp01(-Vector2.Dot(origin, delta) / Mathf.Max(delta.sqrMagnitude, .000001f));
+                if ((origin + delta * t).sqrMagnitude < limit) return true;
+            }
+            return false;
+        }
+
+        bool TryPlacementGround(Vector3 point, out float y)
+        {
+            int n = Physics.RaycastNonAlloc(point + Vector3.up * .22f, Vector3.down, _placementRays,
+                .45f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            y = float.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                var hit = _placementRays[i];
+                var t = hit.collider.transform;
+                if (!t.IsChildOf(_root) || MonsterCache.TryGetMonster(hit.collider, out _) ||
+                    hit.normal.y < .65f || Mathf.Abs(hit.point.y - point.y) > .14f) continue;
+                y = Mathf.Max(y, hit.point.y);
+            }
+            return !float.IsNegativeInfinity(y);
+        }
+
+        bool TryPlaceMonster(Vector3 point, MonsterKind kind, out Vector3 grounded)
+        {
+            grounded = point;
+            var f = Footprint(kind);
+            if (BlocksPortalStep(kind, point, point) ||
+                Horizontal(point - _arrival).sqrMagnitude < (.85f + f.Radius) * (.85f + f.Radius) ||
+                !TryPlacementGround(point, out float y)) return false;
+
+            float support = f.Radius * .70f;
+            if (!TryPlacementGround(point + Vector3.right * support, out _) ||
+                !TryPlacementGround(point - Vector3.right * support, out _) ||
+                !TryPlacementGround(point + Vector3.forward * support, out _) ||
+                !TryPlacementGround(point - Vector3.forward * support, out _)) return false;
+
+            foreach (var other in _mine)
+            {
+                if (other == null || other.Dead) continue;
+                float spacing = f.Radius + Footprint(other.Kind).Radius;
+                if (Level == 2) spacing = Mathf.Max(spacing, 1.2f);
+                if (Horizontal(point - other.transform.position).sqrMagnitude < spacing * spacing) return false;
+            }
+
+            grounded.y = y;
+            var half = new Vector3(f.Radius, (f.Top - .04f) * .5f, f.Radius);
+            var center = grounded + Vector3.up * (half.y + .04f);
+            int n = Physics.OverlapBoxNonAlloc(center, half, _placementOverlaps, Quaternion.identity,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = _placementOverlaps[i];
+                if (c.transform.IsChildOf(_root) && !MonsterCache.TryGetMonster(c, out _)) return false;
+            }
+            return n < _placementOverlaps.Length;
+        }
+
+        bool RoomRouteClear(Vector3 from, Vector3 to)
+        {
+            var delta = to - from;
+            delta.y = 0;
+            float length = delta.magnitude;
+            if (length < .05f) return true;
+            int hits = Physics.SphereCastNonAlloc(from + Vector3.up * .40f, .29f, delta / length,
+                _placementRays, length, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits; i++)
+            {
+                var c = _placementRays[i].collider;
+                if (c != null && c.transform.IsChildOf(_root) && !MonsterCache.TryGetMonster(c, out _)) return false;
+            }
+            if (hits == _placementRays.Length) return false;
+            int samples = Mathf.CeilToInt(length / .75f);
+            for (int i = 1; i <= samples; i++)
+                if (!TryPlacementGround(from + delta * (i / (float)samples), out _)) return false;
+            return true;
+        }
+
+        static readonly Vector3[] RouteAnchors =
+        {
+            Vector3.zero, Vector3.right, Vector3.left, Vector3.forward, Vector3.back
+        };
+
+        bool CanReachRoom(Vector3 pos, Bounds room)
+        {
+            var center = new Vector3(room.center.x, pos.y, room.center.z);
+            foreach (var offset in RouteAnchors)
+                if (CanReachAnchor(pos, center + offset * 1.25f) ||
+                    CanReachAnchor(pos, center + offset * 2.5f)) return true;
+            return false;
+        }
+
+        bool CanReachAnchor(Vector3 pos, Vector3 center)
+        {
+            if (RoomRouteClear(pos, center)) return true;
+            // Keep pockets behind walls out of the candidate set, even when the room center is decorated.
+            var xFirst = new Vector3(center.x, pos.y, pos.z);
+            var zFirst = new Vector3(pos.x, pos.y, center.z);
+            return (RoomRouteClear(pos, xFirst) && RoomRouteClear(xFirst, center)) ||
+                (RoomRouteClear(pos, zFirst) && RoomRouteClear(zFirst, center));
         }
 
         /// <summary>Монстр в комнате ri. refill = пополнение: в дальнем от игрока углу, с эффектом «выполз из тени».</summary>
@@ -488,17 +673,24 @@ namespace Podz
                 for (int k = 0; k < 6; k++) cands.Add(new Vector3(UnityEngine.Random.Range(r.min.x + 1.2f, r.max.x - 1.2f), Origin.y, UnityEngine.Random.Range(r.min.z + 1.2f, r.max.z - 1.2f))); // углы заняты — любое свободное место подальше
             }
             else for (int k = 0; k < (Level == 1 ? 40 : Level == 2 ? 40 : 12); k++) cands.Add(new Vector3(UnityEngine.Random.Range(r.min.x + 1.2f, r.max.x - 1.2f), Origin.y, UnityEngine.Random.Range(r.min.z + 1.2f, r.max.z - 1.2f)));
-            foreach (var pos in cands)
+            // Deterministic backup sites keep a crowded room from losing its initial population.
+            if (!refill)
+                for (float x = r.min.x + 1.35f; x < r.max.x - 1.25f; x += .8f)
+                    for (float z = r.min.z + 1.35f; z < r.max.z - 1.25f; z += .8f)
+                        cands.Add(new Vector3(x, Origin.y, z));
+
+            Physics.SyncTransforms();
+            var kind = PickKind(b, ri);
+            foreach (var candidate in cands)
             {
-                if (Level == 1 && !UpperCaves.Free(pos, ri)) continue;
-                if (Level == 2) {
-                    if (!OvergrownRuins.Free(pos,ri)) continue;
-                    bool occupied=false;foreach(var alive in _mine){if(alive==null || alive.Dead)continue;var d=alive.transform.position-pos;d.y=0;if(d.sqrMagnitude<1.44f){occupied=true;break;}}
-                    if(occupied)continue;Physics.SyncTransforms();
-                }
-                if (refill && PlayerRig.I != null && (PlayerRig.I.Feet - pos).magnitude < 4f) continue; // не под носом у игрока
-                if (Physics.CheckSphere(pos + Vector3.up * 0.6f, 0.45f, ~0, QueryTriggerInteraction.Ignore)) continue; // колонна/сундук/монстр
-                var m = Spawn(PickKind(b, ri), pos, room, refill ? Quaternion.LookRotation(new Vector3(r.center.x, 0, r.center.z) - new Vector3(pos.x, 0, pos.z)).eulerAngles.y : UnityEngine.Random.Range(0f, 360f));
+                if (Level == 1 && !UpperCaves.Free(candidate, ri)) continue;
+                if (Level == 2 && !OvergrownRuins.Free(candidate, ri)) continue;
+                if (refill && PlayerRig.I != null && (PlayerRig.I.Feet - candidate).magnitude < 4f) continue;
+                if (!TryPlaceMonster(candidate, kind, out var pos) || !CanReachRoom(pos, r)) continue;
+                var direction = new Vector3(r.center.x - pos.x, 0f, r.center.z - pos.z);
+                float yaw = refill && direction.sqrMagnitude > .0001f ? Quaternion.LookRotation(direction).eulerAngles.y : UnityEngine.Random.Range(0f, 360f);
+                room.min = new Vector3(room.min.x, pos.y, room.min.z);
+                var m = Spawn(kind, pos, room, yaw);
                 _roomOf[m] = ri;
                 if (refill)
                 {

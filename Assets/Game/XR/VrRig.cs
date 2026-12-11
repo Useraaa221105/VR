@@ -139,7 +139,7 @@ namespace Podz
             {
                 var c = hovered[i] as Component;
                 var p = c != null ? c.GetComponent<Pressable>() : null;
-                if (p == null || !p.Interactable) continue;
+                if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p)) continue;
                 XriPresses++;
                 p.Press();
                 return;

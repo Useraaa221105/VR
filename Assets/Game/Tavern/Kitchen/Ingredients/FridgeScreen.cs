@@ -50,7 +50,7 @@ namespace Podz
             bool saved = template != null && template._buttons.Count == Fridge.Order.Length;
             _i = saved ? Instantiate(template) : BuildVisual();
             var go = _i.gameObject;
-            var fwd = cam.forward; fwd.y = Mathf.Clamp(fwd.y, -0.35f, 0.35f); fwd.Normalize();
+            var fwd = Prim.PanelForward(cam, PlayerRig.I.transform, .35f);
             go.transform.position = cam.position + fwd * 0.8f; // ближе, чем полки ледника, — ничего не загораживает
             go.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
             go.transform.localScale = Vector3.one * 0.5f;

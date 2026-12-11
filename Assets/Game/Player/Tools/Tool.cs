@@ -42,7 +42,6 @@ namespace Podz
         const float NetCenter = .88f;
         const float NetRimRadius = .48f;
         const float NetRimHalfWidth = .011f;
-        bool _canHit = true;
         float _brokenUntil, _returnAt = -1;
         const float DropReturnSeconds = 3f;
         Rigidbody _dropBody;
@@ -176,7 +175,7 @@ namespace Podz
                     Part(PrimitiveType.Sphere, "Boss", new Vector3(0, 0, 0.02f), new Vector3(0.14f, 0.14f, 0.06f), col, 0.6f);
                     Box("HandleL", new Vector3(-0.395f, 0, 0.08f), new Vector3(0.05f, 0.1f, 0.03f), new Color(0.3f, 0.2f, 0.1f));
                     Box("HandleR", new Vector3(0.395f, 0, 0.08f), new Vector3(0.05f, 0.1f, 0.03f), new Color(0.3f, 0.2f, 0.1f));
-                    Tip.localPosition = new Vector3(0, 0, 0.1f); _canHit = false;
+                    Tip.localPosition = new Vector3(0, 0, 0.1f);
                     boxC = new Vector3(0, 0, 0.06f); boxS = new Vector3(0.75f, 0.75f, 0.1f); break;
                 case ToolType.Knife: // кухонный нож (кухню не меняем — прежняя форма)
                     Box("Handle", new Vector3(0, 0, 0.05f), new Vector3(0.022f, 0.022f, 0.1f), wood);
@@ -326,7 +325,7 @@ namespace Podz
 
         void LateUpdate()
         {
-            if (Holder == null || !_canHit || (Fader.I != null && Fader.I.Busy))
+            if (Holder == null || !Holder.TrackingAvailable || Type == ToolType.Shield || DebugOverlay.VrMenuOpen || (Fader.I != null && Fader.I.Busy))
             {
                 if (_hasLast) ResetHitTracking();
                 return;
@@ -445,25 +444,20 @@ namespace Podz
             {
                 if (TipVelocity.sqrMagnitude >= .25f && (normal.y <= 0f || TipVelocity.normalized.y >= -.5f))
                     mushroom.ReportNetDirection(TipVelocity, cap);
+                else if (TipVelocity.sqrMagnitude >= .25f)
+                    mushroom.TraceNet("no-plane-crossing", TipVelocity);
                 return;
             }
 
-            // Fit the cap box in the opening at the instant the hoop passes its centre.
             var opening = Vector3.Lerp(previousTip, tip, previousHeight / (previousHeight - height));
-            if (Holder != null && Tools.InDungeon && Rays.Blocked(Holder.transform.position, opening, transform)) return;
+            if (Holder != null && Tools.InDungeon && Rays.Blocked(Holder.transform.position, opening, transform))
+            {
+                mushroom.TraceNet("environment-blocked", TipVelocity);
+                return;
+            }
             float radius = (NetRimRadius * Mathf.Cos(Mathf.PI / 14f) - NetRimHalfWidth)
                 * Mathf.Min(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z));
-            bool inside = true;
-            Vector3 half = cap.size * .5f;
-            for (int i = 0; i < 8; i++)
-            {
-                var corner = cap.center + new Vector3((i & 1) == 0 ? -half.x : half.x,
-                    (i & 2) == 0 ? -half.y : half.y, (i & 4) == 0 ? -half.z : half.z);
-                var projection = Vector3.ProjectOnPlane(cap.transform.TransformPoint(corner) - opening, normal);
-                if (projection.sqrMagnitude > radius * radius) { inside = false; break; }
-            }
-
-            mushroom.TryNetCatch(TipVelocity, inside);
+            mushroom.TryNetCatch(TipVelocity, mushroom.DomeFitsHoop(opening, normal, radius));
         }
 
         /// <summary>Чистим кеш кулдаунов — иначе в нём копились бы id уже удалённых монстров.</summary>

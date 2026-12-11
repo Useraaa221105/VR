@@ -236,9 +236,7 @@ namespace Podz
             var template = SavedDungeonAssets.Active?.BestiaryCanvas;
             var go = template != null ? Instantiate(template) : BuildCanvas();
             // карточка ровно перед глазами (даже если смотришь вниз на слайма) — целиком в кадре
-            var fwd = cam.forward;
-            if (Mathf.Abs(fwd.y) > 0.6f) { fwd.y = Mathf.Sign(fwd.y) * 0.6f; }
-            fwd.Normalize();
+            var fwd = Prim.PanelForward(cam, PlayerRig.I.transform, .35f);
             // Панель здоровья скрыта, поэтому карточка располагается прямо перед глазами.
             HidesHud = true;
             go.transform.position = cam.position + fwd * 1.4f + Vector3.up * .05f;

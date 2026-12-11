@@ -255,8 +255,8 @@ namespace Podz
 
         public override void OnGrab(MonsterGrabPoint p, HandController hand)
         {
-            if (p == _openGrab && hand != null && hand.Held == p) { Ambush(); return; }
-            if (p != _leg || hand == null || hand.Held != p || !CanPullLeg) return;
+            if (p == _openGrab && hand != null && ReferenceEquals(hand.Held, p)) { Ambush(); return; }
+            if (p != _leg || hand == null || !ReferenceEquals(hand.Held, p) || !CanPullLeg) return;
             if (!IsXR) { Capture(ItemId.MimicMeat); return; }
             _legHand = hand;
             _pullStart = P.transform.InverseTransformPoint(hand.transform.position);

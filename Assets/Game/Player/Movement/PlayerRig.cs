@@ -28,6 +28,8 @@ namespace Podz
         public Vector3 HeadPos => Cam.transform.position;
         public Vector3 HeadForward => Cam.transform.forward;
         public Vector3 Feet => _cc.transform.position;
+        internal CharacterController CollisionCapsule => _cc;
+        internal bool HasValidHeadPose { get; private set; }
 
         public float MoveSpeed = 3f;
         CharacterController _cc;
@@ -170,7 +172,8 @@ namespace Podz
 
         void UpdateXRHead()
         {
-            if (XRIn.HeadPose(out var p, out var r))
+            HasValidHeadPose = XRIn.HeadPose(out var p, out var r);
+            if (HasValidHeadPose)
             {
                 Cam.transform.localPosition = p;
                 Cam.transform.localRotation = r;
@@ -243,10 +246,14 @@ namespace Podz
             var delta = HeadPos - before;
             delta.y = 0;
             if (delta.sqrMagnitude < .000001f) return;
-            bool grounded = _cc.isGrounded;
+            bool supported = _cc.isGrounded || (_vy <= 0f && FindFloor(before, .10f, out _));
             _cc.Move(delta);
-            if (grounded && !FindFloor(Feet, StepProbe, out _))
+            if (supported && !FindFloor(Feet, StepProbe, out _))
+            {
                 _cc.transform.position = before;
+                // The next Move must start from the restored capsule, not the rejected position.
+                Physics.SyncTransforms();
+            }
         }
 
         void TurnAroundHead(float angle)
@@ -261,9 +268,11 @@ namespace Podz
             var before = Feet;
             var flags = _cc.Move(delta);
             var after = Feet;
-            transform.position += after - before;
+            var displacement = after - before;
+            transform.position += displacement;
             _cc.transform.position = after;
             if ((flags & CollisionFlags.Above) != 0 && _vy > 0) _vy = 0;
+            if (IsXR) VrMotionDiagnostics.CheckRootMotion(this, delta, displacement);
         }
 
         void UpdateWallFade()
@@ -361,6 +370,7 @@ namespace Podz
             _recoveryAttempted = true;
             var fall = Feet;
             bool grounded = _cc.isGrounded;
+            VrMotionDiagnostics.Record(this, "recovery-start", $"feet={fall:F3} grounded={grounded}");
             Fader.I.Run(() =>
             {
                 Vector3 target = default;
@@ -370,10 +380,12 @@ namespace Podz
                     SafeLanding(_safeFeet, out target, out floor);
                 if (!latest && !TrySpawnLanding(out target, out floor))
                 {
+                    VrMotionDiagnostics.Record(this, "recovery-no-landing");
                     Debug.LogWarning($"[VR safety] No valid landing. Floor={level}, feet={fall:F3}, grounded={grounded}.");
                     return;
                 }
                 PlaceBody(target);
+                VrMotionDiagnostics.Record(this, "recovery-complete", $"ground={floor.name} checkpoint={latest}");
                 Debug.Log($"[VR safety] Floor={level}, feet={fall:F3}, grounded={grounded}, restored={target:F3}, collider={floor.name}, checkpoint={latest}.");
             }, () =>
             {
@@ -397,6 +409,7 @@ namespace Podz
 
         void PlaceBody(Vector3 feet)
         {
+            var oldRoot = transform.position;
             _cc.enabled = false;
             var trackingOffset = IsXR ? HeadPos - transform.position : Vector3.zero;
             trackingOffset.y = 0;
@@ -404,11 +417,14 @@ namespace Podz
             _cc.transform.position = feet;
             _vy = 0;
             _cc.enabled = true;
+            if (Left.Held is DungeonLoot leftLoot) leftLoot.RefreshPlayerCollision();
+            if (Right.Held is DungeonLoot rightLoot) rightLoot.RefreshPlayerCollision();
             foreach (var tool in Tools.Values) tool.ResetHitTracking();
             Physics.SyncTransforms();
             _lastHead = HeadPos;
             _lastHead.y = 0;
             Speed = 0;
+            VrMotionDiagnostics.Record(this, "place-body", $"from={oldRoot:F3} target={feet:F3}");
         }
 
         /// <summary>Перенос игрока (вызывать только в темноте Fader).</summary>

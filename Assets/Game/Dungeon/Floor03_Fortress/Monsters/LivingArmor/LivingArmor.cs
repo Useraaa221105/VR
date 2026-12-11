@@ -314,7 +314,7 @@ namespace Podz
 
         public override void OnGrab(MonsterGrabPoint p, HandController hand)
         {
-            if (p != _helmet || hand == null || hand.Held != p || !CanRemoveHelmet) return;
+            if (p != _helmet || hand == null || !ReferenceEquals(hand.Held, p) || !CanRemoveHelmet) return;
             if (!IsXR) { Capture(ItemId.ShellfishMeat); return; }
             _helmetHand = hand;
             _helmetGripHeight = GripHeight(hand);

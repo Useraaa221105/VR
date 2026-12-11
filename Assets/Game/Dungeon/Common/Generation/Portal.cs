@@ -9,6 +9,7 @@ namespace Podz
         public string Label;
         [SerializeField] float _radius = 0.9f; float _stay;
         bool _armed;
+        internal float ActivationRadius => _radius;
         [SerializeField] TextMesh _text;
 
         public static Portal Create(Transform parent, Vector3 worldPos, string label, Color color, Action onUse, Func<bool> canUse = null)
@@ -49,7 +50,11 @@ namespace Podz
         void Update()
         {
             var P = PlayerRig.I;
-            if (P == null) return;
+            if (P == null || P.Health.IsDead || DTime.Paused || HudPanel.ModalOpen)
+            {
+                _stay = 0f;
+                return;
+            }
             var d = P.Feet - transform.position; d.y = 0;
             bool inside = d.magnitude < _radius && Mathf.Abs(P.Feet.y - transform.position.y) < .25f;
             if (!inside) { _armed = true; _stay = 0; return; }

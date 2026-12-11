@@ -46,8 +46,11 @@ namespace Podz
         int _shake;
         MonsterGrabPoint _faceGrip;
         HandController _faceHand;
-        Vector3 _gripStart;
-        Renderer _faceMarker;
+        Vector3 _gripStart, _handStart;
+        bool _rebasePull;
+        readonly Renderer[] _faceMarkers = new Renderer[2];
+        static readonly Vector3 FaceGripOffset = new Vector3(0f, -.17f, .37f);
+        static readonly Vector3 FaceGripSize = new Vector3(.36f, .14f, .10f);
         TextMesh _faceInstruction;
         static readonly Color FaceReady = new Color(.88f, 1f, .30f);
         static readonly Color FaceHeld = new Color(.30f, 1f, .76f);
@@ -99,7 +102,8 @@ namespace Podz
                     float t = Mathf.Clamp01(StateTime / 0.5f);
                     var p = Vector3.Lerp(_from, _to, t);
                     p.y += Mathf.Sin(t * Mathf.PI) * 0.5f;
-                    if (Rays.Blocked(transform.position, p, transform))
+                    if ((Dungeon != null && Dungeon.BlocksPortalStep(Kind, transform.position, p)) ||
+                        Rays.Blocked(transform.position, p, transform))
                     {
                         _from = transform.position;
                         SetState("Падает");
@@ -116,18 +120,18 @@ namespace Podz
                 case "На лице":
                 {
                     UpdateFacePose();
+                    if (IsXR && _faceHand != null && CanDetach(out float travel))
+                    {
+                        LogFace("slime-detach", _faceHand, travel);
+                        SetState("В руке");
+                        Hints.Show("Слайм оторван. Отпусти Grip, чтобы уронить его", HintPri.Window);
+                        break;
+                    }
+
                     DamagePlayer(Dmg.SlimePerSec * dt, IsXR ? "слайм душит" : "слайм душит (E ×3 — сорвать)");
                     if (Dead || State != "На лице") return;
 
-                    if (IsXR)
-                    {
-                        if (_faceHand != null && CanDetach())
-                        {
-                            SetState("В руке");
-                            Hints.Show("Слайм оторван. Отпусти грип, чтобы уронить его", HintPri.Window);
-                        }
-                    }
-                    else
+                    if (!IsXR)
                     {
                         if (DIn.Down(Key.E)) _shake++;
                         if (_shake >= 3 || StateTime > 6f)
@@ -171,13 +175,20 @@ namespace Podz
 
         void BuildFaceGrip()
         {
-            var zone = Prim.Sphere("FaceGrip", transform, Vector3.zero, Vector3.one * .095f, FaceReady);
-            _faceMarker = Prim.Hud(zone.GetComponent<Renderer>());
-            Prim.SetOverlayColor(_faceMarker, FaceReady);
-            _faceInstruction = Prim.Text(zone.transform, Vector3.zero, "", .25f, Color.white);
-            _faceInstruction.transform.localPosition = Vector3.up * .86f;
+            var zone = new GameObject("FaceGrip");
+            zone.transform.SetParent(transform, false);
+            var box = zone.AddComponent<BoxCollider>();
+            box.size = FaceGripSize;
+            box.isTrigger = true;
+            for (int i = 0; i < _faceMarkers.Length; i++)
+            {
+                float side = i == 0 ? -.12f : .12f;
+                var marker = Prim.Shape(PrimitiveType.Sphere, "GripMarker", zone.transform, new Vector3(side, 0, 0),
+                    Vector3.one * .035f, FaceReady, false);
+                _faceMarkers[i] = Prim.Hud(marker.GetComponent<Renderer>());
+            }
+            _faceInstruction = Prim.Text(zone.transform, Vector3.up * .055f, "", .023f, Color.white);
             _faceInstruction.GetComponent<Renderer>().sharedMaterial = Prim.HudTextMaterial;
-            zone.AddComponent<SphereCollider>().isTrigger = true;
             _faceGrip = MonsterGrabPoint.Add(zone, this, false);
             _faceGrip.GrabFilter = hand => IsXR && State == "На лице" && hand != null && hand.Held == null &&
                 Vector3.Distance(hand.transform.position, P.HeadPos) >= SafeHeadDistance;
@@ -188,25 +199,59 @@ namespace Podz
         {
             var cam = P.Cam.transform;
             transform.position = IsXR ? cam.TransformPoint(new Vector3(0f, -.53f, .36f)) : cam.position + cam.forward * .15f - Vector3.up * .2f;
-            var offset = new Vector3(0f, -.16f, .55f);
-            _faceGrip.transform.SetPositionAndRotation(cam.TransformPoint(offset), cam.rotation);
+            _faceGrip.transform.SetPositionAndRotation(cam.TransformPoint(FaceGripOffset), cam.rotation);
         }
 
         Vector3 HandFromHead() =>
             P.transform.InverseTransformVector(_faceHand.transform.position - P.HeadPos);
 
-        bool CanDetach()
+        Vector3 TrackedHand() => P.transform.InverseTransformPoint(_faceHand.transform.position);
+
+        void BeginPull()
         {
-            var offset = HandFromHead();
-            // The hand and head are compared in tracking space, so moving the rig cannot pull the slime.
-            return Vector3.Dot(offset - _gripStart, _gripStart.normalized) >= DetachTravel;
+            _gripStart = HandFromHead();
+            _handStart = TrackedHand();
+            _rebasePull = false;
+        }
+
+        float PullTravel()
+        {
+            var direction = _gripStart.normalized;
+            return Mathf.Min(Vector3.Dot(HandFromHead() - _gripStart, direction),
+                Vector3.Dot(TrackedHand() - _handStart, direction));
+        }
+
+        bool CanDetach(out float travel)
+        {
+            travel = 0f;
+            if (!_faceHand.TrackingAvailable || !P.HasValidHeadPose)
+            {
+                if (!_rebasePull) LogFace("slime-pull-paused", _faceHand);
+                _rebasePull = true;
+                return false;
+            }
+            if (_rebasePull)
+            {
+                BeginPull();
+                LogFace("slime-pull-resumed", _faceHand);
+                return false;
+            }
+            travel = PullTravel();
+            return travel >= DetachTravel;
+        }
+
+        void LogFace(string action, HandController hand = null, float travel = 0f)
+        {
+            string side = hand == null ? "-" : hand.IsLeft ? "L" : "R";
+            VrMotionDiagnostics.Record(P, action, $"hand={side} travel={travel:F3}m");
         }
 
         public override void OnGrab(MonsterGrabPoint point, HandController hand)
         {
-            if (point != _faceGrip || State != "На лице" || hand.Held != point) return;
+            if (point != _faceGrip || State != "На лице" || !ReferenceEquals(hand.Held, point)) return;
             _faceHand = hand;
-            _gripStart = HandFromHead();
+            BeginPull();
+            LogFace("slime-grab", hand);
             UpdateGripCue(true);
             InteractionFeedback.Emit(point.transform.position, hand, true);
             Hints.Show("Держи грип и оттяни руку от лица", HintPri.Danger);
@@ -215,8 +260,16 @@ namespace Podz
         public override void OnGrabRelease(MonsterGrabPoint point, HandController hand, bool pulled)
         {
             if (point != _faceGrip || hand != _faceHand) return;
-            if (State == "В руке") StartFalling(hand.transform.position - Vector3.up * .15f);
-            else if (State == "На лице") Hints.Show("Грип отпущен — схвати метку и потяни снова", HintPri.Danger);
+            if (State == "В руке")
+            {
+                LogFace("slime-drop", hand);
+                StartFalling(hand.transform.position - Vector3.up * .15f);
+            }
+            else if (State == "На лице")
+            {
+                LogFace("slime-release-early", hand, _rebasePull ? 0f : PullTravel());
+                Hints.Show("Grip отпущен — схвати метку и потяни снова", HintPri.Danger);
+            }
             _faceHand = null;
             if (_faceGrip != null && _faceGrip.gameObject.activeSelf) UpdateGripCue(false);
         }
@@ -224,8 +277,8 @@ namespace Podz
         void UpdateGripCue(bool held)
         {
             var color = held ? FaceHeld : FaceReady;
-            Prim.SetOverlayColor(_faceMarker, color);
-            _faceInstruction.text = held ? "Оттяни руку от лица" : "Схвати · Grip";
+            foreach (var marker in _faceMarkers) Prim.SetOverlayColor(marker, color);
+            _faceInstruction.text = held ? "Grip · потяни" : "Grip";
         }
 
         void StartFalling(Vector3 from)
@@ -244,7 +297,7 @@ namespace Podz
                 _faceGrip.gameObject.SetActive(false);
             }
             _faceHand = null;
-            if (_faceGrip != null && _faceGrip.gameObject.activeSelf) UpdateGripCue(false);
+            _rebasePull = false;
         }
 
         public override void OnHit(HitInfo h, Zone zone)
@@ -328,8 +381,12 @@ namespace Podz
                 UpdateFacePose();
                 _faceGrip.Active = IsXR;
                 _faceGrip.gameObject.SetActive(IsXR);
-                if (IsXR) UpdateGripCue(false);
-                Hints.Show(IsXR ? "Слайм на лице! Схвати светлую метку перед собой свободной рукой" : "Слайм на лице! Нажми E три раза", HintPri.Danger);
+                if (IsXR)
+                {
+                    UpdateGripCue(false);
+                    LogFace("slime-attached");
+                }
+                Hints.Show(IsXR ? "Слайм на лице · Grip свободной рукой" : "Слайм на лице! Нажми E три раза", HintPri.Danger);
             }
             else if (to == "В руке")
             {
@@ -354,7 +411,10 @@ namespace Podz
         protected override void OnPlayerDied()
         {
             if (State == "На лице" || State == "В руке" || State == "Прыжок")
+            {
+                LogFace("slime-death-cleanup", _faceHand);
                 transform.position = new Vector3(transform.position.x, _floorY, transform.position.z);
+            }
             SetState("Покой");
         }
 

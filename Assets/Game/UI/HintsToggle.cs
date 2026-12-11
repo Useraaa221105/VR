@@ -11,8 +11,8 @@ namespace Podz
         static int _on = -1;
         public static bool On
         {
-            get { if (_on < 0) _on = PlayerPrefs.GetInt(PrefKey, 0); return _on == 1; }
-            set { _on = value ? 1 : 0; PlayerPrefs.SetInt(PrefKey, _on); PlayerPrefs.Save(); }
+            get { if (_on < 0) _on = PlayerPrefs.GetInt(SaveSystem.ProfilePreference(PrefKey), 0); return _on == 1; }
+            set { _on = value ? 1 : 0; PlayerPrefs.SetInt(SaveSystem.ProfilePreference(PrefKey), _on); PlayerPrefs.Save(); }
         }
         public static int Toggles;
         public static string ToastText => I != null && I._toast.gameObject.activeSelf ? I._toast.text : "";

@@ -293,7 +293,7 @@ namespace Podz
 
         public override void OnGrab(MonsterGrabPoint p, HandController hand)
         {
-            if (p == _grab && hand != null && hand.Held == p && State == "Оглушён" && StateTime < stunTime)
+            if (p == _grab && hand != null && ReferenceEquals(hand.Held, p) && State == "Оглушён" && StateTime < stunTime)
                 Capture(ItemId.BasiliskMeat);
         }
     }

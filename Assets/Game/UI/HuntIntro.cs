@@ -45,7 +45,7 @@ namespace Podz
             var template = P.IsXR ? config?.HuntIntroVr : config?.HuntIntroPc;
             _i = template != null ? Instantiate(template).GetComponent<HuntIntro>() : BuildVisual(P.IsXR);
             var go = _i.gameObject;
-            var fwd = cam.forward; if (Mathf.Abs(fwd.y) > 0.6f) fwd.y = Mathf.Sign(fwd.y) * 0.6f; fwd.Normalize();
+            var fwd = Prim.PanelForward(cam, P.transform, .35f);
             go.transform.position = cam.position + fwd * 1.4f + Vector3.up * 0.05f;
             go.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
             go.transform.localScale = Vector3.one * 0.88f;

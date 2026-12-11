@@ -25,7 +25,27 @@ namespace Podz
 
     public static class SaveSystem
     {
-        static string PathFile => Path.Combine(Application.persistentDataPath, "podz_save.json");
+        static bool IsolatedEditorProfile
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return DebugOverlay.TestMode && UnityEditor.SessionState.GetBool("Podz.IsolatedEditorProfile", false);
+#else
+                return false;
+#endif
+            }
+        }
+
+        internal static string ProfileDirectory => IsolatedEditorProfile
+            ? Application.temporaryCachePath : Application.persistentDataPath;
+
+        static string PathFile => Path.Combine(ProfileDirectory,
+            IsolatedEditorProfile ? "podz_editor_isolated_save.json"
+            : DebugOverlay.TestMode ? "podz_test_save.json" : "podz_save.json");
+
+        internal static string ProfilePreference(string key) => IsolatedEditorProfile ? key + "_editor_isolated"
+            : DebugOverlay.TestMode ? key + "_test" : key;
 
         public static SaveData Load()
         {

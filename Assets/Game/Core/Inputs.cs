@@ -103,10 +103,13 @@ namespace Podz
         {
             public XRController Dev;
             public Vector3Control Pos; public QuaternionControl Rot;
-            public AxisControl Grip, Trig; public ButtonControl Prim, Sec; public Vector2Control Stick;
+            public ButtonControl Tracked; public IntegerControl TrackingState;
+            public AxisControl Grip, Trig; public ButtonControl Prim, Sec, StickClick; public Vector2Control Stick;
         }
         static readonly Hand[] _h = { new Hand(), new Hand() };
         static XRHMD _hmdDev;
+        static ButtonControl _headTracked;
+        static IntegerControl _headTrackingState;
         static Vector3Control _hp; static QuaternionControl _hr;
 
         static T ByUsage<T>(InputDevice d, string usage) where T : InputControl
@@ -123,14 +126,17 @@ namespace Podz
             var h = _h[i];
             if (h.Dev == dev) return h;
             h.Dev = dev;
-            if (dev == null) { h.Pos = null; h.Rot = null; h.Grip = h.Trig = null; h.Prim = h.Sec = null; h.Stick = null; return h; }
+            if (dev == null) { h.Pos = null; h.Rot = null; h.Tracked = null; h.TrackingState = null; h.Grip = h.Trig = null; h.Prim = h.Sec = h.StickClick = null; h.Stick = null; return h; }
             h.Pos = ByName<Vector3Control>(dev, "devicePosition") ?? ByUsage<Vector3Control>(dev, "DevicePosition");
             h.Rot = ByName<QuaternionControl>(dev, "deviceRotation") ?? ByUsage<QuaternionControl>(dev, "DeviceRotation");
+            h.Tracked = ByName<ButtonControl>(dev, "isTracked");
+            h.TrackingState = ByName<IntegerControl>(dev, "trackingState");
             h.Grip = ByUsage<AxisControl>(dev, "Grip");
             h.Trig = ByUsage<AxisControl>(dev, "Trigger");
             h.Prim = ByUsage<ButtonControl>(dev, "PrimaryButton");
             h.Sec = ByUsage<ButtonControl>(dev, "SecondaryButton");
             h.Stick = ByUsage<Vector2Control>(dev, "Primary2DAxis");
+            h.StickClick = ByUsage<ButtonControl>(dev, "Primary2DAxisClick");
             return h;
         }
 
@@ -142,6 +148,8 @@ namespace Podz
                 _hmdDev = d;
                 _hp = d == null ? null : (ByName<Vector3Control>(d, "centerEyePosition") ?? ByName<Vector3Control>(d, "devicePosition"));
                 _hr = d == null ? null : (ByName<QuaternionControl>(d, "centerEyeRotation") ?? ByName<QuaternionControl>(d, "deviceRotation"));
+                _headTracked = d == null ? null : ByName<ButtonControl>(d, "isTracked");
+                _headTrackingState = d == null ? null : ByName<IntegerControl>(d, "trackingState");
             }
             return d;
         }
@@ -151,6 +159,7 @@ namespace Podz
         {
             ForceActive = false;
             _hmdDev = null; _hp = null; _hr = null;
+            _headTracked = null; _headTrackingState = null;
             _h[0] = new Hand(); _h[1] = new Hand();
             SelectLaunchMode();
         }
@@ -176,24 +185,46 @@ namespace Podz
         }
 
         static int H(XRNode n) => n == XRNode.LeftHand ? 0 : 1;
-        static Quaternion Safe(Quaternion r) => (r.x == 0 && r.y == 0 && r.z == 0 && r.w == 0) ? Quaternion.identity : r;
-
         public static bool HeadPose(out Vector3 p, out Quaternion r)
         {
-            p = Vector3.zero; r = Quaternion.identity;
-            if (Hmd() == null || _hp == null || _hr == null) return false;
-            p = _hp.ReadValue(); r = Safe(_hr.ReadValue());
-            return true;
+            Hmd();
+            return ReadTrackedPose(_hp, _hr, _headTracked, _headTrackingState, out p, out r);
+        }
+
+        static bool ReadTrackedPose(Vector3Control position, QuaternionControl rotation, ButtonControl tracked,
+            IntegerControl trackingState, out Vector3 p, out Quaternion r)
+        {
+            p = Vector3.zero;
+            r = Quaternion.identity;
+            if (position == null || rotation == null || tracked?.isPressed == false) return false;
+            const int required = (int)(InputTrackingState.Position | InputTrackingState.Rotation);
+            if (trackingState != null && (trackingState.ReadValue() & required) != required) return false;
+            p = position.ReadValue();
+            r = rotation.ReadValue();
+            return float.IsFinite(p.x) && float.IsFinite(p.y) && float.IsFinite(p.z) &&
+                float.IsFinite(r.x) && float.IsFinite(r.y) && float.IsFinite(r.z) && float.IsFinite(r.w) &&
+                Quaternion.Dot(r, r) > .0001f;
+        }
+
+        internal static (bool? tracked, int? state) HeadTracking()
+        {
+            Hmd();
+            return (_headTracked?.isPressed, _headTrackingState?.ReadValue());
         }
 
         public static bool Pose(XRNode n, out Vector3 p, out Quaternion r)
         {
             var h = GetHand(H(n));
-            p = Vector3.zero; r = Quaternion.identity;
-            if (h.Pos == null || h.Rot == null) return false;
-            p = h.Pos.ReadValue(); r = Safe(h.Rot.ReadValue());
-            return true;
+            return ReadTrackedPose(h.Pos, h.Rot, h.Tracked, h.TrackingState, out p, out r);
         }
+
+        internal static (string layout, Vector3? position, Quaternion? rotation, bool? tracked, int? state) ControllerSample(XRNode node)
+        {
+            var h = GetHand(H(node));
+            return (h.Dev?.layout, h.Pos?.ReadValue(), h.Rot?.ReadValue(), h.Tracked?.isPressed, h.TrackingState?.ReadValue());
+        }
+
+        public static bool StickClick(XRNode n) => GetHand(H(n)).StickClick?.isPressed == true;
 
         public static float Grip(XRNode n) { var h = GetHand(H(n)); return h.Grip != null ? h.Grip.ReadValue() : 0f; }
         public static float Trigger(XRNode n) { var h = GetHand(H(n)); return h.Trig != null ? h.Trig.ReadValue() : 0f; }

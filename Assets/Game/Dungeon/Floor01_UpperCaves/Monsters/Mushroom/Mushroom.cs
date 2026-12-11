@@ -14,6 +14,11 @@ namespace Podz
         static readonly RaycastHit[] _escapeHits = new RaycastHit[32];
         [SerializeField] Transform _cap;
         internal BoxCollider CaptureCap { get; private set; }
+        MeshFilter _captureDome;
+        Vector3[] _captureVertices;
+        bool _captureShapeLoaded;
+        string _lastNetTrace;
+        float _nextNetTrace;
         public const float TiredTime = 3f; // пункт 12: окно «Устал» 3 с
         [SerializeField, Min(0)] float tiredTime = TiredTime;
 
@@ -147,9 +152,56 @@ namespace Podz
             Hints.Show("Гриб убегает! Загони в угол или дай устать", HintPri.Action);
         }
 
-        internal void ReportNetDirection(Vector3 velocity, Collider cap) =>
+        internal bool DomeFitsHoop(Vector3 opening, Vector3 normal, float radius)
+        {
+            if (!_captureShapeLoaded)
+            {
+                _captureShapeLoaded = true;
+                var dome = transform.Find("RoundedRedBrownCap/DomedCap");
+                if (dome != null && dome.TryGetComponent(out _captureDome) &&
+                    _captureDome.sharedMesh != null && _captureDome.sharedMesh.isReadable)
+                    _captureVertices = _captureDome.sharedMesh.vertices;
+            }
+
+            float radiusSquared = radius * radius;
+            bool Fits(Vector3 worldPoint) =>
+                Vector3.ProjectOnPlane(worldPoint - opening, normal).sqrMagnitude <= radiusSquared;
+
+            // Projection and the circular opening are convex: testing the mesh vertices covers its faces too.
+            if (_captureVertices != null && _captureVertices.Length > 0 && _captureDome != null)
+            {
+                var matrix = _captureDome.transform.localToWorldMatrix;
+                foreach (var vertex in _captureVertices)
+                    if (!Fits(matrix.MultiplyPoint3x4(vertex))) return false;
+                return true;
+            }
+
+            // An unrecognized cap keeps the conservative collider test.
+            var half = CaptureCap.size * .5f;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = CaptureCap.center + new Vector3((i & 1) == 0 ? -half.x : half.x,
+                    (i & 2) == 0 ? -half.y : half.y, (i & 4) == 0 ? -half.z : half.z);
+                if (!Fits(CaptureCap.transform.TransformPoint(corner))) return false;
+            }
+            return true;
+        }
+
+        internal void TraceNet(string reason, Vector3 velocity, bool accepted = false)
+        {
+            if (!DebugOverlay.TestMode || (_lastNetTrace == reason && Time.unscaledTime < _nextNetTrace)) return;
+            _lastNetTrace = reason;
+            _nextNetTrace = Time.unscaledTime + .45f;
+            VrMotionDiagnostics.Record(P, "mushroom-net",
+                $"reason={reason} accepted={accepted} state={State} speed={velocity.magnitude:F2}");
+        }
+
+        internal void ReportNetDirection(Vector3 velocity, Collider cap)
+        {
+            TraceNet("wrong-direction", velocity);
             ReportHuntHit(new HitInfo { Type = ToolType.Net, Collider = cap, Speed = velocity.magnitude },
                 "wrong-direction", "Веди сачок сверху вниз");
+        }
 
         internal void TryNetCatch(Vector3 velocity, bool inside)
         {
@@ -157,14 +209,20 @@ namespace Podz
             var hit = new HitInfo { Type = ToolType.Net, Velocity = velocity, Speed = velocity.magnitude,
                 Collider = CaptureCap, Point = CaptureCap.bounds.center };
             if (!hit.Down) { ReportNetDirection(velocity, CaptureCap); return; }
-            if (hit.Speed < 1f) { ReportHuntHit(hit, "too-slow", "Опусти сачок быстрее"); return; }
-            if (!inside) { ReportHuntHit(hit, "outside-hoop", "Совмести обод со шляпкой"); return; }
+            if (hit.Speed < 1f) { TraceNet("too-slow", velocity); ReportHuntHit(hit, "too-slow", "Опусти сачок быстрее"); return; }
+            if (!inside) { TraceNet("outside-hoop", velocity); ReportHuntHit(hit, "outside-hoop", "Совмести обод со шляпкой"); return; }
             if (State == "Устал" || State == "Загнан в угол" || State == "Покой")
             {
+                TraceNet("mushroom-caught", velocity, accepted: true);
                 ReportHuntHit(hit, "mushroom-caught", accepted: true);
                 Capture(ItemId.MushroomLegs);
             }
-            else { ReportHuntHit(hit, "window-closed", "Загони гриб в угол или дай ему устать"); _fleeTime += 1.5f; }
+            else
+            {
+                TraceNet("window-closed", velocity);
+                ReportHuntHit(hit, "window-closed", "Загони гриб в угол или дай ему устать");
+                _fleeTime += 1.5f;
+            }
         }
 
         public override void OnHit(HitInfo h, Zone zone)

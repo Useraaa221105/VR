@@ -7,9 +7,11 @@ namespace Podz
     {
         public static BackpackView I;
         static Transform _pcPanel;
+        PlayerRig _rig;
         Transform _home, _view, _depositGlow;
         float _depositGlowUntil;
-        public const float ShoulderReach = .18f;
+        public const float GrabReach = .18f;
+        const float SideReach = .29f, ReachHeight = .14f, ReachForward = .10f;
         TextMesh _title;
         int _shown = -1; string _signature = "";
         public static bool Open => _pcPanel != null;
@@ -19,7 +21,7 @@ namespace Podz
             var home = new GameObject("BackpackShoulder").transform;
             home.SetParent(rig.Body,false); home.localPosition = new Vector3(.3f,1.4f,-.28f);
             var go = new GameObject("Рюкзак"); go.transform.SetParent(home,false);
-            var bag = go.AddComponent<BackpackView>(); I=bag; bag._home=home;
+            var bag = go.AddComponent<BackpackView>(); I=bag; bag._home=home; bag._rig=rig;
             if(rig.Avatar==null || !rig.Avatar.AttachBackpack(home,go.transform))
             {
                 Prim.Cube("BagBody",go.transform,Vector3.zero,new Vector3(.28f,.3f,.18f),new Color(.38f,.25f,.12f),false);
@@ -35,10 +37,37 @@ namespace Podz
 
         public Vector3 NearestGrabPoint(Vector3 handPosition)
         {
-            // Both sides of the shoulder mount are reachable from the corresponding hand.
-            Vector3 left = _home.TransformPoint(new Vector3(-.18f, .025f, 0));
-            Vector3 right = _home.TransformPoint(new Vector3(.18f, .025f, 0));
+            Vector3 left = SideGrabPoint(-1);
+            Vector3 right = SideGrabPoint(1);
             return (left - handPosition).sqrMagnitude <= (right - handPosition).sqrMagnitude ? left : right;
+        }
+
+        Vector3 SideGrabPoint(int side)
+        {
+            var local = new Vector3(side * SideReach, ReachHeight, ReachForward);
+            if (_rig.Avatar != null) return _rig.Avatar.chest.TransformPoint(local);
+
+            float height = Mathf.Max(.65f, _rig.HeadPos.y - _rig.Feet.y - .36f);
+            return _rig.Feet + Vector3.up * height + _rig.transform.TransformVector(local);
+        }
+
+        public override void Grab(HandController hand)
+        {
+            base.Grab(hand);
+            AlignHeldBag();
+        }
+
+        void LateUpdate()
+        {
+            if (IsHeld) AlignHeldBag();
+        }
+
+        void AlignHeldBag()
+        {
+            // Keep the mouth up and the near rim under the holding hand.
+            var forward = _rig.Avatar != null ? _rig.Avatar.transform.forward : _rig.transform.forward;
+            var center = Holder.transform.position + forward * .10f - Vector3.up * .14f;
+            transform.SetPositionAndRotation(center, Quaternion.LookRotation(forward, Vector3.up));
         }
 
         public void ConfirmDeposit(HandController hand)
@@ -59,6 +88,9 @@ namespace Podz
             // Не бросаем постоянный рюкзак в мир, возвращаем в крепление.
             base.Release(h,Vector3.zero); Rb.isKinematic=true;
             transform.SetParent(_home,false); transform.localPosition=Vector3.zero; transform.localRotation=Quaternion.identity;
+            Rb.interpolation = RigidbodyInterpolation.None;
+            Rb.position = transform.position;
+            Rb.rotation = transform.rotation;
             _view.gameObject.SetActive(false);
             if (_depositGlow != null) _depositGlow.gameObject.SetActive(false);
         }

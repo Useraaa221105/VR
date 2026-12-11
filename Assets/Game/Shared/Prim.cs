@@ -129,6 +129,16 @@ namespace Podz
         /// Пункт 6: экран в мире (карточка монстра, ледник) рисуется ПОВЕРХ всего — стены, монстры, инструменты в руке его не перекрывают.
         /// Все детали получают материал HUD (ZTest Always) с тем же цветом; порядок: дальние по z — раньше, текст — последним.
         /// </summary>
+        public static Vector3 PanelForward(Transform camera, Transform player, float maxVertical)
+        {
+            var view = camera.forward;
+            var horizontal = Vector3.ProjectOnPlane(view, Vector3.up);
+            if (horizontal.sqrMagnitude < .0001f)
+                horizontal = Vector3.ProjectOnPlane(player.forward, Vector3.up);
+            float vertical = Mathf.Clamp(view.y, -maxVertical, maxVertical);
+            return horizontal.normalized * Mathf.Sqrt(1f - vertical * vertical) + Vector3.up * vertical;
+        }
+
         public const int OnTopOrder = 3000;
         public static int OnTopApplied;
         public static void OnTop(Transform root)
@@ -173,7 +183,17 @@ namespace Podz
         {
             get
             {
-                if (_hudText == null) _hudText = new Material(Font.material) { name = "HudText", renderQueue = 3600 };
+                if (_hudText == null)
+                {
+                    var shader = Resources.Load<Shader>("PodzTextDepth");
+                    if (shader == null || !shader.isSupported) return Font.material;
+                    _hudText = new Material(shader)
+                    {
+                        name = "HudText", renderQueue = 3600, mainTexture = Font.material.mainTexture
+                    };
+                    _hudText.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
+                    Font.textureRebuilt += f => { if (_hudText != null && f == _font) _hudText.mainTexture = f.material.mainTexture; };
+                }
                 return _hudText;
             }
         }

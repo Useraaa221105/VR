@@ -81,7 +81,7 @@ namespace Podz
 
         public void Damage(float amount, string source)
         {
-            if (amount <= 0 || HP <= 0 || EntryProtected) return;
+            if (amount <= 0 || HP <= 0 || EntryProtected || (DebugOverlay.TestMode && Guide.God)) return;
             HP -= amount;
             Sfx.Play(SfxId.Hurt);
             TotalDamage += amount; LastSource = source;

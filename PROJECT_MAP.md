@@ -1,6 +1,6 @@
 # Карта проекта «Подземелье вкусностей»
 
-Состояние исходников после этапа 13.9.3, Unity 6000.6.0f1.
+Состояние исходников после этапа 14.11, Unity 6000.6.0f1.
 
 ## Как открыть и найти объект
 
@@ -26,7 +26,7 @@
 - [Поза рук и обзор от первого лица](Assets/Game/Player/HunterAvatar.cs). Для HunterAvatar включены **Show On Desktop**, **Visible Body** и **Clear Downward View**.
 - [Начальная поза дракона](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonReferenceMotion.cs) считывается в Start после создания крыльев и лап.
 
-## VR после второго цикла доработок
+## VR после этапа 14
 
 | Что менять | Где искать | Что делает |
 | --- | --- | --- |
@@ -37,6 +37,11 @@
 | Обход препятствий драконом | [DragonGroundNavigation.cs](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonGroundNavigation.cs), [Dragon.cs](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/Dragon.cs) | Поиск маршрута вокруг укрытий. Когда обзор перекрыт, дракон может продолжить обход к последней видимой позиции игрока. |
 | Ввод и подсказки | [Inputs.cs](Assets/Game/Core/Inputs.cs), [Hints.cs](Assets/Game/UI/Hints.cs), [DungeonSettings.cs](Assets/Game/UI/DungeonSettings.cs) | Отдельные привязки и подсказки для ПК и VR. В настройках доступна кнопка «Как охотиться». В VR правая A открывает настройки. |
 | Жар, специи и помешивание | [Cauldron.cs](Assets/Game/Tavern/Kitchen/Cooking/Cauldron.cs), [Recipes.cs](Assets/Game/Tavern/Kitchen/Recipes/Recipes.cs) | Очаг остывает на расширенном этапе. В окне помешивания засчитываются два круга половником внутри котла. Специи сверяются с рецептом перед выдачей блюда. |
+| Тестовый профиль и диагностика | [DebugOverlay.cs](Assets/Game/Developer/DebugOverlay.cs), [SaveSystem.cs](Assets/Game/Core/SaveSystem.cs), [VrMotionDiagnostics.cs](Assets/Game/Developer/VrMotionDiagnostics.cs) | Меню разработчика, отдельное сохранение тестов, журнал трекинга и взаимодействий. |
+| Появление монстров и порталы | [DungeonManager.cs](Assets/Game/Dungeon/Common/Generation/DungeonManager.cs), [Monster.cs](Assets/Game/Dungeon/Common/Monsters/Monster.cs), [Portal.cs](Assets/Game/Dungeon/Common/Generation/Portal.cs) | Проверки опоры и зазоров, обход порталов, остановка переходов во время меню, паузы и смерти. |
+| Стереоинтерфейс | [Prim.cs](Assets/Game/Shared/Prim.cs), [PodzHudOverlay.shader](Assets/PodzGame/Resources/PodzHudOverlay.shader), [PodzTextDepth.shader](Assets/PodzGame/Resources/PodzTextDepth.shader) | Шейдеры для обоих глаз, положение панелей с ограничением наклона. |
+
+[Технический отчёт](Documentation/Stage14-Technical.md) · [Результаты проверок](Documentation/Stage14-Validation.md)
 
 ## Реальное дерево Assets
 

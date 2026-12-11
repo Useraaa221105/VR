@@ -358,6 +358,22 @@ namespace Podz
                 speed = _walkingSpeed;
             }
             float dist = speed * dt;
+            if (Dungeon != null && Dungeon.BlocksPortalStep(Kind, transform.position, transform.position + dir * dist))
+            {
+                float angle = Id % 2 == 0 ? 70f : -70f;
+                if (TryMove(Quaternion.AngleAxis(angle, Vector3.up) * dir, dist) ||
+                    TryMove(Quaternion.AngleAxis(-angle, Vector3.up) * dir, dist) ||
+                    TryMove(Quaternion.AngleAxis(angle * 1.5f, Vector3.up) * dir, dist) ||
+                    TryMove(Quaternion.AngleAxis(-angle * 1.5f, Vector3.up) * dir, dist)) return true;
+                _walkingSpeed = 0f;
+                return false;
+            }
+            return TryMove(dir, dist);
+        }
+
+        bool TryMove(Vector3 dir, float dist)
+        {
+            if (Dungeon != null && Dungeon.BlocksPortalStep(Kind, transform.position, transform.position + dir * dist)) return false;
             var origin = transform.position + Vector3.up * Mathf.Min(0.3f, Height * 0.5f);
             int n = Physics.SphereCastNonAlloc(origin, Radius * 0.9f, dir, _hits, dist + 0.08f, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)

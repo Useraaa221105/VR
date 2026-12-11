@@ -10,6 +10,9 @@ namespace Podz
         [field: SerializeField] public int Amount { get; private set; }
         bool _collecting, _insideMouth;
         HandController _depositHand, _bagHand;
+        CharacterController _playerCapsule;
+        Collider[] _solidColliders;
+        readonly List<Collider> _ignoredWithPlayer = new List<Collider>();
         [SerializeField, HideInInspector] bool _savedPhysics;
 #if UNITY_EDITOR
         public void PrepareSavedPhysics() { _savedPhysics=true; }
@@ -49,6 +52,63 @@ namespace Podz
             loot.SetupPhysics(); All.Add(loot); return loot;
         }
         public override bool CanGrab(HandController h) => !_collecting && Amount > 0 && Tools.InDungeon && base.CanGrab(h);
+        public override void Grab(HandController hand)
+        {
+            var capsule = PlayerRig.I?.CollisionCapsule;
+            if (capsule != _playerCapsule) RestorePlayerCollision();
+            if (capsule != null && capsule.enabled)
+            {
+                _playerCapsule = capsule;
+                _solidColliders ??= GetComponentsInChildren<Collider>();
+                foreach (var item in _solidColliders)
+                {
+                    if (item == null || item.isTrigger || !item.enabled || !item.gameObject.activeInHierarchy ||
+                        Physics.GetIgnoreCollision(item, capsule)) continue;
+                    Physics.IgnoreCollision(item, capsule);
+                    if (!_ignoredWithPlayer.Contains(item)) _ignoredWithPlayer.Add(item);
+                }
+            }
+            base.Grab(hand);
+        }
+
+        internal void RefreshPlayerCollision()
+        {
+            if (_playerCapsule == null || !_playerCapsule.enabled) return;
+            foreach (var item in _ignoredWithPlayer)
+                if (item != null && item.enabled && item.gameObject.activeInHierarchy &&
+                    !Physics.GetIgnoreCollision(item, _playerCapsule))
+                    Physics.IgnoreCollision(item, _playerCapsule);
+        }
+
+        void FixedUpdate()
+        {
+            if (_ignoredWithPlayer.Count == 0) return;
+            if (_playerCapsule == null) { RestorePlayerCollision(); return; }
+            if (!_playerCapsule.enabled) return;
+            if (!IsHeld)
+            {
+                // Leave a small clearance so a released item is not depenetrated into the rig.
+                var clearance = _playerCapsule.bounds;
+                clearance.Expand(.04f);
+                bool touching = false;
+                foreach (var item in _ignoredWithPlayer)
+                    if (item != null && item.enabled && item.bounds.Intersects(clearance)) { touching = true; break; }
+                if (!touching) { RestorePlayerCollision(); return; }
+            }
+            RefreshPlayerCollision();
+        }
+
+        void RestorePlayerCollision()
+        {
+            if (_playerCapsule != null && _playerCapsule.enabled)
+                foreach (var item in _ignoredWithPlayer)
+                    if (item != null && item.enabled && item.gameObject.activeInHierarchy &&
+                        Physics.GetIgnoreCollision(item, _playerCapsule))
+                        Physics.IgnoreCollision(item, _playerCapsule, false);
+            _ignoredWithPlayer.Clear();
+            _playerCapsule = null;
+        }
+
         public bool Collect(HandController hand = null)
         {
             if (_collecting || Amount <= 0 || !Tools.InDungeon) return false;
@@ -96,7 +156,11 @@ namespace Podz
             if (_insideMouth || distance >= .24f) return;
             // Do not retry every frame if the bag is full, or if only part of the stack fit.
             _insideMouth = true;
-            Collect(Holder);
+            var hand = Holder;
+            int before = Amount;
+            bool collected = Collect(hand);
+            VrMotionDiagnostics.BackpackDeposit(PlayerRig.I, hand, Id, before - Amount, Amount,
+                collected ? "stored" : Id == ItemId.DragonScale ? "scale-unavailable" : "full");
         }
         void OnDestroy() { All.Remove(this); if (Holder != null) Holder.ClearIfHolding(this); }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Reset() { All.Clear(); }
