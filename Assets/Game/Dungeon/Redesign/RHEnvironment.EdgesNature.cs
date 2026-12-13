@@ -21,7 +21,7 @@ namespace Podz
             var up=Vector3.up;
             int motif=seed&0x7fffffff;
             int count=Mathf.Clamp(Mathf.CeilToInt(length/.82f),2,5);
-            var stone=Color.Lerp(tone,ruins?new Color(.39f,.348f,.216f):new Color(.107f,.146f,.135f),.79f);
+            var stone=Color.Lerp(tone,ruins?new Color(.303f,.281f,.213f):new Color(.107f,.146f,.135f),.79f);
             var soil=ruins?new Color(.166f,.176f,.093f):new Color(.080f,.109f,.104f);
             var growth=ruins?new Color(.215f,.309f,.084f):new Color(.164f,.276f,.126f);
             var tips=ruins?new Color(.424f,.490f,.172f):new Color(.266f,.413f,.174f);
@@ -64,7 +64,7 @@ namespace Podz
                 var cap=Color.Lerp(stone,growth,Mathf.Clamp01((damp-.27f)*2.8f));
                 if(ruins) b.Quad(last.foot,here.foot,here.ledge,last.ledge,Color.Lerp(soil,face,.4f));
                 else b.StrataQuad(last.foot,here.foot,here.ledge,last.ledge,Color.Lerp(soil,face,.24f));
-                if(ruins) b.Quad(last.ledge,here.ledge,here.lip,last.lip,face);
+                if(ruins) b.StrataQuad(last.ledge,here.ledge,here.lip,last.lip,face*.88f);
                 else
                 {
                     float x=2.5f+here.lip.x*.8f, depth=17.4f+here.lip.z*.75f;

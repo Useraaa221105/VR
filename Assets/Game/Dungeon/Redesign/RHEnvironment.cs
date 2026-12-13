@@ -305,8 +305,9 @@ namespace Podz
                 _fogStart=RenderSettings.fogStartDistance;_fogEnd=RenderSettings.fogEndDistance;_fogColor=RenderSettings.fogColor;
                 RenderSettings.fogStartDistance=Level==4?28:20;RenderSettings.fogEndDistance=Level==4?188:175;
                 if(Level==1) RenderSettings.fogColor=new Color(.142f,.197f,.224f);
+                if(Level==2) RenderSettings.fogColor=new Color(.198f,.224f,.192f);
                 if(_camera!=null){_oldFar=Current!=null&&Current!=this&&Current._camera==_camera?Current._oldFar:_camera.farClipPlane;
-                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=Color.Lerp(_oldBackground,RenderSettings.fogColor,Level==1?.92f:.7f);}
+                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=Color.Lerp(_oldBackground,RenderSettings.fogColor,Level<=2?.92f:.7f);}
                 Current=this;
             }
             else {

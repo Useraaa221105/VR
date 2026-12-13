@@ -256,6 +256,42 @@ namespace Podz
                 b.Block(at+Vector3.up*6.5f,new Vector3(6.25f,13f+(i%3)*2.2f,6.25f),dark,15-i*7);
                 b.Prism(at+Vector3.up*(15.65f+i%3*.95f),new Vector3(8.25f,6.4f,7.85f),roof*.65f,15-i*7);
             }
+
+            // Rock wraps the skyline behind the district; the clear diagonal is a sightline, not a playable bridge.
+            var limestone=new Color(.24f,.24f,.203f);
+            var fault=new Color(.392f,.354f,.266f);
+
+            // The hillside is anchored in one limestone cliff. Abutting beds continue
+            // past the framing instead of turning the sky into a row of floating rocks.
+            const int slices=25, layers=9;
+            Vector3 Escarpment(int a,int h)
+            {
+                float u=(a-12f)*11.3f,t=h/(float)layers;
+                float n=Mathf.PerlinNoise(a*.31f+74.1f,h*.46f+17.3f);
+                return new Vector3(x+u+(n-.5f)*6, -24+t*97+Mathf.Sin(a*.46f)*6f+(n-.5f)*5.5f,
+                    z+106+Mathf.Sin(a*.37f)*18f+Mathf.Sin(a*.88f+.4f)*7f-t*t*47+(n-.5f)*12);
+            }
+            for(int a=0;a<slices;a++)for(int h=0;h<layers;h++)
+            {
+                float tint=.11f+.41f*Mathf.PerlinNoise(84+a*.28f,13+h*.71f);
+                b.StrataQuad(Escarpment(a,h),Escarpment(a,h+1),Escarpment(a+1,h+1),Escarpment(a+1,h),Color.Lerp(limestone,fault,tint));
+            }
+            for(int j=0;j<7;j++)
+            {
+                float u=(j-3)*30f;
+                var p=new Vector3(x+u,-1+Mathf.Cos(j*.62f)*5,z+101+Mathf.Sin(j*.94f)*9);
+                CaveBedding(b,p,new Vector3(26+j%3*4,36-j%4*2,26+j%2*12),limestone,fault*.89f,200+j*13);
+            }            // A ruined hillside aqueduct hints at what fed the old settlement.
+            for(int i=0;i<6;i++){
+                var p=new Vector3(x-29+i*8.7f,-5.2f+i*.47f,z+63+i*4.15f);
+                float height=8.1f+(i%3)*.85f;
+                NatureArch(b,p,5.25f,height,stone*.81f,gold*.76f,i==3||i==5);
+                if(i!=3 && i!=4)
+                    b.Block(p+new Vector3(.60f,height-.22f,.28f),new Vector3(7.8f,.74f,2.35f),dark,Mathf.Sin(i*.42f)*11);
+                var baseP=p+new Vector3(-1.9f,-1.1f,.18f);
+                CaveBedding(b,baseP,new Vector3(10.5f,3.0f,7.5f),earth,dark,403+i);
+                if(i%2==0) NatureIvy(b,p+new Vector3(-2.8f,height*.49f,-.78f),2.3f+i*.33f,ivy,crown,i+27);
+            }
         }
 
         static void NatureWater(Backdrop b,float x,float y,float z,float right,float far,Color c)
