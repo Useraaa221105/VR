@@ -61,17 +61,30 @@ namespace Podz
                     b.Rock(at+new Vector3(3,.71f,1.4f),new Vector3(3.5f,1.8f,2.7f),flint,721+i);
             }
 
-            // One unmistakable landmark: a major broken waterfall between stacked shelves.
+
+            // The water cuts through sloping slate beds instead of running over a stack of boxes.
             var face=new Vector3(x0+9,4,z0+47);
-            b.Rock(face+new Vector3(0,0,7.5f),new Vector3(28,28,15),flint,833);
-            b.Rock(face+new Vector3(-11.1f,-4.3f,2),new Vector3(13,13,12.4f),shale,834);
-            b.Rock(face+new Vector3(10.8f,6.3f,4),new Vector3(13,19,10.8f),moss*.87f,835);
-            b.Rock(face+new Vector3(.8f,13.1f,8),new Vector3(17,5.4f,13.2f),shale,836);
-            NatureCascade(b,face+new Vector3(-1.5f,14.3f,2),face+new Vector3(.8f,-13.46f,-8),5.7f,falls,foam,1);
-            NatureCascade(b,face+new Vector3(5.2f,11.2f,1.35f),face+new Vector3(7.6f,-13.45f,-9),2.5f,blue*1.36f,foam*.86f,2);
+            CaveBedding(b,face+new Vector3(-14,-1,7),new Vector3(20,24,16),shale,flint,14);
+            CaveBedding(b,face+new Vector3(5,1,10),new Vector3(25,27,16),shale,flint,6);
+            CaveBedding(b,face+new Vector3(17,-2,8),new Vector3(14,23,18),shale,flint,91);
+            CaveBedding(b,face+new Vector3(-14,-10,-1),new Vector3(17,9,20),abyss,shale,38);
+            CaveBedding(b,face+new Vector3(9,-8,-1),new Vector3(19,12,19),shale,moss*.70f,51);
+
+            var upper=face+new Vector3(-1,14.2f,3.5f);
+            var lower=face+new Vector3(2,-13.47f,-8.4f);
+            CaveSpill(b,upper,lower,5.95f,falls,foam,19);
+            CaveSpill(b,face+new Vector3(7,10.1f,2.6f),face+new Vector3(8.7f,-13.46f,-7.9f),1.85f,blue*1.16f,foam*.73f,31);
             var remote=new Vector3(left-29,3.0f,z0+7);
-            b.Rock(remote+Vector3.forward*5,new Vector3(23,28,27),shale,917);
-            NatureCascade(b,remote+new Vector3(-3,16,-7),remote+new Vector3(-1,-12.48f,-13),4.3f,falls*.87f,foam*.90f,3);
+            CaveBedding(b,remote+Vector3.forward*8,new Vector3(23,31,25),abyss,shale,109);
+            CaveSpill(b,remote+new Vector3(-3,16,-7),remote+new Vector3(-1,-12.48f,-13),3.85f,falls*.73f,foam*.75f,7);
+
+            // Low shelves and boulder fields run into the lake; the route and walls remain where they were.
+            for(int j=0;j<9;++j){
+                float x=x0-44+10.5f*j;
+                var shore=new Vector3(x,-9.6f+Mathf.Sin(j*1.31f)*1.3f,z0+9f+Mathf.Sin(j*.94f)*3.9f);
+                CaveBedding(b,shore,new Vector3(9+Mathf.Sin(j)*2.5f,3.7f+(j%3)*.8f,7.6f+(j%4)*1.3f),
+                    abyss,Color.Lerp(shale,moss,.14f+(j%3)*.15f),143+j);
+            }
 
             // Remains of a timber crossing lie below the playable ledge so they do not signal a false exit.
             var bridgeFrom=new Vector3(x0-19,-4.4f,z0+20);
@@ -112,6 +125,53 @@ namespace Podz
                 b.Tube(a,a+new Vector3(3,-11,2),1.7f,.62f,root,6);
                 b.Tube(a+new Vector3(3,-11,2),a+new Vector3(9,-17,7),.63f,.14f,root,6);
                 b.Tube(a+new Vector3(1,-5,1),a+new Vector3(-2,-9,6),.44f,.10f,root,5);
+            }
+        }
+
+
+        // A continuous geological outcrop, split into slanted beds with undercut silhouettes.
+        static void CaveBedding(Backdrop b, Vector3 center, Vector3 size, Color deep, Color pale, int seed)
+        {
+            const int rings=7, sectors=16;
+            var p=new Vector3[rings,sectors];
+            for(int k=0;k<rings;k++)for(int j=0;j<sectors;j++){
+                float t=k/(float)(rings-1);
+                float a=j*Mathf.PI*2f/sectors, u=Mathf.Cos(a), v=Mathf.Sin(a);
+                float n=Mathf.PerlinNoise(4+seed*.271f+u*.79f,27+seed*.074f+v*.84f+t*.59f);
+                float r=(.49f-.21f*t)*( .85f+.25f*n)+((k==1||k==4)?.065f:0);
+                float layer=t-.5f + u*.13f+v*.085f+.05f*Mathf.Sin(a*2.2f+t*3+seed);
+                p[k,j]=center+new Vector3(size.x*(u*r+.18f*(t-.5f)),size.y*layer,size.z*v*r);
+            }
+            for(int k=0;k<rings-1;k++)for(int j=0;j<sectors;j++){
+                int next=(j+1)%sectors;
+                float tone=.28f+.28f*Mathf.PerlinNoise(seed*.21f+j*.37f,k*.91f+4)+(k==2||k==5?.22f:0);
+                b.StrataQuad(p[k,j],p[k+1,j],p[k+1,next],p[k,next],Color.Lerp(deep,pale,tone));
+                if(k==rings-2)
+                    b.StrataQuad(p[k+1,j],center+Vector3.up*size.y*.51f,center+Vector3.up*size.y*.51f,p[k+1,next],Color.Lerp(deep,pale,.67f));
+            }
+        }
+
+        static void CaveSpill(Backdrop b, Vector3 head, Vector3 pool, float width, Color water, Color white, int seed)
+        {
+            // The neighboring strips share edges. Large cascade, veil, then a low field of broken foam.
+            const int bands=9, steps=8;
+            Vector3 Sheet(int j,int k){
+                float u=(float)j/bands-.5f,t=(float)k/steps;
+                var at=Vector3.Lerp(head,pool,t);
+                at.x+=u*width*(.85f+.29f*t+.25f*t*t)+Mathf.Sin(t*5+seed)*.13f;
+                at.z+=Mathf.Sin(Mathf.PI*t)*1.85f+Mathf.Sin(j*1.3f+t*5+seed)*.16f;
+                return at;
+            }
+            for(int j=0;j<bands;j++)for(int k=0;k<steps;k++){
+                float s=.13f+.30f*Mathf.PerlinNoise(j*.45f+seed,k*.28f+20)+.16f*(k/(float)steps);
+                var ink=Color.Lerp(water,white,s);
+                b.WaterQuad(Sheet(j,k),Sheet(j,k+1),Sheet(j+1,k+1),Sheet(j+1,k),ink);
+            }
+            for(int j=0;j<19;j++){
+                float a=j*2.399963f+seed, r=.27f+j*.23f, l=width*(.045f+(j%4)*.118f);
+                var p=pool+new Vector3(Mathf.Cos(a)*r,.016f+(j%3)*.009f,Mathf.Sin(a)*r*.71f-.4f);
+                var q=p+new Vector3(l,0,.11f*Mathf.Sin(a));
+                b.WaterQuad(p,p+Vector3.forward*.18f,q+Vector3.forward*.075f,q,Color.Lerp(water,white,.22f+(j%4)*.11f));
             }
         }
 

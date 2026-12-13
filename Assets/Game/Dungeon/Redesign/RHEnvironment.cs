@@ -68,6 +68,9 @@ namespace Podz
                 o.V.Add(a);o.V.Add(b);o.V.Add(c);o.C.Add(color);o.C.Add(color);o.C.Add(color);
             }
             internal void Quad(Vector3 a,Vector3 c,Vector3 d,Vector3 e,Color color) { Tri(a,c,d,color);Tri(a,d,e,color); }
+            internal void StrataQuad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color color) {
+                int old=_surfaceStyle; _surfaceStyle=1; Quad(a,b,c,d,color); _surfaceStyle=old;
+            }
             internal void WaterQuad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color color) {
                 int old=_surfaceStyle; _surfaceStyle=3; Quad(a,b,c,d,color); _surfaceStyle=old;
             }
@@ -301,8 +304,9 @@ namespace Podz
                 _camera=PlayerRig.I?.Cam; if(_camera==null)_camera=Camera.main;
                 _fogStart=RenderSettings.fogStartDistance;_fogEnd=RenderSettings.fogEndDistance;_fogColor=RenderSettings.fogColor;
                 RenderSettings.fogStartDistance=Level==4?28:20;RenderSettings.fogEndDistance=Level==4?188:175;
+                if(Level==1) RenderSettings.fogColor=new Color(.142f,.197f,.224f);
                 if(_camera!=null){_oldFar=Current!=null&&Current!=this&&Current._camera==_camera?Current._oldFar:_camera.farClipPlane;
-                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=Color.Lerp(_oldBackground,_fogColor,.7f);}
+                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=Color.Lerp(_oldBackground,RenderSettings.fogColor,Level==1?.92f:.7f);}
                 Current=this;
             }
             else {
@@ -311,6 +315,6 @@ namespace Podz
                 if(Current==this)Current=null;
             }
         }
-        void OnDestroy(){if(Current==this){if(_active&&_camera!=null)_camera.farClipPlane=_oldFar;Current=null;}foreach(var m in Meshes)if(m!=null)Destroy(m);}
+        void OnDestroy(){if(Current==this){if(_active&&_camera!=null){_camera.farClipPlane=_oldFar;_camera.backgroundColor=_oldBackground;}Current=null;}foreach(var m in Meshes)if(m!=null)Destroy(m);}
     }
 }
