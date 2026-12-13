@@ -78,8 +78,8 @@ namespace Podz
             public CrownMasonry(Backdrop landscape,bool city)
             {
                 b=landscape; burnt=city;
-                stone=city?new Color(.50f,.385f,.33f):new Color(.445f,.493f,.541f);
-                light=city?new Color(.805f,.62f,.415f):new Color(.731f,.674f,.55f);
+                stone=city?new Color(.444f,.317f,.261f):new Color(.445f,.493f,.541f);
+                light=city?new Color(.665f,.489f,.324f):new Color(.731f,.674f,.55f);
                 dark=city?new Color(.255f,.188f,.201f):new Color(.239f,.28f,.353f);
                 shale=city?new Color(.345f,.216f,.215f):new Color(.27f,.322f,.406f);
                 cloth=city?new Color(.52f,.121f,.055f):new Color(.51f,.134f,.103f);
@@ -101,7 +101,7 @@ namespace Podz
             }
             void Block(Facade f,float x,float y,float z,float w,float h,float d,Color color)
                             {
-                if(!burnt && (color==stone || color==dark || color==light || color==shale))
+                if(color==stone || color==dark || color==light || color==shale)
                     b.StrataBlock(f.P(x,y,z),V(w,h,d),color,f.heading);
                 else b.Block(f.P(x,y,z),V(w,h,d),color,f.heading);
             }
@@ -396,11 +396,34 @@ namespace Podz
                 Block(f,0,17,45,26,15,13,stone);
                 Block(f,0,24.6f,45,28,1.32f,14,light);
                 b.Prism(f.P(0,28,45),V(15,6.9f,29),new Color(.213f,.30f,.31f),90);
-                Spire(f,0,19,46,5.35f,16,true);
+
+                // The palace burned inward. Its open lantern stands in silhouette against the rock,
+                // with the neighboring west tower and stairs interrupted by the collapse.
+                var p=f.P(0,35,46);
+                b.Tube(p,p+Y*3.1f,4.75f,4.34f,coal,12);
+                for(int j=0;j<12;j++){
+                    float a=j*Mathf.PI/6;
+                    var u=f.right*Mathf.Sin(a)+f.forward*Mathf.Cos(a);
+                    float h=3f+(j*13%7)*.37f;
+                    if(j==3||j==4||j==5)continue;
+                    b.StrataBlock(p+u*4.03f+Y*(2.72f+h*.5f),V(.67f,h,1.12f),j%3==0?stone:shale,f.heading+j*30f);
+                    if(j%3==0)
+                        b.Block(p+u*4.13f+Y*6.43f,V(.79f,.28f,.89f),dark,f.heading+j*30f);
+                }
+                // Two soot fans read as one damaged face with a lighter surviving wall behind.
+                for(int j=0;j<6;j++){
+                    float dx=-11f+j*1.42f;
+                    var a=f.P(dx,13,38.325f);
+                    var k=f.P(dx-1.5f,19+j%3*1.4f,38.325f);
+                    var t=f.P(dx-2.9f,22+j%3*.78f,38.325f);
+                    b.StrataQuad(a,k,t,a+f.right*1.21f,Color.Lerp(shale,coal,(j+2)/9f));
+                }
+
                 for(int side=-1;side<=1;side+=2)
                 {
                     Spire(f,side*11,9,39,3.03f,18,true);
-                    Spire(f,side*18,-10,36,3.5f,28,true);
+                    if(side>0) Spire(f,side*18,-10,36,3.50f,28,true);
+                    else WardTower(f,side*18,-10,36,3.63f,25);
                     Spire(f,side*7,10,34,1.7f,10,false);
                     Block(f,side*13,5,33,11,11,6,stone);
                     Block(f,side*13,11,33,11,.62f,6.71f,light);
@@ -417,8 +440,16 @@ namespace Podz
                 for(int i=0;i<16;i++)
                 {
                     float t=i/15f;
-                    Block(f,0,5*t-1,13+1.33f*i,11-t*3,1.6f+10*t,1.42f,i%4==3?light:stone);
-                }
+                                        float breakSide=i%5==1?.55f:i%5==2?-.66f:0;
+                    Block(f,breakSide,5*t-1,13+1.33f*i,11-t*3-Mathf.Abs(breakSide)*1.5f,1.6f+10*t,1.42f,i%4==3?light*.84f:stone);
+                    if(i%5==1 || i%5==3 || i==14){
+                        float w=11-t*3-Mathf.Abs(breakSide)*1.5f;
+                        float side=i%5==1?-1:1;
+                        float rockX=breakSide+side*(w*.5f-.94f);
+                        float rockY=10*t-.20f+.20f;
+                        var rubble=f.P(rockX,rockY,13+1.33f*i);
+                        b.Rock(rubble,V(1.46f+i%4*.13f,.72f+i%3*.13f,1.06f),Color.Lerp(stone,coal,.34f),1750+i);
+                    }                }
                 for(int i=-1;i<=1;i+=2)
                     Block(f,8.15f*i,-1.2f,20,3.9f,3.64f,23,dark);
                 Block(f,0,-.93f,6,13,1.2f,13,dark);
