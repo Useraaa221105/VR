@@ -12,6 +12,101 @@ namespace Podz
             bool _referencePilot; internal bool HasReferencePilot => _referencePilot;
             Vector3 _pilotShore;
             Texture2D _pilotWall, _pilotWallNormal, _pilotWallArm, _pilotFloor, _pilotFloorNormal, _pilotFloorArm, _pilotRock;
+
+            bool _compositionStudy;
+            internal bool CompositionStudy => _compositionStudy;
+
+            void DressAtlasComposition()
+            {
+                Vector3 P(float x,float y,float z)=>_pilotShore+new Vector3(x,y,z);
+                Color damp=new Color(.80f,.87f,.84f), aged=new Color(.65f,.79f,.76f);
+                Color stone=new Color(.24f,.30f,.27f);
+                Vector3 S(float x,float y,float z)=>new Vector3(x,y,z);
+                // A foreground frame, built outside the existing terrace and corridor.
+                CaveScan(P(-9.55f,-2.8f,4.35f),S(6.0f,5.8f,6.6f),52,stone);
+                CaveScan(P(-11.5f,1.7f,6.7f),S(7.0f,4.25f,7.1f),140,stone*.76f);
+                CaveScan(P(10.8f,-2.8f,8.8f),S(7.8f,5.0f,8.6f),-33,stone);
+
+                CaveScan(P(-10.75f,5.9f,9.5f),S(10.2f,8.35f,10.0f),-16,stone*.87f);
+                GrottoModel("wall_cracked",P(-7.8f,-1.48f,5.1f),S(3.05f,4.19f,1.25f),38,aged,PilotMasonry);
+                // Hand-placed arcade: separate voussoirs sourced from the broken limestone model.
+                // The arch spring line and supporting piers share the same footing.
+                void Arcade(float x,float z,float bottom,float yaw,float scale)
+                {
+                    var rotation=Quaternion.Euler(0,yaw,0);
+                    Vector3 Q(float u,float y,float v)=>P(x,bottom,z)+rotation*S(u*scale,y*scale,v*scale);
+                    foreach(int sign in new[]{-1,1}){
+                        GrottoModel("pillar",Q(sign*2.33f,0,0),S(1.04f,3.03f,1.38f)*scale,yaw,damp,PilotMasonry);
+                        CaveScan(Q(sign*2.38f,-1.67f,.13f),S(3.7f,2.06f,5.4f)*scale,yaw+sign*20,stone);
+                    }
+                    for(int n=0;n<13;n++){
+                        float a=(n+.50f)*Mathf.PI/13f;
+                        var pos=Q(Mathf.Cos(a)*2.32f,2.7f+Mathf.Sin(a)*2.30f-.32f,0);
+                        var shade=Color.Lerp(aged,damp,.44f+.26f*Mathf.Sin(n*2.31f));
+                        GrottoModel("floor_tile_small_broken_A",pos,S(.68f,.74f,1.32f)*scale,
+                            yaw,shade,PilotMasonry,a*Mathf.Rad2Deg-90);
+                    }
+                }
+                Arcade(-5.7f,6.0f,-1.65f,-32,1.42f);
+                Arcade(-9.1f,14.2f,-1.14f,-29,1.26f);
+                Arcade(-13.35f,23.9f,-.40f,-26,1.21f);
+                Arcade(-17.85f,32.5f,.65f,-23,1.13f);
+                CaveScan(P(-10.25f,-3.2f,17.6f),S(11.0f,2.50f,14.2f),-30,stone);
+                CaveScan(P(-17.55f,-3.1f,27.1f),S(11.4f,3.6f,13.2f),54,stone);
+                // Lower masonry shelf joins the bank to the water, without crossing the walking route.
+                GrottoModel("wall_cracked",P(-5.04f,-1.84f,3.65f),S(3.0f,1.72f,.82f),-29,aged,PilotMasonry);
+                GrottoModel("wall_cracked",P(-6.94f,-1.86f,6.85f),S(4.0f,2.25f,1.00f),-39,aged,PilotMasonry);
+                // Source rock spans the falls; the water starts behind its edge.
+                CaveScan(P(9.12f,9.62f,28.25f),S(8.25f,3.82f,5.3f),34,stone);
+                CaveScan(P(13.75f,6.65f,30.6f),S(9.13f,4.25f,6.2f),-59,stone);
+                CaveScan(P(-2.45f,-5.5f,47.6f),S(14.4f,19.9f,11.2f),-76,stone*.86f);
+                CaveScan(P(6.7f,-7.4f,55),S(17.4f,22.9f,14.1f),82,stone*.90f);
+                // The gap toward the far wall preserves a separate, backlit depth plane.
+                CaveScan(P(-1.6f,-4.8f,41.6f),S(14.8f,8.7f,8.65f),41,stone);
+                CaveScan(P(2.7f,-4.6f,47.8f),S(15.4f,12.5f,9.8f),-16,stone*.83f);
+                Arcade(-.72f,43.65f,2.48f,-12,1.03f);
+                Arcade(2.9f,46.25f,3.65f,-14,.93f);
+                GrottoModel("wall_cracked",P(5.4f,4.42f,47.1f),S(4.9f,3.34f,1.21f),-22,aged,PilotMasonry);
+                CaveScan(P(6.2f,-3.0f,28.77f),S(5.96f,4.12f,7.23f),41,stone);
+                // A second, elevated aquifer behind the arcade, not a blank backdrop.
+                CaveScan(P(-18.9f,-3.7f,35),S(14.9f,10.5f,9.2f),44,stone*.90f);
+                CaveScan(P(-21.2f,4.0f,39.4f),S(15.1f,6.7f,8.4f),98,stone*.78f);
+                GrottoModel("wall_archedwindow_open",P(-17.2f,4.85f,35),S(5.9f,5.6f,1.7f),24,aged,PilotMasonry);
+                GrottoModel("wall_archedwindow_open",P(-22.5f,5.15f,39),S(6.1f,6.15f,1.77f),24,aged,PilotMasonry);
+                // Warm focal points, small and standing on masonry (not a blanket tint).
+                void Candle(float x,float y,float z)
+                {
+                    GrottoModel("pillar",P(x,y-.58f,z),S(.39f,1.42f,.39f),0,aged,PilotMasonry);
+                    var a=P(x-.075f,y+.82f,z);var b=P(x+.075f,y+.82f,z);
+                    var c=P(x+.046f,y+1.03f,z);var d=P(x-.046f,y+1.03f,z);
+                    var fire=new Color(1.0f,.69f,.19f);
+                    CaveWater(a,b,c,d,fire,AtlasEmber);
+                    var at=P(x,y,z);Vector3 turn(Vector3 p)=>at+Quaternion.Euler(0,90,0)*(p-at);
+                    CaveWater(turn(a),turn(b),turn(c),turn(d),fire,AtlasEmber);
+                }
+                Candle(-4.55f,-.34f,2.85f);
+                Candle(-5.39f,-.98f,10.65f);
+                Candle(-9.68f,-.58f,18.22f);
+                Candle(-16.20f,5.12f,34.6f);
+                Candle(-.95f,2.61f,42.15f);
+
+                // Fungi in clusters on damp ledges, large caps only beyond the route.
+                void F(string name,float x,float y,float z,float h,float w,float yaw,float hue){
+                    GrottoModel(name,P(x,y,z),S(w,h,w*.91f),yaw,new Color(hue,.88f,0),PilotFungus);
+                }
+                F("fungus_inkcap",-5.2f,.17f,2.58f,.68f,.51f,11,.23f);
+                F("fungus_inkcap",-5.7f,.12f,2.90f,1.20f,1.00f,47,.38f);
+                F("fungus_inkcap",-5.91f,.02f,2.31f,.45f,.49f,-11,.37f);
+                F("fungus_bolete",10.25f,.63f,10.98f,4.15f,4.36f,-32,.48f);
+                F("fungus_inkcap",8.55f,.20f,9.98f,1.75f,1.38f,41,.31f);
+                F("fungus_inkcap",8.35f,.03f,9.10f,1.25f,.89f,64,.48f);
+                F("fungus_inkcap",4.74f,.58f,27.97f,1.05f,.93f,-22,.45f);
+                F("fungus_inkcap",5.62f,.78f,27.82f,1.57f,1.35f,33,.40f);
+                F("fungus_inkcap",6.04f,.77f,28.30f,.88f,.63f,3,.38f);
+                F("fungus_bolete",-15.8f,4.82f,38.0f,7.41f,8.47f,81,.36f);
+                F("fungus_bolete",-26.1f,5.2f,45.8f,9.01f,10.1f,-27,.40f);
+            }
+
             internal bool PrepareGrotto()
             {
 #if UNITY_EDITOR
@@ -33,6 +128,7 @@ namespace Podz
                     Resources.Load<GameObject>(PilotAssets+"pillar")!=null &&
                     Resources.Load<GameObject>(PilotAssets+"wall_doorway_sides")!=null &&
                     Resources.Load<GameObject>(PilotAssets+"fungus_inkcap")!=null;
+                _compositionStudy=_referencePilot;
                 return _referencePilot;
             }
 
@@ -50,12 +146,13 @@ namespace Podz
                 props.SetTexture("_GrottoFloorArm",_pilotFloorArm);
                 props.SetTexture("_GrottoRock",_pilotRock);
                 props.SetFloat("_GrottoActive",1);
+                props.SetFloat("_CompositionStudy",_compositionStudy?1:0);
                 renderer.SetPropertyBlock(props);
             }
 
             // Draw source FBX meshes with world-projected materials. Do not instantiate any asset scripts,
             // colliders or prefab components, and amortize the decorations into the existing mesh cells.
-            bool GrottoModel(string id,Vector3 bottom,Vector3 size,float yaw,Color shade,float role)
+            bool GrottoModel(string id,Vector3 bottom,Vector3 size,float yaw,Color shade,float role,float roll=0)
             {
                 var key=PilotAssets+id;
                 if(!Models.TryGetValue(key,out var model)) Models[key]=model=Resources.Load<GameObject>(key);
@@ -81,7 +178,8 @@ namespace Podz
                     size.z/Mathf.Max(.01f,bounds.size.z));
                 var pivot=new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
                 var rot=Quaternion.Euler(0,yaw,0);
-                var outMatrix=Matrix4x4.TRS(bottom,rot,scale)*Matrix4x4.Translate(-pivot);
+                var pivotPoint=bottom+Vector3.up*(size.y*.5f);
+                var outMatrix=Matrix4x4.Translate(pivotPoint)*Matrix4x4.Rotate(rot*Quaternion.Euler(0,0,roll))*Matrix4x4.Translate(Vector3.down*size.y*.5f)*Matrix4x4.Scale(scale)*Matrix4x4.Translate(-pivot);
                 foreach(var filter in filters)
                 {
                     var mesh=filter.sharedMesh;
@@ -116,6 +214,7 @@ namespace Podz
                 Vector3 P(float x,float y,float z)=>_pilotShore+new Vector3(x,y,z);
                 var wall=new Color(.78f,.90f,.88f);
                 var dark=new Color(.58f,.76f,.74f);
+                if(_compositionStudy) DressAtlasComposition(); else {
                 // The original flooded corridor is the viewing lane. Uprights frame it from
                 // the existing banks, not from the floor or the entrance through-axis.
                 GrottoModel("pillar",P(-side-1.20f,-1.12f,-.60f),new Vector3(1.90f,4.7f,1.68f),-13,wall,PilotMasonry);
@@ -159,6 +258,7 @@ namespace Podz
                 Mushroom("fungus_inkcap",-side-.86f,.36f,3.14f,.65f,.58f,-47,.67f,.71f);
                 Mushroom("fungus_inkcap",-side-1.09f,.52f,3.64f,.54f,.47f,75,.46f,.61f);
                 Mushroom("fungus_inkcap",side+.54f,-.70f,4.55f,.77f,.66f,15,.16f,.72f);
+                }
                 var mistShader=Resources.Load<Shader>(PilotAssets+"GrottoSpray");
                 if(mistShader!=null && mistShader.isSupported)
                 {
@@ -167,19 +267,19 @@ namespace Podz
                     var burst = new GameObject("Reference grotto - fog and drops at cascade");
                     burst.SetActive(false);
                     burst.transform.SetParent(_host,false);
-                    burst.transform.localPosition=P(8.4f,-1.14f,22.8f);
+                    burst.transform.localPosition=_compositionStudy?P(8.0f,-1.04f,20.0f):P(8.4f,-1.14f,22.8f);
                     burst.transform.localRotation=Quaternion.Euler(-90,0,0);
                     var ps=burst.AddComponent<ParticleSystem>();
                     var main=ps.main;
                     main.loop=true;main.playOnAwake=false;main.simulationSpace=ParticleSystemSimulationSpace.World;
                     main.startLifetime=new ParticleSystem.MinMaxCurve(.55f,1.13f);
                     main.startSpeed=new ParticleSystem.MinMaxCurve(.32f,2.95f);
-                    main.startSize=new ParticleSystem.MinMaxCurve(.07f,.89f);
+                    main.startSize=new ParticleSystem.MinMaxCurve(.07f,_compositionStudy?1.23f:.89f);
                     main.startColor=new ParticleSystem.MinMaxGradient(new Color(.39f,.84f,.73f,.43f),new Color(.64f,.90f,.85f,.53f));
                     main.gravityModifier=.20f;main.maxParticles=44;
                     var emission=ps.emission;emission.rateOverTime=33;
                     var shape=ps.shape;shape.shapeType=ParticleSystemShapeType.Cone;
-                    shape.radius=1.37f;shape.angle=37;
+                    shape.radius=_compositionStudy?1.89f:1.37f;shape.angle=37;
                     var tint=ps.colorOverLifetime;tint.enabled=true;
                     var gradient=new Gradient();
                     gradient.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(Color.white,1)},

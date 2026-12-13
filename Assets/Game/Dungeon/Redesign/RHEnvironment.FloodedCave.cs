@@ -33,7 +33,7 @@ namespace Podz
 
             // Submerged shelves and a continuous aquifer cliff behind the falls.
             // The overlapping masses descend below lake level and meet the roof silhouettes farther back.
-            b.CaveMass(P(8,3.2f,39),new Vector3(27,14,14),basalt,3.2f);
+            if(!b.CompositionStudy) { b.CaveMass(P(8,3.2f,39),new Vector3(27,14,14),basalt,3.2f);
             b.CaveMass(P(16,12,46),new Vector3(23,20,16),vault*1.19f,1.6f);
             b.CaveScan(P(7.7f,10.55f,30.1f),new Vector3(11.4f,3.1f,9.8f),-26,bed*.94f);
             b.CaveMass(P(15.4f,9.5f,32.6f),new Vector3(2.9f,1.73f,4.86f),basalt,5.1f);
@@ -44,6 +44,14 @@ namespace Podz
             b.CaveMass(P(21,-3.2f,9),new Vector3(9,4f,8),basalt,5.1f);
             b.CaveMass(P(-6,-2.5f,29),new Vector3(7,3.4f,6),bed,6.2f);
 
+            } else {
+                b.CaveScan(P(11.1f,-4.9f,32.5f),new Vector3(16.9f,16.8f,10.3f),53,basalt);
+                b.CaveScan(P(17.5f,-3.9f,34.1f),new Vector3(12.6f,14.8f,11.5f),-73,basalt*.83f);
+                b.CaveScan(P(15.2f,8.4f,34.3f),new Vector3(15.7f,8.9f,12.2f),106,basalt*.79f);
+                b.CaveScan(P(-31.6f,-4.8f,47),new Vector3(17.7f,22.3f,16.6f),-20,bed*.67f);
+                b.CaveScan(P(-8.9f,-4.7f,54),new Vector3(21.0f,18.5f,12.9f),140,basalt*.90f);
+                b.CaveScan(P(6.6f,-4.7f,62),new Vector3(17.0f,15.5f,18.9f),-33,basalt*.81f);
+            }
             // Cut an unbroken arch silhouette into the left shore. Both piers continue below the water.
             Vector3 Arch(float u, float v)
             {
@@ -53,10 +61,11 @@ namespace Podz
                 return P(-14 + Mathf.Cos(a)*rim + .39f*Mathf.Cos(t*3+a*4), -.15f + Mathf.Sin(a)*(8.1f+thickness*Mathf.Cos(t)) + .36f*Mathf.Sin(a*11+t*3),
                     22 + Mathf.Sin(t)*(2.7f + .49f*Mathf.Sin(a*6f)) + Mathf.Sin(a*2.4f)*2.5f);
             }
-            b.CaveSkin(Arch,48,22,q => Color.Lerp(basalt,bed,Mathf.InverseLerp(1,11,q.y)));
+            if(!b.CompositionStudy) { b.CaveSkin(Arch,48,22,q => Color.Lerp(basalt,bed,Mathf.InverseLerp(1,11,q.y)));
             b.CaveMass(P(-25,-2.7f,22),new Vector3(5,5.8f,5.6f),basalt,1.6f);
             b.CaveMass(P(-3,-3f,23),new Vector3(4.2f,6.2f,5.6f),basalt,5.2f);
 
+            }
             // The water starts beneath the walkable stone and reaches the interior cliff, not the edge of the map.
             b.CaveWater(P(-64,lake,-48),P(-64,lake,92),P(64,lake,92),P(64,lake,-48),new Color(.054f,.223f,.179f),.73f);
             void Falls(float x,float z,float width,float height)
@@ -81,8 +90,14 @@ namespace Podz
                     b.CaveWater(Rim(a,.27f),Rim(z1,.27f),Rim(z1,.64f),Rim(a,.64f),new Color(.26f,.51f,.43f),.73f);
                 }
             }
-            Falls(8.3f,25.6f,5.5f,12.9f);
-            Falls(15.6f,28.7f,1.01f,9.8f);
+            if(b.CompositionStudy){
+                Falls(7.65f,25.1f,2.65f,11.4f);
+                Falls(9.82f,25.3f,1.17f,10.9f);
+                Falls(12.12f,28.0f,.61f,9.95f);
+            }else {
+                Falls(8.3f,25.6f,5.5f,12.9f);
+                Falls(15.6f,28.7f,1.01f,9.8f);
+            }
 
             // Mineral formations are rooted in the vault at one seep zone, not scattered over empty space.
             for(int k=0;k<7;k++){

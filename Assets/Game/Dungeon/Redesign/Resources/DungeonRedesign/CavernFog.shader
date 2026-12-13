@@ -9,8 +9,10 @@ Shader "Podz/Redesign Atmosphere" {
    [NoScaleOffset] _GrottoFloorArm("Grotto floor AO/Roughness", 2D) = "white" {}
    [NoScaleOffset] _GrottoRock("Grotto mossy rock", 2D) = "gray" {}
    [HideInInspector] _GrottoShore("Grotto origin", Vector) = (0,0,0,0)
+   [HideInInspector] _CompositionStudy("Atlas gallery study", Float) = 0
    [HideInInspector] _GrottoActive("Grotto use", Float) = 0
    [HideInInspector] _AtlasFloor("Atlas floor", Float) = 0
+   [HideInInspector] _AtlasHall("Atlas interior origin", Vector) = (0,0,0,0)
    [HideInInspector] _AtlasOrigin("Atlas origin", Vector) = (0,0,0,0)
    [HideInInspector] _AtlasA("Atlas local key A", Vector) = (0,0,0,0)
    [HideInInspector] _AtlasB("Atlas local key B", Vector) = (0,0,0,0)
@@ -39,8 +41,8 @@ Shader "Podz/Redesign Atmosphere" {
  TEXTURE2D(_GrottoFloorArm); SAMPLER(sampler_GrottoFloorArm);
  TEXTURE2D(_GrottoRock); SAMPLER(sampler_GrottoRock);
  float4 _GrottoShore;
- float _GrottoActive;
- float _AtlasFloor; float4 _AtlasOrigin,_AtlasA,_AtlasB,_AtlasC;
+ float _GrottoActive, _CompositionStudy;
+ float _AtlasFloor; float4 _AtlasOrigin,_AtlasA,_AtlasB,_AtlasC,_AtlasHall;
  half3 GrottoHaze(half3 color, float3 p, float3 eye)
  {
      float3 ray=p-eye;
@@ -50,6 +52,11 @@ Shader "Podz/Redesign Atmosphere" {
                            (p.xz-float2(-10,25))*float2(.036,.048)));
      half vertical=lerp(.72h,1.0h,smoothstep(-1.2,16.0,p.y));
      half3 mist=lerp(half3(.010h,.024h,.019h),half3(.105h,.44h,.32h),shaft*vertical);
+     if(_CompositionStudy>.5){
+        half opening=exp2(-dot((p.xz-float2(-9,38))*float2(.038,.031),(p.xz-float2(-9,38))*float2(.038,.031)));
+        mist=lerp(half3(.007h,.018h,.029h),half3(.082h,.40h,.52h),opening*smoothstep(-5,14,p.y)*.92h);
+        return lerp(color,mist,back*(.24h+opening*.43h));
+     }
      return lerp(color,mist,back*(.26h+shaft*.30h));
  }
  half GrottoNoise(float2 uv)
@@ -83,6 +90,18 @@ Shader "Podz/Redesign Atmosphere" {
       float3 p=i.world-_GrottoShore.xyz, eye=GetCameraPositionWS()-_GrottoShore.xyz;
       float3 v=normalize(eye-p);
       const half3 keyDir=half3(-.42h,.67h,.46h);
+
+      float3 seam=p-float3(-4.55,.65,2.85);
+      float3 seam2=p-float3(-5.39,.01,10.65);
+      float3 seam3=p-float3(-9.68,.45,18.22);
+      half lamp=rcp(1+dot(seam,seam)*.65)*.78h+rcp(1+dot(seam2,seam2)*.49)*.89h+rcp(1+dot(seam3,seam3)*.43)*.68h;
+      float3 gap=p-float3(-9,13,36);
+      half basin=exp2(-dot(gap*float3(.055,.071,.039),gap*float3(.055,.071,.039))*1.42);
+      half3 amber=half3(1,.46,.095);
+      half3 ice=half3(.18,.72,.91);
+      float3 farPoint=p-float3(-.95,3.59,42.15);
+      half farLamp=rcp(1+dot(farPoint,farPoint)*.38)*2.08h;
+
       half window=smoothstep(-11,-5,p.z)*(1-smoothstep(8,14,abs(p.x)));
       if(role>.922h)
       {
@@ -96,7 +115,8 @@ Shader "Podz/Redesign Atmosphere" {
           half3 cool=lerp(half3(.034h,.92h,.69h),half3(.34h,.89h,.44h),i.color.r);
           half3 c=lerp(stem,half3(.034h,.16h,.157h)*(.54h+speck*.52h),cap)
                     +cool*gills*i.color.g*striation*(.38h+.54h*saturate(-n.y))
-                    +cool*cap*smoothstep(.82h,.98h,speck)*.18h;
+                                     +cool*cap*smoothstep(.82h,.98h,speck)*.18h;
+          if(_CompositionStudy>.5)c+=cool*(pow(1-saturate(dot(n,v)),3)*.093h+gills*.04h);
           return half4(GrottoHaze(c,p,eye),1);
       }
       if(role>.75h)
@@ -108,6 +128,16 @@ Shader "Podz/Redesign Atmosphere" {
           half impact=(1-smoothstep(-1.25h,1.7h,y));
           half3 c=lerp(half3(.024h,.101h,.089h),half3(.61h,.88h,.74h),lace*.45h+impact*.42h);
           c+=half3(.14h,.29h,.23h)*smoothstep(.67h,.96h,streams)*.55h;
+          if(_CompositionStudy>.5){
+             half ribbons=GrottoNoise(float2(u*23.5+t*.19+sin((y+t*2.2)*1.5)*.68,y*.42+t*5.8));
+             half air=GrottoNoise(float2(u*7.3,y*.53+t*5.7));
+             half veil=smoothstep(.36h,.80h,ribbons*.71h+air*.48h);
+             half foam=impact*smoothstep(.25h,.73h,air*.61h+ribbons*.48h);
+             half fracture=GrottoNoise(float2(u*8.3+air*.73,y*.81+t*4.22));
+             c=half3(.012h,.045h,.063h)+half3(.30h,.61h,.75h)*veil*veil*(.33h+.67h*fracture)
+                 +half3(.46h,.66h,.64h)*foam;
+             c*=lerp(.70h,1.0h,1-smoothstep(-.8h,9.9h,y));
+          }
           return half4(GrottoHaze(c,p,eye),1);
       }
       if(role>.70h)
@@ -118,7 +148,7 @@ Shader "Podz/Redesign Atmosphere" {
           float3 wn=normalize(float3(waves.x*.077+waves.y*.018,1,waves.y*.065));
           half fresnel=pow(1-saturate(dot(wn,v)),4);
           half shimmer=GrottoNoise(q*4.2+t*.45)*GrottoNoise(q*9.1-t*.63); half reflected=pow(saturate(dot(reflect(-v,wn),normalize(half3(.20h,.25h,.76h)))),16)*(.24h+shimmer*.76h);
-          half2 wake=(q-float2(8.65,22.66))*half2(.38h,.75h);
+          half2 wake=(q-(_CompositionStudy>.5?float2(8.2,20.12):float2(8.65,22.66)))*half2(.38h,.75h);
           half contact=1-smoothstep(.19h,1.55h,length(wake));
           half wakeBands=GrottoNoise(q*3.1+t*.95)*(sin(length(wake)*29-t*4.0)*.24h+.76h);
           half3 shallows=half3(.011h,.066h,.035h);
@@ -128,6 +158,18 @@ Shader "Podz/Redesign Atmosphere" {
           half3 c=lerp(depth,shallows,shore)+fresnel*half3(.039h,.13h,.134h)
                     +reflected*half3(.188h,.41h,.37h)
                     +contact*smoothstep(.18h,.74h,wakeBands)*half3(.28h,.58h,.46h);
+          if(_CompositionStudy>.5){
+             float2 traces=float2(q.x+.23*sin(q.y*4+t*1.3),q.y);
+             half glow=exp2(-abs(traces.x+4.8)*1.8-abs(traces.y-6.7)*.21);
+             half ripple=saturate(.42h+waves.x*.34h+waves.y*.24h);
+             half reflection=exp2(-abs(traces.x-8.8)*.60-abs(traces.y-15)*.093);
+             half breath=GrottoNoise(q*1.6+waves*.45);
+             half glint=smoothstep(.58h,.88h,GrottoNoise(q*float2(10.8,13.2)+waves*.31));
+             c=half3(.005h,.027h,.032h)+ice*(.03h+basin*.09h+fresnel*.11h)*(.36h+.64h*breath)
+                  + reflection*ripple*ripple*ice*.34h + glow*ripple*ripple*amber*.42h
+                  + glint*ripple*(.03h+.12h*reflection)*ice
+                  + contact*smoothstep(.32h,.73h,wakeBands)*half3(.25h,.49h,.49h);
+          }
           return half4(GrottoHaze(c,p,eye),1);
       }
       half masonry=step(.126h,role);
@@ -174,6 +216,14 @@ Shader "Podz/Redesign Atmosphere" {
           half3 tint=lerp(half3(.73h,.91h,.92h),half3(.49h,1.07h,1.02h),saturate(focus+.18h));
           half3 c=baseColor*key*tint*(.75h+focus*1.05h)
                   +half3(.06h,.21h,.18h)*wet*(.4h+focus)*lerp(.34h,.89h,isFloor);
+          if(_CompositionStudy>.5){
+             half rake=saturate(dot(bumped,normalize(half3(-.59h,.51h,.62h))));
+             half localFace=.26h+.74h*saturate(dot(bumped,normalize(-seam2+float3(0,.01,0))));
+             half rim=saturate(dot(bumped,normalize(half3(.27h,.69h,.66h))));
+             c=baseColor*(half3(.35h,.46h,.55h)*(.40h+rake*.77h)+ice*(basin*.81h+rim*.12h)
+                  +amber*(lamp*(.49h+localFace*1.12h)+farLamp*.86h));
+             c+=wet*(ice*(.04h+basin*.21h)+amber*lamp*.15h);
+          }
           if(masonry>.5h)c*=i.color.rgb;
           if(masonry<.5h && isFloor<.5h){half flank=GrottoNoise(p.xz*.31+p.y*.33); c*=lerp(.48h,.91h,flank)*lerp(.18h,.91h,(1-smoothstep(7,38,p.y)));}
           return half4(GrottoHaze(c,p,eye),1);
@@ -202,6 +252,7 @@ Shader "Podz/Redesign Atmosphere" {
        half rake=.18h+.71h*saturate(dot(n,overhead));
        half cavern=1.0h-exp2(-max(0,dist-11)*.017);
        float3 location=p-_AtlasOrigin.xyz;
+       float3 hall=p-_AtlasHall.xyz;
        float veilRadius = length(float2(location.x*.023, (location.y-8)*.024));
        half lightVeil=exp2(-veilRadius*veilRadius)*cavern;
        if(role>.831h&&role<.846h)
@@ -249,6 +300,28 @@ Shader "Podz/Redesign Atmosphere" {
           half wet=pow(saturate(dot(reflect(-v,lifted),overhead)),18);
           half3 materialLight=half3(.41h,.46h,.47h)+cold*(.26h+rake*.37h+b*1.05h)+warm*(a*1.18h+d*1.08h);
           c=body*steep*materialLight+wet*lerp(.047h,.19h,paving)*(cold*.58h+warm*(a+d));
+          if(f>1.5h && f<2.5h){
+             float2 sun=float2((hall.x+hall.y*.49+1.6)*.29,(hall.z-1.25)*.22);
+             half sunspot=exp2(-dot(sun,sun)*1.2)*(.39h+.61h*saturate(lifted.y));
+             half weather=GrottoNoise(uv*1.9);
+             c+=body*half3(1.00h,.76h,.30h)*sunspot*(.32h+weather*.78h);
+          }
+          if(f>2.5h && f<3.5h){
+             half blue=exp2(-dot(hall*float3(.15,.10,.144),hall*float3(.15,.10,.144)));
+             half sconce=exp2(-abs(abs(hall.x)-3.3)*.85-abs(hall.y-2.7)*.44-abs(hall.z-1.2)*.26);
+             c+=body*(half3(.27h,.50h,.84h)*blue*.69h+half3(1.0h,.46h,.117h)*sconce*.62h);
+          }
+          if(f>3.5h && paving>.5h){
+             // Restricted to the side of the arena; this is an ash-seam initially
+             // painted on existing mesh, not a damage volume or a new floor gap.
+             float edgeX=abs(hall.x);
+             half edge= smoothstep(6.0,9.1,edgeX) * (1-smoothstep(13.8,17.2,edgeX));
+             float breakage=GrottoNoise(hall.xz*.76)*1.40+GrottoNoise(hall.xz*1.7)*.32;
+             float vein=abs(frac(hall.x*.27+hall.z*.117+breakage*.43)-.5);
+             half ember= (1-smoothstep(.007h,.027h,vein))*edge;
+             half crackGlow=(1-smoothstep(.02h,.10h,vein))*edge;
+             c+=half3(.32h,.081h,.008h)*ember+half3(.14h,.031h,.004h)*crackGlow;
+          }
           // Keep the hottest pockets below masonry and colder smoke above.
           if(f>3.5h)c+=warm*max(a,b*.67h)*(.14h+.18h*saturate(-location.y*.20h));
        }
@@ -261,6 +334,11 @@ Shader "Podz/Redesign Atmosphere" {
           half strata=exp2(-abs(location.y-12.5)*.057);
           air+=warm*(shaft*.10h+strata*lightVeil*.032h);
           c+=warm*shaft*strata*.035h;
+       }
+       if(f>1.5h && f<2.5h){
+          float2 glade=float2((hall.x+hall.y*.45+1.7)*.21,(hall.z-1.0)*.17);
+          half shaft=exp2(-dot(glade,glade)*1.45)*smoothstep(.8,6,hall.y);
+          air+=half3(.16h,.124h,.055h)*shaft;
        }
        return half4(lerp(c,air,cavern*(.56h+.22h*lightVeil)),1);
     }
