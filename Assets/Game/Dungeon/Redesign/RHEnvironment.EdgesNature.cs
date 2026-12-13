@@ -86,7 +86,7 @@ namespace Podz
 
             // Stems grow from a mesh vertex, rather than a sampled height above it.
             // Two-sided tapered leaves cost one triangle apiece (Tri rejects empty halves).
-            if(ruins||motif%3!=0)
+            if(ruins?motif%13==0:motif%3!=0)
             {
                 var tuft=anchor.crown-up*.045f;
                 int blades=ruins?8:5;
@@ -101,7 +101,7 @@ namespace Podz
             }
 
             // A forked root in the caves, hanging ivy over weathered stone in the cloister.
-            if(motif%4==1 || (ruins&&motif%4==2))
+            if(ruins?motif%11==2:motif%4==1)
             {
                 var strand=ruins?growth:wood;
                 var width=along*(ruins?.057f:.038f);
@@ -125,7 +125,7 @@ namespace Podz
             if(length<1.38f)return;
             // Short broken stretches, never a repeating fence. Both ends of the
             // surviving rail meet a sunk post. Keep every post and rail in the run.
-            if(ruins&&motif%9==3)
+            if(ruins&&motif%27==3)
             {
                 var l=Vector3.Lerp(a,z,.20f)+outward*.39f;
                 var r=Vector3.Lerp(a,z,.76f)+outward*.43f;

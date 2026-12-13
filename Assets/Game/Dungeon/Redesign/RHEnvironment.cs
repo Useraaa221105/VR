@@ -16,8 +16,9 @@ namespace Podz
             try {
                 var b=new Backdrop(world,host.transform,layout,floor,eye);
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
+                b.SetAtlas(floor);
                 if(floor==1) { b.PrepareGrotto(); FloodedCave(b,view); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
-                b.IntegrateTerrain(floor); b.BuildNear(floor,view); b.Flush(view);
+                b.AtlasDistrict(floor); b.IntegrateTerrain(floor); b.BuildNear(floor,view); b.Flush(view);
                 view.Level=floor; view.Switch(true);
                 return view;
             }
@@ -253,6 +254,7 @@ namespace Podz
                            Naturalize(mf,floor,view)) walls++;
                         continue;
                     }
+                    if(AtlasOriginal(mf,r,floor,view))continue;
                     bool room=p.StartsWith("Room_")||p.StartsWith("FortressRoom_");
                     bool pass=p.StartsWith("Corridor_")||p.StartsWith("FortressPassage_");
                     bool lair=p.StartsWith("DragonLair")||p.StartsWith("Lair")||p.StartsWith("Dungeon_L4")||p.StartsWith("Floor04");
@@ -312,7 +314,7 @@ namespace Podz
                     mesh.SetVertices(ch.V);mesh.SetColors(ch.C);mesh.SetNormals(ch.N);mesh.SetIndices(ids,MeshTopology.Triangles,0,true);
                     var node=new GameObject(mesh.name);node.transform.SetParent(_host,false);
                     node.AddComponent<MeshFilter>().sharedMesh=mesh;
-                    var r=node.AddComponent<MeshRenderer>();r.sharedMaterial=_material;BindReferenceGrotto(r);r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
+                    var r=node.AddComponent<MeshRenderer>();r.sharedMaterial=_material;BindAtlas(r);BindReferenceGrotto(r);r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
                     view.Meshes.Add(mesh);view.Triangles+=ids.Length/3;
                 }
                 Debug.Log("[Redesign] "+view.Hidden.Count+" base surfaces replaced, "+view.Meshes.Count+" cells, "+view.Triangles+" tris; source colliders retained.");

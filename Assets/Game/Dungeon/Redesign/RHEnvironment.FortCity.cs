@@ -397,19 +397,6 @@ namespace Podz
                 Block(f,0,24.6f,45,28,1.32f,14,light);
                 b.Prism(f.P(0,28,45),V(15,6.9f,29),new Color(.213f,.30f,.31f),90);
 
-                // The palace burned inward. Its open lantern stands in silhouette against the rock,
-                // with the neighboring west tower and stairs interrupted by the collapse.
-                var p=f.P(0,35,46);
-                b.Tube(p,p+Y*3.1f,4.75f,4.34f,coal,12);
-                for(int j=0;j<12;j++){
-                    float a=j*Mathf.PI/6;
-                    var u=f.right*Mathf.Sin(a)+f.forward*Mathf.Cos(a);
-                    float h=3f+(j*13%7)*.37f;
-                    if(j==3||j==4||j==5)continue;
-                    b.StrataBlock(p+u*4.03f+Y*(2.72f+h*.5f),V(.67f,h,1.12f),j%3==0?stone:shale,f.heading+j*30f);
-                    if(j%3==0)
-                        b.Block(p+u*4.13f+Y*6.43f,V(.79f,.28f,.89f),dark,f.heading+j*30f);
-                }
                 // Two soot fans read as one damaged face with a lighter surviving wall behind.
                 for(int j=0;j<6;j++){
                     float dx=-11f+j*1.42f;
@@ -538,27 +525,8 @@ namespace Podz
 
             public void MarshFire(Facade f,float x,float y,float z,float scale)
             {
-                // Opaque ash plumes and embers: no transparent sorting or live
-                // point lights. Fires are behind the arena, not combat hazards.
-                var p=f.P(x,y,z);
-                for(int j=0;j<5;j++)
-                {
-                    var o=p+f.right*((j-2)*scale*.6f);
-                    var tip=o+Y*((3+Mathf.Sin(j*2f)*1.65f)*scale)+f.right*scale*.67f;
-                    b.Tube(o,tip,.66f*scale,.032f,glow,5);
-                    b.Tube(o-f.forward*.51f,Vector3.Lerp(o,tip,.52f)-f.forward*.43f,.38f*scale,.03f,accent,4);
-                }
-                for(int i=0;i<6;i++)
-                {
-                    var q=p+V(.26f*i*i,3+i*1.92f,.7f*i)*scale;
-                    float r=1.91f+.72f*i;
-                    b.Rock(q,V(r,3.27f+i*.42f,r)*scale,Color.Lerp(coal,shale,i*.15f),1137+i);
-                    for(int k=0;k<3;k++)
-                    {
-                        var c=q+V((float)Mathf.Sin(k*4.12f+i*.5f)*r,.41f*k,-r*.63f);
-                        b.Tube(c,c+V(.07f,.31f,.05f),.081f,.016f,(k==1?glow:accent),3);
-                    }
-                }
+                // Ash is now in the distance haze, not opaque floating boulders.
+                b.FarEmbers(f.P(x,y,z),f.forward,f.right,scale);
             }
         }
     }

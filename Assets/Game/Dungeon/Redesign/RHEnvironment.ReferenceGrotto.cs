@@ -40,6 +40,7 @@ namespace Podz
             {
                 if(!_referencePilot) return;
                 var props=new MaterialPropertyBlock();
+                renderer.GetPropertyBlock(props);
                 props.SetVector("_GrottoShore",_world.TransformPoint(_pilotShore));
                 props.SetTexture("_GrottoWall",_pilotWall);
                 props.SetTexture("_GrottoWallNormal",_pilotWallNormal);

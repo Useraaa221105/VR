@@ -231,7 +231,7 @@ namespace Podz
                 NatureHouse(b,at,side*(6.3f+i%4*2.3f),new Vector3(5.7f+(i%3)*.84f,4.6f+(i%4)*.7f,5.2f+(i%2)*1.31f),
                     i%3!=1,stone,gold,roof,timber,i);
                 if(i%3!=2) NatureTree(b,at+new Vector3(side*3.45f,0,3.51f),3.7f+(i%4)*.66f,timber,ivy,crown,i);
-                else NatureGrass(b,at+new Vector3(-side*2.2f,.1f,2.5f),1.03f,crown,i);
+                // Leave breathing room along the broken district wall.
             }
             // The lateral court adds a close visual sequence: stone plinths, tree canopies and a broken crossing.
             for(int i=0;i<5;++i){

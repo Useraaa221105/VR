@@ -10,6 +10,11 @@ Shader "Podz/Redesign Atmosphere" {
    [NoScaleOffset] _GrottoRock("Grotto mossy rock", 2D) = "gray" {}
    [HideInInspector] _GrottoShore("Grotto origin", Vector) = (0,0,0,0)
    [HideInInspector] _GrottoActive("Grotto use", Float) = 0
+   [HideInInspector] _AtlasFloor("Atlas floor", Float) = 0
+   [HideInInspector] _AtlasOrigin("Atlas origin", Vector) = (0,0,0,0)
+   [HideInInspector] _AtlasA("Atlas local key A", Vector) = (0,0,0,0)
+   [HideInInspector] _AtlasB("Atlas local key B", Vector) = (0,0,0,0)
+   [HideInInspector] _AtlasC("Atlas local key C", Vector) = (0,0,0,0)
    _SoilTex("Rock and gravel (CC0)", 2D) = "gray" {}
  }
  SubShader {
@@ -35,6 +40,7 @@ Shader "Podz/Redesign Atmosphere" {
  TEXTURE2D(_GrottoRock); SAMPLER(sampler_GrottoRock);
  float4 _GrottoShore;
  float _GrottoActive;
+ float _AtlasFloor; float4 _AtlasOrigin,_AtlasA,_AtlasB,_AtlasC;
  half3 GrottoHaze(half3 color, float3 p, float3 eye)
  {
      float3 ray=p-eye;
@@ -172,6 +178,91 @@ Shader "Podz/Redesign Atmosphere" {
           if(masonry<.5h && isFloor<.5h){half flank=GrottoNoise(p.xz*.31+p.y*.33); c*=lerp(.48h,.91h,flank)*lerp(.18h,.91h,(1-smoothstep(7,38,p.y)));}
           return half4(GrottoHaze(c,p,eye),1);
       }
+    }
+
+
+    // Atlas: the same material response on four floors; location and light direction
+    // (not a uniform grading pass) set the atmosphere. All math is stereo safe.
+    if(_AtlasFloor > .5 && ((role<.85h && (role>.135h || _AtlasFloor<1.5)) || role>.95h))
+    {
+       const half3 luma=half3(.27h,.56h,.17h);
+       float3 p=i.world, eye=GetCameraPositionWS();
+       float dist=length(p-eye);
+       float3 v=normalize(eye-p);
+       half f=_AtlasFloor;
+       half3 warm=half3(1.00h,.54h,.19h), cold=half3(.29h,.64h,.91h), fog=half3(.038h,.105h,.139h);
+       if(f<1.5h){warm=half3(.96h,.57h,.23h);cold=half3(.22h,.66h,.68h);fog=half3(.019h,.084h,.090h);}
+       else if(f<2.5h){warm=half3(1.00h,.84h,.37h);cold=half3(.37h,.58h,.48h);fog=half3(.079h,.113h,.081h);}
+       else if(f>3.5h){warm=half3(1.00h,.37h,.13h);cold=half3(.43h,.40h,.55h);fog=half3(.144h,.055h,.029h);}
+       float3 dx=_AtlasA.xyz-p,dy=_AtlasB.xyz-p,dz=_AtlasC.xyz-p;
+       half a=rcp(1+dot(dx,dx)*.078)*saturate(dot(n,normalize(dx+float3(0,.01,0)))*.61h+.39h);
+       half b=rcp(1+dot(dy,dy)*.032)*saturate(dot(n,normalize(dy+float3(0,.01,0)))*.56h+.44h);
+       half d=rcp(1+dot(dz,dz)*.096)*saturate(dot(n,normalize(dz+float3(0,.01,0)))*.64h+.36h);
+       half3 overhead=(f>3.5h ? normalize(half3(-.30h,-.52h,.69h)) : normalize(half3(-.29h,.79h,.49h)));
+       half rake=.18h+.71h*saturate(dot(n,overhead));
+       half cavern=1.0h-exp2(-max(0,dist-11)*.017);
+       float3 location=p-_AtlasOrigin.xyz;
+       float veilRadius = length(float2(location.x*.023, (location.y-8)*.024));
+       half lightVeil=exp2(-veilRadius*veilRadius)*cavern;
+       if(role>.831h&&role<.846h)
+       {
+          half ember=.92h+.08h*sin(_Time.y*4.9+p.x*13);
+          return half4(lerp(i.color.rgb*ember,fog,cavern*.48h),1);
+       }
+       half3 nn=abs(n);
+       float2 side=nn.x>nn.z?p.zy:p.xy;
+       float2 uv=nn.y>max(nn.x,nn.z)?p.xz:side;
+       half3 c;
+       if(role>.61h&&role<.701h)
+       {
+          float2 q=p.xz;
+          float t=_Time.y;
+          half grain=GrottoNoise(q*4.3+t*.14);
+          float2 waves=float2(sin(dot(q,float2(1.8,1.1))+t*.83+grain*1.8),sin(dot(q,float2(-2.0,1.2))-t*.69));
+          half3 wn=normalize(half3(waves.x*.09h,1,waves.y*.08h));
+          half fresnel=pow(1-saturate(dot(v,wn)),4);
+          half spark=pow(saturate(dot(reflect(-v,wn),overhead)),22);
+          c=i.color.rgb*.44h+cold*(fresnel*.22h+spark*.39h*grain)+warm*grain*(a*.38h+d*.15h);
+       }
+       else
+       {
+          half paving=(role>.820h&&role<.828h)?1:0;
+          half masonry=(role>.809h&&role<.820h)||role>.95h?1:0;
+          half3 albedo;
+          half3 lifted=n;
+          if(paving>.5h){
+             albedo=SAMPLE_TEXTURE2D(_GrottoFloor,sampler_GrottoFloor,uv*.43).rgb;
+             half2 bump=SAMPLE_TEXTURE2D(_GrottoFloorNormal,sampler_GrottoFloorNormal,uv*.43).xy*2-1;
+             lifted=normalize(n+half3(bump.x,0,bump.y)*.37h);
+          }else if(masonry>.5h&&f>1.5h){
+             albedo=SAMPLE_TEXTURE2D(_GrottoWall,sampler_GrottoWall,uv*.38).rgb;
+             half2 bump=SAMPLE_TEXTURE2D(_GrottoWallNormal,sampler_GrottoWallNormal,uv*.38).xy*2-1;
+             half3 tangent=normalize(cross(half3(0,.999h,.026h),n)+half3(.002h,0,0));
+             lifted=normalize(n+(tangent*bump.x+cross(n,tangent)*bump.y)*.38h);
+          }else{
+             albedo=SAMPLE_TEXTURE2D(_GrottoRock,sampler_GrottoRock,uv*.52).rgb;
+          }
+          half grain=dot(albedo,luma);
+          half aged=lerp(.36h+grain*2.38h,1.02h,saturate((dist-12)*.012h));
+          half3 body=lerp(i.color.rgb*aged,albedo*i.color.rgb*2.35h,max(paving,masonry)*.65h);
+          half steep=.36h+.58h*saturate(dot(lifted,overhead));
+          half wet=pow(saturate(dot(reflect(-v,lifted),overhead)),18);
+          half3 materialLight=half3(.41h,.46h,.47h)+cold*(.26h+rake*.37h+b*1.05h)+warm*(a*1.18h+d*1.08h);
+          c=body*steep*materialLight+wet*lerp(.047h,.19h,paving)*(cold*.58h+warm*(a+d));
+          // Keep the hottest pockets below masonry and colder smoke above.
+          if(f>3.5h)c+=warm*max(a,b*.67h)*(.14h+.18h*saturate(-location.y*.20h));
+       }
+              half3 air=fog*(.49h+.66h*lightVeil);
+       if(f>1.5h&&f<2.5h)
+       {
+          // Warm shafts recede toward the ruins; they leave the lower gaps cool.
+          float2 bearing=float2((location.x+location.y*.38+4.5)*.084,(location.z-37)*.030);
+          half shaft=exp2(-dot(bearing,bearing)*1.5)*smoothstep(1,22,location.y);
+          half strata=exp2(-abs(location.y-12.5)*.057);
+          air+=warm*(shaft*.10h+strata*lightVeil*.032h);
+          c+=warm*shaft*strata*.035h;
+       }
+       return half4(lerp(c,air,cavern*(.56h+.22h*lightVeil)),1);
     }
 
     if(role < .135h || (role > .700h && role < .805h) || (role > .85h && role < .91h))
