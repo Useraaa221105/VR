@@ -1,0 +1,87 @@
+var a=System.Environment.GetCommandLineArgs();
+var flags=System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic;
+var save=typeof(Podz.SaveSystem).GetProperty("PathFile",flags)?.GetValue(null) as string;
+var expected=System.IO.Path.Combine(Application.temporaryCachePath,"podz_editor_isolated_save.json");
+if(!Application.isPlaying||!Application.dataPath.Replace('\\','/').EndsWith("/Desktop/VR/VR/Assets")||
+ !Podz.DebugOverlay.TestMode||!UnityEditor.SessionState.GetBool("Podz.IsolatedEditorProfile",false)||
+ !string.Equals(System.IO.Path.GetFullPath(save??"."),System.IO.Path.GetFullPath(expected),System.StringComparison.OrdinalIgnoreCase))
+ throw new System.InvalidOperationException("Not the isolated VR/VR desktop QA profile.");
+var ply=Podz.PlayerRig.I;var dm=Podz.DungeonManager.I;var fade=Podz.Fader.I;
+if(ply==null||ply.IsXR||dm==null||dm.InDungeon||fade==null||fade.Busy)throw new System.InvalidOperationException("Expected idle Desktop tavern");
+var dir=System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.Desktop),"VR","Backups","QA-20261213","Input-"+System.DateTime.Now.ToString("HHmmssfff"));
+System.IO.Directory.CreateDirectory(dir);
+void Rec(string s)=>System.IO.File.AppendAllText(System.IO.Path.Combine(dir,"input.txt"),s+"\n");
+void Proof(string title,bool pass,string detail)=>Rec((pass?"PASS ":"REVIEW ")+title+" "+detail);
+bool Menu()=>Podz.DebugOverlay.Visible;
+bool Bag()=>Podz.BackpackView.Open;
+void Render(string n) {
+  var g=new GameObject("QA first-person capture");
+  var cam=g.AddComponent<Camera>(); cam.CopyFrom(ply.Cam);cam.enabled=false;
+  cam.transform.SetPositionAndRotation(ply.Cam.transform.position,ply.Cam.transform.rotation);
+  cam.stereoTargetEye=StereoTargetEyeMask.None;
+  var rt=RenderTexture.GetTemporary(1280,720,24,RenderTextureFormat.ARGB32); var old=RenderTexture.active; Texture2D tex=null;
+  try {cam.targetTexture=rt;cam.Render();RenderTexture.active=rt;tex=new Texture2D(1280,720,TextureFormat.RGB24,false);tex.ReadPixels(new Rect(0,0,1280,720),0,0);tex.Apply();System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir,n+".png"),tex.EncodeToPNG());}
+  finally{cam.targetTexture=null;RenderTexture.active=old;RenderTexture.ReleaseTemporary(rt);if(tex!=null)UnityEngine.Object.Destroy(tex);UnityEngine.Object.Destroy(g);}
+}
+System.Collections.IEnumerator Run(){
+ var kb=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>("PodzQAReplayKeys");
+ var mouse=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Mouse>("PodzQAReplayMouse");
+ var k=typeof(Podz.DebugOverlay).GetMethod("DesktopButtonRect",flags);
+ System.Collections.IEnumerator KeyStep(UnityEngine.InputSystem.Key key,float hold=.11f){
+   UnityEngine.InputSystem.InputSystem.QueueStateEvent(kb,new UnityEngine.InputSystem.LowLevel.KeyboardState(key));
+   yield return new WaitForSecondsRealtime(hold);
+   UnityEngine.InputSystem.InputSystem.QueueStateEvent(kb,new UnityEngine.InputSystem.LowLevel.KeyboardState());
+   yield return new WaitForSecondsRealtime(.065f);
+ }
+ System.Collections.IEnumerator MouseStep(Vector2 point,bool down,Vector2 delta){
+   UnityEngine.InputSystem.InputSystem.QueueStateEvent(mouse,new UnityEngine.InputSystem.LowLevel.MouseState {position=point,delta=delta,buttons=(ushort)(down?1:0)});
+   yield return null;yield return null;
+ }
+ System.Collections.IEnumerator Button(int id){
+   if(!Menu())yield break;
+   var point=((Rect)k.Invoke(null,new object[]{id})).center;
+   var p=new Vector2(point.x,Screen.height-point.y);
+   yield return MouseStep(p,false,Vector2.zero);yield return MouseStep(p,true,Vector2.zero);yield return MouseStep(p,false,Vector2.zero);
+ }
+ try{
+  Rec("VR/VR Desktop, actual Unity Input System queued virtual keyboard/mouse events. Not OS keys, XR, a full route or state injection.");
+  if(Podz.RecipeCardHud.Open){yield return KeyStep(UnityEngine.InputSystem.Key.R);Proof("recipe R",!Podz.RecipeCardHud.Open,"visible="+Podz.RecipeCardHud.Open);}
+  if(Menu())yield return KeyStep(UnityEngine.InputSystem.Key.M);
+  var p=new Vector2(Screen.width/2,Screen.height/2);if(!ply.MouseCaptured){yield return MouseStep(p,true,Vector2.zero);yield return MouseStep(p,false,Vector2.zero);}
+  var y=ply.Cam.transform.position.y;yield return KeyStep(UnityEngine.InputSystem.Key.C);var down=ply.Cam.transform.position.y;yield return KeyStep(UnityEngine.InputSystem.Key.C);var up=ply.Cam.transform.position.y;
+  Proof("crouch / stand",y-down>.45f&&up-down>.45f,$"{y:0.00} -> {down:0.00} -> {up:0.00}");
+  var yaw=ply.Cam.transform.rotation.eulerAngles.y; yield return MouseStep(p,false,new Vector2(96,20));var dy=Mathf.Abs(Mathf.DeltaAngle(yaw,ply.Cam.transform.rotation.eulerAngles.y));
+  Proof("mouse look",dy>5,$"yaw difference={dy:0.0}");
+  foreach(var key in new[]{UnityEngine.InputSystem.Key.S,UnityEngine.InputSystem.Key.W,UnityEngine.InputSystem.Key.D,UnityEngine.InputSystem.Key.A}){
+    var o=ply.Feet;var forward=Vector3.ProjectOnPlane(ply.Cam.transform.forward,Vector3.up).normalized;var right=ply.Cam.transform.right;
+    var vec=key==UnityEngine.InputSystem.Key.S?-forward:key==UnityEngine.InputSystem.Key.W?forward:key==UnityEngine.InputSystem.Key.D?right:-right;
+    yield return KeyStep(key,.22f);var dist=Vector3.Dot(ply.Feet-o,vec);
+    Proof("WASD "+key,dist>.10f,$"meters along axis={dist:0.000}");
+  }
+  yield return KeyStep(UnityEngine.InputSystem.Key.F1);Proof("F1",Menu(),"menu="+Menu());if(!Menu())yield return KeyStep(UnityEngine.InputSystem.Key.M);
+  if(!Menu())throw new System.InvalidOperationException("No test UI with input");
+  int coins=Podz.Wallet.Coins; yield return Button(0);Proof("coin UI click",Podz.Wallet.Coins-coins==1000,$"{coins} -> {Podz.Wallet.Coins}");
+  yield return Button(1);
+  int tools=0;foreach(Podz.ToolType t in System.Enum.GetValues(typeof(Podz.ToolType)))if(ply.Has(t))tools++;
+  Proof("gear UI click",tools==7,$"{tools}/7");
+  yield return Button(4);
+  float end=Time.realtimeSinceStartup+20;while((fade.Busy||!dm.InDungeon||dm.Level!=1)&&Time.realtimeSinceStartup<end)yield return null;
+  Proof("floor 1 from menu",dm.InDungeon&&dm.Level==1,"level="+dm.Level);
+  if(!dm.InDungeon||dm.Level!=1)throw new System.InvalidOperationException("First floor not entered");
+  if(Menu())yield return KeyStep(UnityEngine.InputSystem.Key.M);
+  yield return KeyStep(UnityEngine.InputSystem.Key.Digit1);
+  bool equip=ply.Right.HeldTool?.Type==Podz.ToolType.Spatula;
+  if(!equip){yield return KeyStep(UnityEngine.InputSystem.Key.Digit1); equip=ply.Right.HeldTool?.Type==Podz.ToolType.Spatula;}
+  Proof("tool equip key 1",equip,"right="+ply.Right.HeldTool?.Type.ToString());
+  yield return KeyStep(UnityEngine.InputSystem.Key.I);Proof("backpack key I",Bag(),"open="+Bag());if(Bag())yield return KeyStep(UnityEngine.InputSystem.Key.I);
+  yield return KeyStep(UnityEngine.InputSystem.Key.B);Proof("bestiary key B",Podz.BestiaryCard.Open,"open="+Podz.BestiaryCard.Open);if(Podz.BestiaryCard.Open)yield return KeyStep(UnityEngine.InputSystem.Key.B);
+  Render("01-GameView-Floor1");
+  var before=ply.Feet;yield return KeyStep(UnityEngine.InputSystem.Key.S,.49f);
+  end=Time.realtimeSinceStartup+6;while(dm.InDungeon&&Time.realtimeSinceStartup<end)yield return null;
+  Proof("return via physical portal",!dm.InDungeon,$"from={before} now={ply.Feet}, dungeon={dm.InDungeon}");
+  Rec("DONE");
+ }finally{
+  UnityEngine.InputSystem.InputSystem.RemoveDevice(kb);UnityEngine.InputSystem.InputSystem.RemoveDevice(mouse);
+ }
+}
+dm.StartCoroutine(Run());return dir;

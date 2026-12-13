@@ -1,0 +1,47 @@
+var save=typeof(Podz.SaveSystem).GetProperty("PathFile",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)?.GetValue(null) as string;
+if(!Application.isPlaying||!Application.dataPath.Replace('\\','/').EndsWith("/Desktop/VR/VR/Assets")||!Podz.DebugOverlay.TestMode||
+ !string.Equals(System.IO.Path.GetFullPath(save??"."),System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.temporaryCachePath,"podz_editor_isolated_save.json")),System.StringComparison.OrdinalIgnoreCase))
+ throw new System.InvalidOperationException("Expected normal Hub editor, isolated Desktop test profile.");
+var r=Podz.PlayerRig.I;var d=Podz.DungeonManager.I;var f=Podz.Fader.I;
+if(r==null||r.IsXR||d==null||d.InDungeon||f==null||f.Busy)throw new System.InvalidOperationException("Need idle Desktop tavern.");
+var path=System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.Desktop),"VR","Backups","QA-20261213","audio-probe.txt");
+if(System.IO.File.Exists(path))throw new System.InvalidOperationException("Preserve previous receipt");
+void Row(string s)=>System.IO.File.AppendAllText(path,s+"\n");
+float[] l=new float[1024], rr=new float[1024], sl=new float[1024];
+double Db(double x)=>20.0*System.Math.Log10(System.Math.Max(1e-8,x));
+double Peak(float[] a){double p=0;foreach(var x in a)p=System.Math.Max(p,System.Math.Abs(x));return p;}
+double Sum(float[] a){double s=0;foreach(var x in a)s+=x*x;return s;}
+System.Collections.IEnumerator Sample(string phase,int floor,AudioSource src,int loops){
+ var times=new System.Collections.Generic.List<float>(); double left=0,right=0,pk=0,sp=0;
+ AudioListener.GetOutputData(l,0);AudioListener.GetOutputData(rr,1);
+ yield return new WaitForSecondsRealtime(.4f);
+ for(int i=0;i<35;i++){
+    yield return null;times.Add(Time.unscaledDeltaTime*1000);
+    AudioListener.GetOutputData(l,0);AudioListener.GetOutputData(rr,1);
+    left+=Sum(l);right+=Sum(rr);pk=System.Math.Max(pk,System.Math.Max(Peak(l),Peak(rr)));
+    if(src!=null){src.GetOutputData(sl,0);sp=System.Math.Max(sp,Peak(sl));}
+ }
+ times.Sort();
+ Row($"L{floor} {phase} listeners={(AudioListener.pause?"paused":"active")} source={src?.name} isPlaying={src?.isPlaying} loop={src?.loop} spatial={src?.spatialBlend} loops={loops} masterL={Db(System.Math.Sqrt(left/(35*1024))):F1}dBFS masterR={Db(System.Math.Sqrt(right/(35*1024))):F1}dBFS masterPeak={Db(pk):F1}dBFS srcPeak={Db(sp):F1}dBFS frameMedian={times[17]:F2}ms frameP95={times[32]:F2}ms");
+}
+System.Collections.IEnumerator Run(){
+ Row("Main Unity editor: live Unity mix window snapshots, not audio listening, not continuous PCM, not Quest. Diagnostics place listener near/far deliberately; no real walk claimed.");
+ Row("sampleRate="+AudioSettings.outputSampleRate+" mode="+AudioSettings.speakerMode);
+ foreach(var gear in new []{Podz.ToolType.Cleaver,Podz.ToolType.Hammer,Podz.ToolType.Shield})if(!r.Has(gear))throw new System.Exception("Gear missing; run input smoke first.");
+ for(int floor=1;floor<=4;floor++){
+    UnityEngine.Random.InitState(70003+floor);d.Enter(floor);float until=Time.realtimeSinceStartup+25;
+    while((f.Busy||!d.InDungeon||d.Level!=floor)&&Time.realtimeSinceStartup<until)yield return null;
+    if(f.Busy||d.Level!=floor)throw new System.Exception("Floor did not load: "+floor);
+    AudioSource chosen=null;int loops=0;var world=d.WorldRoot;
+    foreach(var s in world.GetComponentsInChildren<AudioSource>(true)) if(s!=null&&s.loop&&s.isPlaying){loops++;if(chosen==null)chosen=s;Row($"floor {floor} loop {s.name} actual={s.isPlaying} v={s.volume:F2} S={s.spatialBlend:F2} dist={s.minDistance:F1}..{s.maxDistance:F1} clip={s.clip?.name}");}
+    if(chosen!=null&&chosen.spatialBlend>.9f){
+       var p=chosen.transform.position;var near=new Vector3(p.x,p.y-1.6f,p.z-1.25f);
+       r.StandLook(near,p+Vector3.right*4);yield return Sample("near facing east",floor,chosen,loops);
+       r.StandLook(near,p+Vector3.left*4);yield return Sample("near reversed head",floor,chosen,loops);
+       var far=near-Vector3.forward*(chosen.maxDistance+8);r.StandLook(far,p);yield return Sample("outside range",floor,chosen,loops);
+    } else yield return Sample("arrival",floor,chosen,loops);
+ }
+ d.Exit(false);float finish=Time.realtimeSinceStartup+20;while((d.InDungeon||f.Busy)&&Time.realtimeSinceStartup<finish)yield return null;
+ Row("DONE");
+}
+d.StartCoroutine(Run());return path;
