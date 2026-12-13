@@ -17,20 +17,21 @@ namespace Podz
                 var b=new Backdrop(world,host.transform,layout,floor,eye);
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
                 if(floor==1) Cave(b); else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
-                b.BuildNear(floor,view); b.Flush(view);
+                b.IntegrateTerrain(floor); b.BuildNear(floor,view); b.Flush(view);
                 view.Level=floor; view.Switch(true);
                 return view;
             }
             catch(Exception e) { Debug.LogError("[Redesign] reverting visuals: "+e); UnityEngine.Object.Destroy(host); return null; }
         }
 
-        internal sealed class Backdrop
+        internal sealed partial class Backdrop
         {
             internal readonly Vector3 Min,Max,C,Eye;
             internal readonly Bounds[] Rooms;
             internal readonly System.Random Seed;
             readonly Transform _world,_host;
             readonly Material _material;
+            int _surfaceStyle;
             readonly Dictionary<Vector2Int,Chunk> _chunks=new Dictionary<Vector2Int,Chunk>();
             static readonly Dictionary<string,GameObject> Models=new Dictionary<string,GameObject>();
             internal bool Ready=>_material!=null;
@@ -62,15 +63,22 @@ namespace Podz
             void Tri(Vector3 a,Vector3 b,Vector3 c,Color color) {
                 if(Vector3.Cross(b-a,c-a).sqrMagnitude<1e-10f)return;
                 var o=At((a+b+c)/3);
+                if(_surfaceStyle==4) color *= .59f;
+                color.a = _surfaceStyle == 1 || _surfaceStyle == 4 ? .18f : _surfaceStyle == 2 ? .42f : _surfaceStyle == 3 ? .66f : 1f;
                 o.V.Add(a);o.V.Add(b);o.V.Add(c);o.C.Add(color);o.C.Add(color);o.C.Add(color);
             }
             internal void Quad(Vector3 a,Vector3 c,Vector3 d,Vector3 e,Color color) { Tri(a,c,d,color);Tri(a,d,e,color); }
+            internal void WaterQuad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color color) {
+                int old=_surfaceStyle; _surfaceStyle=3; Quad(a,b,c,d,color); _surfaceStyle=old;
+            }
             internal void Block(Vector3 ctr,Vector3 size,Color color,float yaw=0) {
+                int old=_surfaceStyle; if(old==0 && (size.x>8 || size.z>8) && size.y<2) _surfaceStyle=2;
                 Vector3[] p=new Vector3[8];var q=Quaternion.Euler(0,yaw,0);
                 for(int i=0;i<8;i++) p[i]=ctr+q*Vector3.Scale(size,new Vector3((i&1)==0?-.5f:.5f,(i&2)==0?-.5f:.5f,(i&4)==0?-.5f:.5f));
                 Quad(p[0],p[2],p[3],p[1],color);Quad(p[5],p[7],p[6],p[4],color);
                 Quad(p[4],p[6],p[2],p[0],color);Quad(p[1],p[3],p[7],p[5],color);
                 Quad(p[2],p[6],p[7],p[3],color);Quad(p[4],p[0],p[1],p[5],color);
+                _surfaceStyle=old;
             }
             internal void Prism(Vector3 ctr,Vector3 size,Color color,float yaw=0) {
                 var q=Quaternion.Euler(0,yaw,0);var u=q*Vector3.right*(size.x*.5f); var v=q*Vector3.forward*(size.z*.5f);
@@ -92,6 +100,7 @@ namespace Podz
                 }
             }
             internal void Rock(Vector3 center,Vector3 size,Color color,int seed) {
+                int old=_surfaceStyle; if(old==0) _surfaceStyle=1;
                 var rand=new System.Random(seed);const int n=8;var p=new Vector3[n*3];
                 for(int j=0;j<3;j++) for(int i=0;i<n;i++) {
                     float a=(i+(j==1?.18f:0))*2*Mathf.PI/n;
@@ -107,6 +116,7 @@ namespace Podz
                     Tri(center+Vector3.up*size.y*.46f,p[2*n+k],p[2*n+i],color);
                     Tri(center-Vector3.up*size.y*.47f,p[i],p[k],color*.84f);
                 }
+                _surfaceStyle=old;
             }
             internal bool Model(string id,Vector3 basePos,Vector3 size,float yaw,Color tint) {
                 if (!Models.TryGetValue(id,out var go)) Models[id]=go=Resources.Load<GameObject>("DungeonRedesign/Models/"+id);
@@ -209,18 +219,26 @@ namespace Podz
                 int walls=0, fromCollider=0, uncut=0;
                 foreach(var mf in _world.GetComponentsInChildren<MeshFilter>(true)) {
                     if(mf.transform.IsChildOf(_host)||mf.sharedMesh==null)continue;
-                    var r=mf.GetComponent<MeshRenderer>();if(r==null||!r.enabled)continue;
+                    var r=mf.GetComponent<MeshRenderer>();
                     string name=mf.name,p=mf.transform.parent?.name??"";
+                    if(r==null||!r.enabled){
+                        // The authored fourth floor hides its structural cave walls but retains their
+                        // collision shell. Dress those walls without re-enabling their old renderers.
+                        if(floor==4&&p=="Пещера и ограждение"&&
+                           (name=="Север"||name=="Боковая стена"||name=="Стена у входа")&&
+                           Naturalize(mf,floor,view)) walls++;
+                        continue;
+                    }
                     bool room=p.StartsWith("Room_")||p.StartsWith("FortressRoom_");
                     bool pass=p.StartsWith("Corridor_")||p.StartsWith("FortressPassage_");
                     bool lair=p.StartsWith("DragonLair")||p.StartsWith("Lair")||p.StartsWith("Dungeon_L4")||p.StartsWith("Floor04");
                     bool keepFortRoom=room&&p.Contains("12x8") && (p.EndsWith("_7")||p.EndsWith("_C"));
                     bool wall=false,remove=false;
-                    if(floor==1) { wall=name=="OrganicRockWalls"||name=="NaturalPassageWallsAndRoof";remove=name=="ContinuousCaveVault"; }
+                    if(floor==1) { wall=name=="OrganicRockWalls"||name=="NaturalPassageWallsAndRoof";remove=name=="ContinuousCaveVault"||(name=="AttachedNaturalRoot"&&r.bounds.min.y>_world.position.y+1.0f); }
                     if(floor==2) { wall=name=="SolidMasonryWalls"||name=="PassageArchAndWalls";remove=name=="ClosedStoneBarrelVault"||name=="AncientVaultRibs"||name=="MergedAgedStoneCourses"; }
                     if(floor==3&&!keepFortRoom&&(room||pass)) { wall=name=="Wall"||name=="WallL"||name=="WallR";remove=name=="VaultStone"||name=="Ceiling"||name=="Lintel"; }
                     if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
-                        wall=name=="WallN"||name=="WallS"||name=="WallW"||name=="WallE"; } if(floor==4 && (p=="Пещера и ограждение"||p=="Заброшенная улица"||p=="Своды большой пещеры")){ wall=name=="Север"||name=="Боковая стена"||name=="Стена у входа"||name=="Граница улицы"; remove=p=="Своды большой пещеры"||name=="Нависающий камень"; } if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
+                        wall=name=="WallN"||name=="WallS"||name=="WallW"||name=="WallE"; } if(floor==4 && (p=="Пещера и ограждение"||p=="Заброшенная улица"||p=="Своды большой пещеры")){ wall=name=="Север"||name=="Боковая стена"||name=="Стена у входа"||name=="Граница улицы"||name=="Завал входного спуска"; remove=p=="Своды большой пещеры"||name=="Нависающий камень"; } if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
                         remove=remove||name=="VaultStone";
                     }
                     for(var up=mf.transform.parent;up!=null&&up!=_world;up=up.parent) {
@@ -229,13 +247,13 @@ namespace Podz
                     }
                     if(floor==4&&(mf.sharedMesh.name.StartsWith("DistantCliffs")||mf.sharedMesh.name=="Cavern"||mf.sharedMesh.name=="Скальные своды"||name=="Своды большой пещеры"||p=="Дальний уступ и сталактиты"))remove=true;
                     if(wall){
-                        if(mf.sharedMesh.isReadable){ReplaceBand(mf,floor);view.Hidden.Add(r);walls++;}
-                        else if((floor==1||floor==2)&&BandFromCollider(mf,floor)){view.Hidden.Add(r);fromCollider++;}
+                        if(Naturalize(mf,floor,view)){view.Hidden.Add(r);walls++;}
+                        else if(mf.sharedMesh.isReadable){int old=_surfaceStyle;_surfaceStyle=1;ReplaceBand(mf,floor);_surfaceStyle=old;view.Hidden.Add(r);fromCollider++;}
                         else uncut++;
                     }
                     else if(remove)view.Hidden.Add(r);
                 }
-                Debug.Log($"[Open shell] floor={floor} mesh walls={walls}, sampled walls={fromCollider}, retained walls={uncut}");
+                Debug.Log($"[Natural edges] floor={floor}, edges={view.EdgeProbePoints.Count}, meters={view.EdgeLength:0.0}, contourWalls={walls}, fallback={fromCollider}, unchanged={uncut}");
                 if(floor==4) {
                     var stone=new Color(.26f,.22f,.20f);var scorched=new Color(.16f,.14f,.14f);
                     for(int side=-1;side<=1;side+=2)
@@ -267,6 +285,10 @@ namespace Podz
     internal sealed class RedesignView : MonoBehaviour {
         internal readonly List<Mesh> Meshes=new List<Mesh>();
         internal readonly List<Renderer> Hidden=new List<Renderer>();
+        internal readonly List<Vector3> EdgeProbePoints = new List<Vector3>();
+        internal readonly List<Vector3> EdgeProbeNormals = new List<Vector3>();
+        internal const int EdgeVisualRevision = 2;
+        internal float EdgeLength;
         internal int Triangles;
         internal int Level;
         bool _active; Camera _camera; float _oldFar,_fogStart,_fogEnd; Color _fogColor,_oldBackground; static RedesignView Current;

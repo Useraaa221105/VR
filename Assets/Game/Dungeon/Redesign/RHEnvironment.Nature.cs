@@ -82,6 +82,17 @@ namespace Podz
                 b.Tube(new Vector3(at.x,-9.45f,at.z),at,.25f,.18f,root,5);
             }
 
+            // Continuous cavern ceiling above the distant overhangs, never over playable headroom.
+            for(int x=0;x<9;x++) for(int z=0;z<7;z++)
+            {
+                Vector3 Roof(int a,int d) {
+                    var tx=x0-144+a*32;
+                    var tz=Mathf.Lerp(b.Min.z-46,z0+195,d/7f);
+                    var y=32+17*Mathf.Sin(a*Mathf.PI/9)+5*Mathf.PerlinNoise(74+a*.45f,63+d*.6f);
+                    return new Vector3(tx,y,tz);
+                }
+                b.Quad(Roof(x,z),Roof(x+1,z),Roof(x+1,z+1),Roof(x,z+1),abyss*(.76f+.15f*Mathf.PerlinNoise(x*.3f,z*.4f)));
+            }
             // Far mountains, overhangs and pillars stagger into the depth; gaps imply further cave chambers.
             for(int j=0;j<12;++j) {
                 float x=x0+(j-5.7f)*17.1f, z=z0+78+(j%3)*18.4f;
@@ -89,13 +100,15 @@ namespace Podz
                 b.Rock(new Vector3(x,-2.8f+j%3,z),new Vector3(20+(j%3)*4.8f,h,15+(j%4)*5.4f),j%3==0?flint*.76f:abyss,980+j);
                 if(j%3!=1) {
                     b.Rock(new Vector3(x+6,29+(j%3)*3,z-4),new Vector3(23,11+(j%4)*4,20),abyss,1030+j);
-                    b.Tube(new Vector3(x+4,35,z-4),new Vector3(x-2,15+j%4,z-8),2.35f,.24f,shale,6);
+                    b.Rock(new Vector3(x+6,43,z-3),new Vector3(24,28,24),abyss,2001+j);
+                    b.Tube(new Vector3(x+4,33,z-4),new Vector3(x-2,15+j%4,z-8),2.35f,.24f,shale,6);
                 }
             }
             for(int j=0;j<4;++j) {
                 float x=j%2==0?left-13-j*3:right+16+j*3;
                 float z=Mathf.Lerp(b.Min.z+2,z0+20,j*.32f);
                 var a=new Vector3(x,23f+j*1.8f,z);
+                b.Tube(a+new Vector3(-4,35,8),a,2.4f,1.65f,root*.78f,6);
                 b.Tube(a,a+new Vector3(3,-11,2),1.7f,.62f,root,6);
                 b.Tube(a+new Vector3(3,-11,2),a+new Vector3(9,-17,7),.63f,.14f,root,6);
                 b.Tube(a+new Vector3(1,-5,1),a+new Vector3(-2,-9,6),.44f,.10f,root,5);
@@ -176,7 +189,7 @@ namespace Podz
                 var at=new Vector3(x+dx,-4.5f+(i%4)*1.07f,zz);
                 b.Rock(new Vector3(at.x,at.y-8.9f,at.z+2),new Vector3(23+(i%3)*4,18,23),i%2==0?earth:dark,3519+i);
                 NatureHouse(b,at,(i%4-2)*9,new Vector3(6.4f+(i%4)*1.55f,h,6.9f+(i%3)),i%3!=0,Color.Lerp(stone,dark,.38f),gold*.79f,roof*.79f,timber*.75f,i+12);
-                if(i%3==1) b.Rock(new Vector3(at.x,18+i%5,at.z+28),new Vector3(21,22,27),dark,2812+i);
+                if(i%3==1) b.Rock(new Vector3(at.x,1.4f,at.z+28),new Vector3(29,34+i%5,32),dark,2812+i);
             }
             for(int i=0;i<5;++i){
                 var at=new Vector3(x-39+i*19.2f,-4.7f,z+106+i%2*8);
@@ -187,7 +200,7 @@ namespace Podz
 
         static void NatureWater(Backdrop b,float x,float y,float z,float right,float far,Color c)
         {
-            b.Quad(new Vector3(x,y,z),new Vector3(x,y,far),new Vector3(right,y,far),new Vector3(right,y,z),c);
+            b.WaterQuad(new Vector3(x,y,z),new Vector3(x,y,far),new Vector3(right,y,far),new Vector3(right,y,z),c);
         }
         static void NatureDouble(Backdrop b,Vector3 a,Vector3 c,Vector3 d,Vector3 e,Color tone)
         {
@@ -202,8 +215,8 @@ namespace Podz
                 var q=Vector3.Lerp(top,end,.44f)+new Vector3(x*1.15f,0,.81f+(j%3)*.17f);
                 var e=end+new Vector3(x*1.59f,.07f*Mathf.Sin(j*1.78f),j%3*.26f);
                 var tone=Color.Lerp(fall,foam,j%3==0?.45f:.13f);
-                NatureDouble(b,a+Vector3.left*w,q+Vector3.left*w,q+Vector3.right*w,a+Vector3.right*w,tone);
-                NatureDouble(b,q+Vector3.left*w,e+Vector3.left*w*1.37f,e+Vector3.right*w*1.36f,q+Vector3.right*w,tone*.92f);
+                b.WaterQuad(a+Vector3.left*w,q+Vector3.left*w,q+Vector3.right*w,a+Vector3.right*w,tone);
+                b.WaterQuad(q+Vector3.left*w,e+Vector3.left*w*1.37f,e+Vector3.right*w*1.36f,q+Vector3.right*w,tone*.92f);
             }
             for(int j=0;j<8;++j) {
                 var p=end+new Vector3(-width*1.04f+j*width*.28f,-.01f,-.3f-Mathf.Sin(j*1.8f)*.68f);
