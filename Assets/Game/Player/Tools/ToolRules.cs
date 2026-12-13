@@ -17,23 +17,44 @@ namespace Podz
         public static bool IsKitchenTool(ToolType t) => t == ToolType.Knife || t == ToolType.Ladle;
         public static bool IsHuntOnly(ToolType t) => t == ToolType.Spatula || t == ToolType.Net || t == ToolType.Shield;
 
-        public static bool Allowed(ToolType t) => Allowed(t, out _, out _);
+        enum Restriction { None, KitchenToolInDungeon, HuntToolInTavern }
+
+        static Restriction RestrictionFor(ToolType t)
+        {
+            if (InDungeon) return IsKitchenTool(t) ? Restriction.KitchenToolInDungeon : Restriction.None;
+            return IsHuntOnly(t) ? Restriction.HuntToolInTavern : Restriction.None;
+        }
+
+        static string NoteFor(Restriction restriction)
+        {
+            if (restriction == Restriction.KitchenToolInDungeon) return "кухня";
+            return restriction == Restriction.HuntToolInTavern ? "охота" : "";
+        }
+
+        public static bool Allowed(ToolType t) => RestrictionFor(t) == Restriction.None;
+
+        internal static bool AllowedForDisplay(ToolType t, out string note)
+        {
+            var restriction = RestrictionFor(t);
+            note = NoteFor(restriction);
+            return restriction == Restriction.None;
+        }
 
         public static bool Allowed(ToolType t, out string why, out string note)
         {
-            why = ""; note = "";
-            if (InDungeon && IsKitchenTool(t))
+            var restriction = RestrictionFor(t);
+            note = NoteFor(restriction);
+            if (restriction == Restriction.KitchenToolInDungeon)
             {
-                note = "кухня";
                 why = $"{Tools.Name(t)} — кухонный, он остался на кухне: монстра им не добыть. Здесь охотятся инструментами 1–5 (6 — эликсир)";
                 return false;
             }
-            if (!InDungeon && IsHuntOnly(t))
+            if (restriction == Restriction.HuntToolInTavern)
             {
-                note = "охота";
                 why = $"{Tools.Name(t)} — для охоты в подземелье, на кухне им только испачкаешь еду. Здесь: 1 — нож, 2 — половник, 3 — тесак, 4 — молоток (тесак и молоток — для разделки мяса)";
                 return false;
             }
+            why = "";
             return true;
         }
 
@@ -51,14 +72,20 @@ namespace Podz
         public static void Tick(PlayerRig p)
         {
             if (p == null) return;
-            foreach (var h in new[] { p.Right, p.Left })
-            {
-                var t = h != null ? h.HeldTool : null;
-                if (t == null || Allowed(t.Type)) continue;
-                h.ForceRelease();
-                t.ReturnHome();
-                Check(t.Type);
-            }
+            // Capture both hands before callbacks, just as the previous right/left array did.
+            var right = p.Right;
+            var left = p.Left;
+            TickHand(right);
+            TickHand(left);
+        }
+
+        static void TickHand(HandController hand)
+        {
+            var tool = hand != null ? hand.HeldTool : null;
+            if (tool == null || Allowed(tool.Type)) return;
+            hand.ForceRelease();
+            tool.ReturnHome();
+            Check(tool.Type);
         }
     }
 }

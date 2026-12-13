@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Podz
 {
     /// <summary>
-    /// Плоские значки из примитивов для рецептов-картинок (баг-лист, пункт 5): котёл, вода, нож, тесак, молоток, доска, мойка,
+    /// Плоские значки из примитивов для рецептов-картинок (баг-лист, пункт 5): котёл, вода, нож, тесак, молоток, доска, кран,
     /// гриль, ледник, кладовая, таймер, половник, миска, окно раздачи, колокольчик, огонь. Смотрят в −Z (как текст на табличках).
     /// </summary>
     public static class PicIcons
@@ -58,6 +58,22 @@ namespace Podz
             return r;
         }
 
+        public static void Pitcher(Transform parent, Vector3 pos, float s)
+        {
+            var r = Root(parent, "Pitcher", pos);
+            r.localRotation = Quaternion.Euler(0, 0, 34f);
+            var glaze = new Color(.15f, .45f, .47f);
+            var gold = new Color(.85f, .64f, .31f);
+            var handle = new Color(.09f, .29f, .33f);
+            Blob(r, new Vector3(0, -.09f * s, 0), new Vector3(.68f * s, .81f * s, .08f * s), glaze);
+            Q(r, new Vector3(0, .30f * s, 0), new Vector3(.44f * s, .30f * s, .04f * s), glaze);
+            Q(r, new Vector3(-.09f * s, .45f * s, -.006f), new Vector3(.65f * s, .08f * s, .04f * s), gold);
+            Q(r, new Vector3(.41f * s, .08f * s, .005f), new Vector3(.09f * s, .45f * s, .04f * s), handle);
+            for (int i = -1; i <= 1; i += 2)
+                Q(r, new Vector3(.32f * s, (.08f + .19f * i) * s, .005f), new Vector3(.25f * s, .08f * s, .04f * s), handle);
+            Drop(r, new Vector3(0, -.09f * s, -.012f), .4f * s);
+        }
+
         public static Transform Tool(Transform parent, ToolType t, Vector3 pos, float s)
         {
             var r = Root(parent, t.ToString(), pos);
@@ -93,13 +109,16 @@ namespace Podz
             Disc(r, new Vector3(0.33f * s, 0.15f * s, -0.004f), 0.09f * s, new Color(0.35f, 0.25f, 0.15f));
             return r;
         }
-        public static Transform Sink(Transform parent, Vector3 pos, float s)
+        public static Transform WaterTap(Transform parent, Vector3 pos, float s)
         {
-            var r = Root(parent, "Sink", pos);
-            Q(r, new Vector3(0, -0.1f * s, 0), new Vector3(0.9f * s, 0.45f * s, 0.01f), new Color(0.7f, 0.72f, 0.75f));
-            Q(r, new Vector3(0, -0.1f * s, -0.002f), new Vector3(0.72f * s, 0.3f * s, 0.01f), new Color(0.3f, 0.6f, 1f), 0, 0.8f);
-            Q(r, new Vector3(0.2f * s, 0.25f * s, 0), new Vector3(0.08f * s, 0.3f * s, 0.01f), Steel);
-            Q(r, new Vector3(0.1f * s, 0.38f * s, 0), new Vector3(0.25f * s, 0.07f * s, 0.01f), Steel);
+            var r = Root(parent, "WaterTap", pos);
+            var gold = new Color(.98f, .72f, .36f);
+            Q(r, new Vector3(-.36f, .10f, 0) * s, new Vector3(.12f * s, .38f * s, .01f), Steel);
+            Q(r, new Vector3(-.10f, .24f, 0) * s, new Vector3(.09f * s, .26f * s, .01f), gold);
+            Q(r, new Vector3(-.10f, .40f, -.02f) * s, new Vector3(.39f * s, .13f * s, .01f), Cauldron_Water);
+            Q(r, new Vector3(0, .10f, -.04f) * s, new Vector3(.72f * s, .17f * s, .01f), gold);
+            Q(r, new Vector3(.28f, -.02f, -.06f) * s, new Vector3(.16f * s, .18f * s, .01f), gold);
+            Drop(r, new Vector3(.28f, -.33f, -.06f) * s, .38f * s);
             return r;
         }
         public static Transform Grill(Transform parent, Vector3 pos, float s)
@@ -183,8 +202,8 @@ namespace Podz
                 case PrepKind.Knife: Board(parent, pos + new Vector3(-0.28f * s, 0, 0), s * 0.7f); Tool(parent, ToolType.Knife, pos + new Vector3(0.3f * s, 0, -0.01f), s * 0.8f); break;
                 case PrepKind.Cleaver: Board(parent, pos + new Vector3(-0.28f * s, 0, 0), s * 0.7f); Tool(parent, ToolType.Cleaver, pos + new Vector3(0.3f * s, 0, -0.01f), s * 0.8f); break;
                 case PrepKind.Hammer: Board(parent, pos + new Vector3(-0.28f * s, 0, 0), s * 0.7f); Tool(parent, ToolType.Hammer, pos + new Vector3(0.3f * s, 0, -0.01f), s * 0.8f); break;
-                case PrepKind.WashOnly: Sink(parent, pos, s * 0.8f); break;
-                case PrepKind.WashThenKnife: Sink(parent, pos + new Vector3(-0.36f * s, 0, 0), s * 0.6f); Board(parent, pos + new Vector3(0.05f * s, 0, 0), s * 0.55f); Tool(parent, ToolType.Knife, pos + new Vector3(0.4f * s, 0, -0.01f), s * 0.6f); break;
+                case PrepKind.WashOnly: WaterTap(parent, pos, s * 0.8f); break;
+                case PrepKind.WashThenKnife: WaterTap(parent, pos + new Vector3(-0.36f * s, 0, 0), s * 0.6f); Board(parent, pos + new Vector3(0.05f * s, 0, 0), s * 0.55f); Tool(parent, ToolType.Knife, pos + new Vector3(0.4f * s, 0, -0.01f), s * 0.6f); break;
                 case PrepKind.Grill: Grill(parent, pos, s * 0.8f); break;
             }
         }
@@ -256,9 +275,11 @@ namespace Podz
             const float z = -0.012f;
             switch (s.Kind)
             {
-                case 0: // котёл + вода
-                    PicIcons.Cauldron(t, new Vector3(-0.05f, -0.03f, z), 0.17f);
-                    PicIcons.Drop(t, new Vector3(0.11f, 0.06f, z), 0.12f);
+                case 0: // Сначала кран с водой, затем кувшин над котлом.
+                    PicIcons.WaterTap(t, new Vector3(.026f, .117f, z), .118f);
+                    PicIcons.Pitcher(t, new Vector3(.085f, -.010f, z), .132f);
+                    PicIcons.Drop(t, new Vector3(-.009f, -.010f, z - .004f), .037f);
+                    PicIcons.Cauldron(t, new Vector3(-.066f, -.080f, z), .151f);
                     break;
                 case 1:
                 {

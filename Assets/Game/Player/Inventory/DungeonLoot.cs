@@ -52,9 +52,22 @@ namespace Podz
             loot.SetupPhysics(); All.Add(loot); return loot;
         }
         public override bool CanGrab(HandController h) => !_collecting && Amount > 0 && Tools.InDungeon && base.CanGrab(h);
+        // A loose drop is not a step. Only ignore its pair with the XR body; keep floor,
+        // wall and interaction collisions intact. Cover newly spawned drops before the first Move.
+        void Start()
+        {
+            if (PlayerRig.I != null && PlayerRig.I.IsXR)
+                IgnorePlayerCollision(PlayerRig.I.CollisionCapsule);
+        }
+
         public override void Grab(HandController hand)
         {
-            var capsule = PlayerRig.I?.CollisionCapsule;
+            IgnorePlayerCollision(PlayerRig.I?.CollisionCapsule);
+            base.Grab(hand);
+        }
+
+        void IgnorePlayerCollision(CharacterController capsule)
+        {
             if (capsule != _playerCapsule) RestorePlayerCollision();
             if (capsule != null && capsule.enabled)
             {
@@ -68,7 +81,6 @@ namespace Podz
                     if (!_ignoredWithPlayer.Contains(item)) _ignoredWithPlayer.Add(item);
                 }
             }
-            base.Grab(hand);
         }
 
         internal void RefreshPlayerCollision()
@@ -82,6 +94,14 @@ namespace Podz
 
         void FixedUpdate()
         {
+            var rig = PlayerRig.I;
+            if (rig != null && rig.IsXR)
+            {
+                if (_playerCapsule != rig.CollisionCapsule || _ignoredWithPlayer.Count == 0)
+                    IgnorePlayerCollision(rig.CollisionCapsule);
+                else RefreshPlayerCollision();
+                return;
+            }
             if (_ignoredWithPlayer.Count == 0) return;
             if (_playerCapsule == null) { RestorePlayerCollision(); return; }
             if (!_playerCapsule.enabled) return;

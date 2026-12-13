@@ -27,6 +27,15 @@ namespace Podz
         GameObject _neckCue;
         protected override bool FinishAttackWithoutSight => State == "Замах" || State == "Клевок";
 
+        // Presentation reads the existing proxy; do not write to the hit zone or attack state here.
+        internal bool TryGetTailSwing(out Quaternion swing)
+        {
+            swing = Quaternion.identity;
+            if (_tail == null || State != "Хвост: замах") return false;
+            swing = Quaternion.Inverse(_tailRest) * _tail.localRotation;
+            return true;
+        }
+
         protected override void Build()
         {
             Height = 1.8f; Radius = 0.45f;

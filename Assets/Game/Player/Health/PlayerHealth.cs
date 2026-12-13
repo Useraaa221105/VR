@@ -14,6 +14,8 @@ namespace Podz
         public string LastSource { get; private set; }
         readonly Dictionary<Status, float> _until = new Dictionary<Status, float>();
         Renderer _overlay;
+        Material _desktopOverlay;
+        bool _xrOverlay;
         static readonly int Tint = Shader.PropertyToID("_Tint");
         const float FlashDuration = .20f, FlashInterval = .48f;
         Renderer _damageEdge;
@@ -29,6 +31,7 @@ namespace Podz
             holder.SetParent(rig.Cam.transform, false);
             holder.localPosition = new Vector3(0, 0, 0.1f);
             _overlay = Prim.Quad("Overlay", holder, Vector3.zero, new Vector2(1f, 1f), Color.clear);
+            _desktopOverlay = _overlay.sharedMaterial;
             var shader = Resources.Load<Shader>("DamageEdges");
             if (shader == null) return;
             _damageEdge = Prim.Quad("DamageEdges", holder, Vector3.zero, Vector2.one, Color.clear);
@@ -181,6 +184,13 @@ namespace Podz
             if (Has(Status.Stunned)) c = new Color(1f, 1f, 1f, 0.3f);
             _heal = Mathf.Max(0, _heal - Time.deltaTime);
             if (_heal > 0) c = Color.Lerp(c, new Color(0.2f, 1f, 0.35f, 0.4f), _heal / 0.6f);
+            // XR can start after Init. The default Sprite pass does not draw this mask in both eye slices.
+            bool xr = ControlHints.XR;
+            if (xr != _xrOverlay)
+            {
+                _overlay.sharedMaterial = xr ? Prim.HudMaterial : _desktopOverlay;
+                _xrOverlay = xr;
+            }
             Prim.SetOverlayColor(_overlay, c);
             _overlay.enabled = c.a > 0.01f;
         }

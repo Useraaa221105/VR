@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -18,6 +18,7 @@ namespace Podz
         public AdventureStats adventure = new AdventureStats();
         public List<ItemCount> backpack = new List<ItemCount>();
         public List<ItemCount> fridge = new List<ItemCount>();
+        public bool finiteVegetables; // Старые профили без этого поля сохраняют неограниченную кладовую.
         public bool kitchenTutorialDone;
 
         public int Stage => 1 + (hasCleaver ? 1 : 0) + (hasHammer ? 1 : 0);
@@ -25,6 +26,8 @@ namespace Podz
 
     public static class SaveSystem
     {
+        static string QaId => System.Diagnostics.Process.GetCurrentProcess().Id.ToString();
+
         static bool IsolatedEditorProfile
         {
             get
@@ -40,21 +43,58 @@ namespace Podz
         internal static string ProfileDirectory => IsolatedEditorProfile
             ? Application.temporaryCachePath : Application.persistentDataPath;
 
-        static string PathFile => Path.Combine(ProfileDirectory,
+        static string PathFile => DebugOverlay.AutomaticQa
+            ? Path.Combine(Application.temporaryCachePath, "podz_cheat_qa_" + QaId + ".json")
+            : Path.Combine(ProfileDirectory,
             IsolatedEditorProfile ? "podz_editor_isolated_save.json"
             : DebugOverlay.TestMode ? "podz_test_save.json" : "podz_save.json");
 
-        internal static string ProfilePreference(string key) => IsolatedEditorProfile ? key + "_editor_isolated"
+        internal static string ProfilePreference(string key) => DebugOverlay.AutomaticQa ? key + "_cheat_qa_" + QaId : IsolatedEditorProfile ? key + "_editor_isolated"
             : DebugOverlay.TestMode ? key + "_test" : key;
+
+        static void FillKitchenStock(SaveData data)
+        {
+            if (data.fridge == null) data.fridge = new List<ItemCount>();
+            foreach (var group in new[] { Items.MonsterItems, Items.Vegetables })
+                foreach (var id in group)
+                {
+                    var item = data.fridge.Find(entry => entry != null && entry.id == id);
+                    if (item == null) data.fridge.Add(new ItemCount { id = id, n = 100 });
+                    else item.n = Math.Max(item.n, 100);
+                }
+            data.finiteVegetables = true;
+        }
 
         public static SaveData Load()
         {
             try
             {
-                if (File.Exists(PathFile))
+                var path = PathFile;
+                if (!File.Exists(path))
                 {
-                    var d = JsonUtility.FromJson<SaveData>(File.ReadAllText(PathFile));
-                    if (d != null) return d;
+                    var fresh = new SaveData();
+                    FillKitchenStock(fresh);
+                    return fresh;
+                }
+
+                var data = JsonUtility.FromJson<SaveData>(File.ReadAllText(path));
+                if (data != null)
+                {
+                    if (!data.finiteVegetables)
+                    {
+                        // Existing profiles receive the same kitchen stock once, without resetting progress.
+                        var backup = path + ".before-kitchen-stock.bak";
+                        var pending = path + ".kitchen-stock.tmp";
+                        FillKitchenStock(data);
+                        try
+                        {
+                            if (!File.Exists(backup)) File.Copy(path, backup);
+                            File.WriteAllText(pending, JsonUtility.ToJson(data, true));
+                            File.Replace(pending, path, null);
+                        }
+                        catch (Exception e) { Debug.LogWarning("[Save] не удалось записать запасы ледника: " + e.Message); }
+                    }
+                    return data;
                 }
             }
             catch (Exception e) { Debug.LogWarning("[Save] не удалось прочитать: " + e.Message); }

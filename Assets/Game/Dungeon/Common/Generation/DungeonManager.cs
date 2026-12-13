@@ -202,6 +202,10 @@ namespace Podz
             Vector3 startPos;
             if (level >= 4) startPos = BuildLair(b);
             else startPos = BuildFloor(level, b);
+            if (level == 1 || level == 2) DungeonScenicVista.Install(_root, _layout, level);
+            if (level == 3) FortressVista.Install(_root, _layout);
+            DungeonAtmosphereOverlay.Install(_root, _layout, level, Arena);
+            RHEnvironment.Install(_root, _layout, level, startPos);
             BackpackView.ClosePanel();
             PlayerRig.I.Teleport(startPos, 0f);
             PlayerRig.I.Health.ClearVisuals();
@@ -212,6 +216,20 @@ namespace Podz
             Debug.Log($"[Dungeon] вход на {b.Name}: монстров {_mine.Count}, в реестре {MonsterRegistry.AliveCount}");
         }
 
+        // Только обычные порталы этажей. Предмет в руке ещё не зачислен в рюкзак.
+        void UseFloorPortal(int next)
+        {
+            var rig = PlayerRig.I;
+            if ((rig?.Left?.Held is DungeonLoot left && left != null && left.Amount > 0) ||
+                (rig?.Right?.Held is DungeonLoot right && right != null && right.Amount > 0))
+            {
+                Hints.Show("Убери добычу в рюкзак или отпусти. Войди в портал снова.", HintPri.Danger, 5f);
+                return;
+            }
+            if (next == 0) Exit(false);
+            else Enter(next);
+        }
+
         Vector3 BuildFloor(int level, Biome b)
         {
             if (level == 1) return BuildUpperCaves(b);
@@ -220,7 +238,7 @@ namespace Podz
             var startRoom = _layout.Rooms[_layout.Start];
             var floorC = new Vector3(startRoom.center.x, Origin.y, startRoom.center.z);
             _arrival = floorC + Vector3.back;
-            Portal.Create(_root, floorC + new Vector3(0, 0, -2.5f), "В таверну", new Color(1f, 0.8f, 0.4f), () => Exit(false));
+            Portal.Create(_root, floorC + new Vector3(0, 0, -2.5f), "В таверну", new Color(1f, 0.8f, 0.4f), () => UseFloorPortal(0));
             var stairsRoom = _layout.Rooms[_layout.Stairs];
             var stairsC = new Vector3(stairsRoom.center.x, Origin.y, stairsRoom.center.z);
             int next = level + 1;
@@ -232,7 +250,7 @@ namespace Podz
                 Prim.Cube("Step_"+(step+1),landing,new Vector3(0,height*.5f,-1.6f+step*.6f),new Vector3(2.6f,height,.6f),new Color(.4f,.38f,.33f));
             }
             Prim.Cube("FlatUpperPlatform",landing,new Vector3(0,.3f,.9f),new Vector3(3.2f,.6f,2f),new Color(.4f,.38f,.33f));
-            Portal.Create(_root,landing.TransformPoint(new Vector3(0,.6f,1.15f)),next==4?"В логово":"На −"+next,new Color(.48f,.6f,.85f),()=>Enter(next),()=>CanEnter(next,true));
+            Portal.Create(_root,landing.TransformPoint(new Vector3(0,.6f,1.15f)),next==4?"В логово":"На −"+next,new Color(.48f,.6f,.85f),()=>UseFloorPortal(next),()=>CanEnter(next,true));
 
 
             // типы комнат (8 на этаж), таблички, декор и ловушки по биому
@@ -280,14 +298,14 @@ namespace Podz
             _layout=FloorGenerator.Build(_root,Origin,b);
             _roomNames.Clear();_roomTypes.Clear();_roomNames.AddRange(OvergrownRuins.Names);_roomTypes.AddRange(OvergrownRuins.Types);
             var start=RoomCenter(0);_arrival=start+Vector3.back*.8f;var back=start+Vector3.back*2.8f;OvergrownRuins.Reserve(back);
-            Portal.Create(_root,back,"В таверну",new Color(.65f,.53f,.32f),()=>Exit(false));
+            Portal.Create(_root,back,"В таверну",new Color(.65f,.53f,.32f),()=>UseFloorPortal(0));
             var door=TransitionDoor.Create(_root,_layout.TransitionEntrance,3,b);door.transform.rotation=Quaternion.LookRotation(_layout.TransitionForward);
             if (!door.UsesSavedAsset) foreach(var n in new[]{"ArchL","ArchR","ArchTop"}){var r=door.transform.Find(n).GetComponent<Renderer>();r.sharedMaterial=OvergrownRuins.Stone;r.SetPropertyBlock(null);}
             var landing=new GameObject("RuinsThreeStepsAndWallLanding").transform;landing.SetParent(_root,true);landing.position=RoomCenter(7)+_layout.TransitionForward*(_layout.Rooms[7].extents.z-2.1f);landing.rotation=door.transform.rotation;
             for(int step=0;step<3;step++){float h=.2f*(step+1);OvergrownRuins.Box("Step_"+(step+1),landing,new Vector3(0,h*.5f,-1.6f+step*.6f),new Vector3(2.6f,h,.6f),OvergrownRuins.Stone);}
             OvergrownRuins.Box("FlatWallLanding",landing,new Vector3(0,.3f,.9f),new Vector3(3.2f,.6f,2),OvergrownRuins.Stone);
             var down=landing.TransformPoint(new Vector3(0,.6f,1.15f));OvergrownRuins.Reserve(down);
-            Portal.Create(_root,down,"На −3",new Color(.61f,.47f,.26f),()=>Enter(3),()=>CanEnter(3,true));
+            Portal.Create(_root,down,"На −3",new Color(.61f,.47f,.26f),()=>UseFloorPortal(3),()=>CanEnter(3,true));
             var wellPos=RoomCenter(6)+new Vector3(0,0,-1.8f);OvergrownRuins.Reserve(wellPos);
             var well=HealPickup.Create(_root,wellPos,25,HealKind.Well);
             foreach(var n in new[]{"WellRing","Roof"})well.transform.Find(n).GetComponent<Renderer>().enabled=false;
@@ -314,7 +332,7 @@ namespace Podz
             _arrival = start + Vector3.back * .8f;
             var back = start + new Vector3(0,0,-2.6f);
             UpperCaves.Reserve(back);
-            Portal.Create(_root,back,"В таверну",new Color(.65f,.53f,.32f),()=>Exit(false));
+            Portal.Create(_root,back,"В таверну",new Color(.65f,.53f,.32f),()=>UseFloorPortal(0));
             var door = TransitionDoor.Create(_root,_layout.TransitionEntrance,2,b);
             door.transform.rotation = Quaternion.LookRotation(_layout.TransitionForward);
             if (!door.UsesSavedAsset) foreach(var n in new[]{"ArchL","ArchR","ArchTop"}){var r=door.transform.Find(n).GetComponent<Renderer>();r.sharedMaterial=CavePrototype.Rock;r.SetPropertyBlock(null);}
@@ -323,7 +341,7 @@ namespace Podz
             for(int k=0;k<3;k++){float h=.2f*(k+1);UpperStone("Step_"+(k+1),landing,new Vector3(0,h*.5f,-1.6f+k*.6f),new Vector3(2.6f,h,.6f));}
             UpperStone("FlatUpperPlatform",landing,new Vector3(0,.3f,.9f),new Vector3(3.2f,.6f,2));
             var down=landing.TransformPoint(new Vector3(0,.6f,1.15f)); UpperCaves.Reserve(down);
-            Portal.Create(_root,down,"На −2",new Color(.35f,.47f,.58f),()=>Enter(2),()=>CanEnter(2,true));
+            Portal.Create(_root,down,"На −2",new Color(.35f,.47f,.58f),()=>UseFloorPortal(2),()=>CanEnter(2,true));
             // Колодец — прежнее лечение, мох исключительно декоративный.
             var wellPos=RoomCenter(3)+new Vector3(0,0,-2.8f);UpperCaves.Reserve(wellPos);
             var well=HealPickup.Create(_root,wellPos,25,HealKind.Well);
@@ -341,6 +359,7 @@ namespace Podz
             for(int k=0;k<ElixirsOnFloor;k++){var p=UpperCaves.Point(new[]{1,2,4}[k]);ElixirPickup.Create(_root,p);UpperCaves.Reserve(p);}
             Physics.SyncTransforms();
             for(int ri=1;ri<8;ri++)for(int k=0;k<PerRoom;k++)SpawnInRoom(b,ri,false);
+            UpperCaveWaterAudio.Install(_root);
             return _arrival;
         }
         static GameObject UpperStone(string name,Transform parent,Vector3 pos,Vector3 size){var g=Prim.Cube(name,parent,pos,size,Color.white);var r=g.GetComponent<Renderer>();r.sharedMaterial=CavePrototype.Rock;r.SetPropertyBlock(null);return g;}

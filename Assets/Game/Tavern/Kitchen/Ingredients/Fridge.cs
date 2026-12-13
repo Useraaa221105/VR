@@ -7,7 +7,7 @@ namespace Podz
 {
     /// <summary>
     /// Кухня, часть 1: ЛЕДНИК — шкаф со стеклянными дверцами. Вся добыча лежит на полках узнаваемыми фигурками
-    /// (сколько штук — столько фигурок, до 4) с подписью «Желе слайма ×3». Внизу — кладовая с овощами (∞).
+    /// (сколько штук — столько фигурок, до 4) с подписью «Желе слайма ×3». Внизу — кладовая с овощами.
     /// Взять продукт: смотреть на полку и E (VR — grip рукой у полки). Кнопка «Витрина» — экран со всеми продуктами.
     /// </summary>
     public class Fridge : MonoBehaviour
@@ -33,7 +33,8 @@ namespace Podz
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() { I = null; Taken = 0; }
 
-        public static bool Infinite(ItemId id) => !Items.Get(id).Monster;
+        public static bool Infinite(ItemId id) =>
+            GameFlow.I?.Save?.finiteVegetables != true && System.Array.IndexOf(Items.Vegetables, id) >= 0;
         public static int Count(ItemId id) => Infinite(id) ? 99 : Inventory.Fridge.Count(id);
 
         /// <summary>Пометить продукты как «новые» (после возвращения из подземелья) — мерцают на полке.</summary>
@@ -55,6 +56,8 @@ namespace Podz
                     saved.Slots.Add(slot.Id, slot);
                 }
                 SavedDungeonAssets.RestoreText(saved.gameObject);
+                foreach (var label in saved.GetComponentsInChildren<TextMesh>(true))
+                    if (label.text.StartsWith("КЛАДОВАЯ")) label.text = "КЛАДОВАЯ — овощи";
                 I = saved;
                 return saved;
             }
@@ -99,7 +102,7 @@ namespace Podz
                 Prim.Cube("Shelf", t, new Vector3(0, ys[r] - 0.03f, 0), new Vector3(W - 0.1f, 0.04f, D - 0.08f), r == 2 ? wood * 1.2f : new Color(0.8f, 0.92f, 1f), false);
                 Prim.Glow(Prim.Cube("ShelfEdge", t, new Vector3(0, ys[r] - 0.03f, D / 2 - 0.05f), new Vector3(W - 0.1f, 0.05f, 0.015f), new Color(0.5f, 0.85f, 1f), false), r == 2 ? Color.black : new Color(0.2f, 0.45f, 0.6f));
             }
-            var shelfTitle = Prim.Text(t, new Vector3(0, 0.62f, D / 2 - 0.02f), "КЛАДОВАЯ — овощи без счёта", 0.035f, new Color(1f, 0.9f, 0.65f));
+            var shelfTitle = Prim.Text(t, new Vector3(0, 0.62f, D / 2 - 0.02f), "КЛАДОВАЯ — овощи", 0.035f, new Color(1f, 0.9f, 0.65f));
             shelfTitle.transform.localRotation = Quaternion.Euler(0, 180, 0);
             for (int i = 0; i < Order.Length; i++)
             {
@@ -140,9 +143,10 @@ namespace Podz
             _showcase.SetLabel(ControlHints.ForMode("Витрина (E)", "Витрина"));
             bool near = (P.Feet - transform.position).sqrMagnitude < 2.6f * 2.6f || FridgeScreen.IsOpen;
             _open = Mathf.MoveTowards(_open, near ? 1f : 0f, Time.deltaTime * 2.5f);
-            float a = Mathf.SmoothStep(0, 1, _open) * 105f;
-            if (_doorL != null) _doorL.localRotation = Quaternion.Euler(0, a, 0);
-            if (_doorR != null) _doorR.localRotation = Quaternion.Euler(0, -a, 0);
+            // Створки расходятся к игроку (+Z); при 98° ручки не задевают боковую перегородку.
+            float a = Mathf.SmoothStep(0, 1, _open) * 98f;
+            if (_doorL != null) _doorL.localRotation = Quaternion.Euler(0, -a, 0);
+            if (_doorR != null) _doorR.localRotation = Quaternion.Euler(0, a, 0);
             if (near && _new.Count > 0 && _open >= 1f && Time.frameCount % 30 == 0 && (P.Feet - transform.position).sqrMagnitude < 2.2f * 2.2f) _newSeenFor += 0.5f;
             if (_newSeenFor > 6f) { _new.Clear(); _newSeenFor = 0; }
         }
@@ -153,8 +157,9 @@ namespace Podz
         {
             if (!Infinite(id) && Inventory.Fridge.Count(id) <= 0)
             {
-                var src = FoodModels.Source(id);
-                Hints.Show($"{Items.Name(id)}: в леднике пусто — добудь: {FoodModels.SourceText(id)}", HintPri.Error);
+                Hints.Show(Items.Get(id).Monster
+                    ? $"{Items.Name(id)}: в леднике пусто — добудь: {FoodModels.SourceText(id)}"
+                    : $"{Items.Name(id)}: в кладовой закончился запас", HintPri.Error);
                 Sfx.Play(SfxId.Warn, transform.position, 0.5f);
                 return null;
             }

@@ -16,6 +16,17 @@ namespace Podz
         const float StickHoldSeconds = .65f;
 
         public static bool TestMode { get; private set; }
+        internal static bool AutomaticQa => TestMode && Debug.isDebugBuild &&
+            Array.Exists(Environment.GetCommandLineArgs(), arg => arg == "-podz-qa-cheats");
+        internal static bool DesktopMenuOpen => TestMode && !ControlHints.XR && Visible;
+#if UNITY_EDITOR
+        internal static bool DesktopEditorTest => UnityEditor.SessionState.GetBool("Podz.CheatDesktopOnce", false)
+            || UnityEditor.SessionState.GetBool("Podz.CheatDesktopRun", false);
+#endif
+        bool _desktopOpened;
+        bool _kitchenToolsPage;
+        static readonly ToolType[] HuntKit = { ToolType.Spatula, ToolType.Net, ToolType.Cleaver, ToolType.Hammer, ToolType.Shield };
+
         static Transform _vrPanel;
         public static bool VrMenuOpen => _vrPanel != null;
         public static bool AllowsPress(Pressable button) => !VrMenuOpen || button.transform.IsChildOf(_vrPanel);
@@ -34,6 +45,13 @@ namespace Podz
             Visible = false;
             _vrPanel = null;
             TestMode = ReadLaunchMode();
+#if UNITY_EDITOR
+            var once = UnityEditor.SessionState.GetBool("Podz.CheatDesktopOnce", false);
+            if (once) {
+                UnityEditor.SessionState.EraseBool("Podz.CheatDesktopOnce");
+                UnityEditor.SessionState.SetBool("Podz.CheatDesktopRun", true);
+            }
+#endif
             Debug.Log(TestMode ? "[Test profile] enabled" : "[Test profile] disabled");
             HintsToggle.Reload();
         }
@@ -59,13 +77,42 @@ namespace Podz
             }
 #else
 #if UNITY_EDITOR
-            if (UnityEditor.SessionState.GetBool(EditorKey, false)) return true;
+            if (DesktopEditorTest || UnityEditor.SessionState.GetBool(EditorKey, false)) return true;
 #endif
             return Array.Exists(Environment.GetCommandLineArgs(), arg => arg == LaunchFlag);
 #endif
         }
 
 #if UNITY_EDITOR
+        [UnityEditor.MenuItem("Podz/Запустить Desktop с читами", priority = 1)]
+        static void StartDesktopCheats()
+        {
+            if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode) return;
+            if (UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().path != "Assets/Game/Scenes/Main.unity")
+            {
+                if (!UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+                UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Game/Scenes/Main.unity");
+            }
+            UnityEditor.SessionState.SetBool("Podz.CheatDesktopOnce", true);
+            UnityEditor.EditorApplication.playModeStateChanged -= ClearOneShot;
+            UnityEditor.EditorApplication.playModeStateChanged += ClearOneShot;
+            UnityEditor.EditorApplication.isPlaying = true;
+        }
+
+        [UnityEditor.InitializeOnLoadMethod]
+        static void RegisterEditorCleanup()
+        {
+            UnityEditor.EditorApplication.playModeStateChanged -= ClearOneShot;
+            UnityEditor.EditorApplication.playModeStateChanged += ClearOneShot;
+        }
+
+        static void ClearOneShot(UnityEditor.PlayModeStateChange state)
+        {
+            if (state != UnityEditor.PlayModeStateChange.EnteredEditMode) return;
+            UnityEditor.SessionState.EraseBool("Podz.CheatDesktopRun");
+            UnityEditor.SessionState.EraseBool("Podz.CheatDesktopOnce");
+        }
+
         const string EditorMenu = "Podz/Тестовый профиль (следующий Play)";
 
         [UnityEditor.MenuItem(EditorMenu)]
@@ -223,39 +270,151 @@ namespace Podz
             _text.GetComponent<MeshRenderer>().sortingOrder = 21;
         }
 
-        // Кнопки в существующей F1-панели разработки: только проверка таверны, не порталы этажей.
+        static Rect PanelRect => new Rect(Mathf.Max(8, Screen.width - 446), 18,
+            Mathf.Min(430, Screen.width - 16), Mathf.Min(404, Screen.height - 26));
+        static Rect LauncherRect => new Rect(Mathf.Max(8, Screen.width - 195), 14, 176, 30);
+        internal static Rect DesktopButtonRect(int index)
+        {
+            var p = PanelRect;
+            var row = index / 2;
+            var h = Mathf.Min(40f, (p.height - 106f) / 6f);
+            return new Rect(p.x + 12 + (index % 2) * ((p.width - 30) * .5f + 6),
+                p.y + 72 + row * h, (p.width - 30) * .5f, h - 4);
+        }
+
+        bool DesktopReady => TestMode && !ControlHints.XR && GameFlow.I?.Save != null && PlayerRig.I != null;
+        internal static bool ClaimsDesktopClick
+        {
+            get
+            {
+                if (!TestMode || ControlHints.XR) return false;
+                if (Visible) return true;
+                if (PlayerRig.I == null || PlayerRig.I.MouseCaptured || Mouse.current == null) return false;
+                var pos = Mouse.current.position.ReadValue();
+                return LauncherRect.Contains(new Vector2(pos.x, Screen.height - pos.y));
+            }
+        }
+
+        void SetDesktopVisible(bool value)
+        {
+            Visible = value;
+            if (!value) _kitchenToolsPage = false;
+            if (DesktopReady) PlayerRig.I.Capture(!value);
+            Debug.Log("[B Cheats UI] " + (value ? "open" : "close"));
+        }
+
+        void GiveAllTools()
+        {
+            if (!CanRun) return;
+            Guide.DemoKit(false); // Hunting equipment and progression permissions.
+            foreach (var t in new[] { ToolType.Knife, ToolType.Ladle })
+                if (!PlayerRig.I.Has(t)) PlayerRig.I.GiveTool(t);
+            Hints.Show("Все инструменты выданы", HintPri.Action);
+        }
+
+        bool CanDesktopButton(int i)
+        {
+            if (i == 9) return true; // Close must always respond.
+            if (i == 8 && _kitchenToolsPage) return true; // Back.
+            if (i == 8) return DungeonManager.I?.InDungeon == true && CanRun;
+            if (i == 10) return !DungeonManager.I.InDungeon;
+            return CanRun;
+        }
+
+        string DesktopLabel(int i)
+        {
+            if (_kitchenToolsPage)
+            {
+                if (i == 0) return GameFlow.StageTitle(1);
+                if (i == 1) return GameFlow.StageTitle(2);
+                if (i == 2) return GameFlow.StageTitle(3);
+                if (i == 3) return "Выйти из предпросмотра";
+                if (i == 8) return "Назад к читам";
+                if (i == 9) return "Закрыть";
+                return null;
+            }
+            switch (i)
+            {
+                case 0: return "+1000 монет";
+                case 1: return "Все инструменты";
+                case 2: return "Бессмертие: " + (Guide.God ? "ВКЛ" : "ВЫКЛ");
+                case 3: return "Восстановить HP";
+                case 4: case 5: case 6: case 7: return "Этаж −" + (i - 3);
+                case 8: return "В таверну";
+                case 9: return "Закрыть";
+                case 10: return "Проверка этапов кухни";
+                default: return null;
+            }
+        }
+
+        bool ButtonEnabled(int i)
+        {
+            if (_kitchenToolsPage && i < 4) return GameFlow.I.StageSwitchBlocker.Length == 0;
+            return CanDesktopButton(i);
+        }
+
+        void RunDesktopButton(int i)
+        {
+            if (!DesktopReady || !ButtonEnabled(i)) return;
+            Debug.Log("[B Cheats button] " + i + " " + DesktopLabel(i));
+            if (i == 9) { SetDesktopVisible(false); return; }
+            if (_kitchenToolsPage)
+            {
+                if (i == 8) _kitchenToolsPage = false;
+                else if (i < 4) GameFlow.I.SelectTavernStage(i == 3 ? 0 : i + 1);
+                return;
+            }
+            switch (i)
+            {
+                case 0: Wallet.Add(1000); Hints.Show("+1000 монет", HintPri.Action); break;
+                case 1: GiveAllTools(); break;
+                case 2: ToggleGod(); break;
+                case 3: RestoreHealth(); break;
+                case 4: case 5: case 6: case 7: VisitFloor(i - 3); break;
+                case 8: ReturnToTavern(); break;
+                case 10: _kitchenToolsPage = true; break;
+            }
+        }
+
         void OnGUI()
         {
-            if (!ControlHints.DeveloperKeys || ControlHints.XR || !Visible || GameFlow.I == null || GameFlow.I.Save == null) return;
-            var gf = GameFlow.I;
-            if (PlayerRig.I != null && !PlayerRig.I.IsXR) PlayerRig.I.Capture(false);
-            float width = Mathf.Min(420f, Screen.width - 20f);
-            GUILayout.BeginArea(new Rect(Mathf.Max(10f, Screen.width - width - 10f), 20f, width, Mathf.Max(200f, Screen.height - 40f)), GUI.skin.box);
-            _desktopScroll = GUILayout.BeginScrollView(_desktopScroll);
-            GUILayout.Label($"ТЕСТОВЫЙ ПРОФИЛЬ · бессмертие {(Guide.God ? "вкл" : "выкл")} · F1 закрыть");
-            bool commandsEnabled = GUI.enabled;
-            GUI.enabled = commandsEnabled && CanRun && !HudPanel.ModalOpen;
-            DrawCommands((label, action) => { if (GUILayout.Button(label)) action(); });
-            GUI.enabled = commandsEnabled;
-            GUILayout.Space(8);
-            GUILayout.Label("ПРОВЕРКА ЭТАПОВ ТАВЕРНЫ");
-            GUILayout.Label("Сейчас: " + GameFlow.StageTitle(gf.TavernStage));
-            GUILayout.Label(gf.TavernPreview ? "Временный режим — обычное сохранение отключено" : "Обычная игра — этап определяется покупками");
-            GUILayout.Label(gf.PreviewStatus);
-            GUILayout.Label("Смена:300с; цели120/350/700; рецепты2/4/6. Поздние VIP/Король только при обычном условии дракона.");
-            string blocker = gf.StageSwitchBlocker;
-            bool enabled = GUI.enabled;
-            GUI.enabled = enabled && blocker.Length == 0;
-            for (int stage = 1; stage <= 3; stage++)
-                if (GUILayout.Button(GameFlow.StageTitle(stage), GUILayout.Height(34f))) gf.SelectTavernStage(stage);
-            if (GUILayout.Button("Вернуться к обычной игре", GUILayout.Height(34f))) gf.SelectTavernStage(0);
-            GUI.enabled = enabled;
-            if (blocker.Length > 0) GUILayout.Label("Недоступно: " + blocker);
-            GUILayout.Label("Без выдачи денег, продуктов и инструментов. Покупки и охота — в обычной игре; перед проверкой заготовь запасы и приобрети нужную утварь.");
-            GUILayout.Label("Результаты/расход запасов временные: при возврате восстанавливаются исходные деньги/ледник. Котлы, миски и продукты сначала убери обычными действиями.");
-            GUILayout.Label("1: шахтёры/эльфы. 2:+рыцари; компании отсутствуют. 3:+критики; VIP-подача и напитки не готовы. Выбор НЕ подтверждает готовность этапа.");
-            GUILayout.EndScrollView();
-            GUILayout.EndArea();
+            if (!DesktopReady || Event.current.type != EventType.Repaint) return;
+            var fill = new Color(.07f,.12f,.17f,.97f);
+            var accent = new Color(.17f,.37f,.39f,1f);
+            var old = GUI.color;
+            if (!Visible)
+            {
+                GUI.color = fill;
+                GUI.DrawTexture(LauncherRect, Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                GUI.Label(LauncherRect, "  Тестовое меню · M / F1");
+                GUI.color = old;
+                return;
+            }
+            var p = PanelRect;
+            GUI.color = fill;
+            GUI.DrawTexture(p, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(p.x + 12, p.y + 7, p.width - 24, 24), "ТЕСТОВЫЙ ПРОФИЛЬ B · обычный прогресс не меняется");
+            var dm = DungeonManager.I;
+            var status = dm.InDungeon ? "Этаж −" + dm.Level : "Таверна";
+            GUI.Label(new Rect(p.x + 12, p.y + 33, p.width - 24, 24),
+                $"{status}   ·   {Wallet.Coins} монет   ·   HP {PlayerRig.I.Health.HP:0}");
+            for (int i = 0; i <= 10; i++)
+            {
+                var label = DesktopLabel(i);
+                if (label == null) continue;
+                var rect = DesktopButtonRect(i);
+                var enabled = ButtonEnabled(i);
+                GUI.color = enabled ? accent : new Color(.18f,.20f,.22f,1f);
+                GUI.DrawTexture(rect, Texture2D.whiteTexture);
+                GUI.color = enabled ? Color.white : new Color(.63f,.68f,.73f);
+                GUI.Label(new Rect(rect.x + 7, rect.y + 3, rect.width - 10, rect.height), label);
+            }
+            GUI.color = Color.white;
+            GUI.Label(new Rect(p.x + 12, p.yMax - 28, p.width - 24, 23),
+                _kitchenToolsPage ? "Темп и правила кухни не изменены" : "M / F1 — меню · Esc освобождает курсор");
+            GUI.color = old;
         }
 
         void Update()
@@ -268,10 +427,26 @@ namespace Podz
                 if (_bg != null) _bg.enabled = false;
                 return;
             }
-            if (DIn.Down(Key.F1))
+            if (DesktopReady)
             {
-                Visible = !Visible;
-                if (PlayerRig.I != null && !PlayerRig.I.IsXR) PlayerRig.I.Capture(!Visible);
+                if (!_desktopOpened)
+                {
+                    _desktopOpened = true;
+                    SetDesktopVisible(true);
+                    if (AutomaticQa) StartCoroutine(CheatUiQa.Run(this));
+                }
+                if (DIn.Down(Key.F1) || DIn.Down(Key.M)) SetDesktopVisible(!Visible);
+                if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+                {
+                    var pos = Mouse.current.position.ReadValue();
+                    var top = new Vector2(pos.x, Screen.height - pos.y);
+                    if (!Visible && !PlayerRig.I.MouseCaptured && LauncherRect.Contains(top)) SetDesktopVisible(true);
+                    else if (Visible)
+                        for (int i = 0; i <= 10; i++)
+                            if (DesktopLabel(i) != null && DesktopButtonRect(i).Contains(top))
+                            { RunDesktopButton(i); break; }
+                }
+                if (Visible && PlayerRig.I.MouseCaptured) PlayerRig.I.Capture(false);
             }
             if (DIn.Down(Key.F2)) { _audit = MonsterRegistry.Audit(); Debug.Log("[Audit] " + _audit); Hints.Show(_audit, HintPri.Window, 5f); }
             if (DIn.Down(Key.F3) && GameFlow.I != null) GameFlow.I.EndDayNow();
@@ -291,9 +466,9 @@ namespace Podz
             if (DIn.Down(Key.F6) && DungeonManager.I != null) DungeonManager.I.DebugSpawnInFront();
             if (DIn.Down(Key.F9) && GameFlow.I != null) GameFlow.I.NewGame();
             if (_text == null) return;
-            _text.gameObject.SetActive(Visible);
-            _bg.enabled = Visible;
-            if (!Visible || Time.unscaledTime < _next) return;
+            _text.gameObject.SetActive(false);
+            _bg.enabled = false;
+            if (Time.unscaledTime < _next || !Visible) return;
             _next = Time.unscaledTime + 0.25f;
             var P = PlayerRig.I;
             var dm = DungeonManager.I;

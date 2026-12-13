@@ -342,16 +342,22 @@ namespace Podz
             if(!deathPanel && confirmed!=level)
             {
                 int drops=0;bool trophy=false;
+                var rig=PlayerRig.I;
+                var world=d.WorldRoot;
                 foreach(var loot in DungeonLoot.All)
                 {
-                    if(loot==null || !loot.transform.IsChildOf(d.WorldRoot))continue;
+                    if(loot==null || loot.Amount<=0)continue;
+                    // In VR a grabbed drop belongs to the hand, not the dungeon hierarchy.
+                    var holder=loot.Holder;
+                    bool carried=rig!=null && holder!=null && (holder==rig.Left || holder==rig.Right);
+                    if(!carried && (world==null || !loot.transform.IsChildOf(world)))continue;
                     if(loot.Id==ItemId.DragonScale)trophy=true;
                     else drops+=loot.Amount;
                 }
                 if(drops>0 || trophy)
                 {
                     confirmed=level;
-                    if(warning!=null)warning.text=$"На земле осталось {drops} шт. добычи."+
+                    if(warning!=null)warning.text=(drops>0 ? $"Не убрано в рюкзак: {drops} шт. добычи." : "Обратная чешуя ещё не сохранена.")+
                         (trophy?"\nЧешуя будет доступна после следующей победы.":"")+"\nНажми ещё раз, чтобы уйти.";
                     return;
                 }

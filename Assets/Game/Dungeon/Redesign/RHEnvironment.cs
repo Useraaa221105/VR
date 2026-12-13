@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Podz
+{
+    internal static partial class RHEnvironment
+    {
+        internal static RedesignView Install(Transform world,FloorLayout layout,int floor,Vector3 eye)
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(),"-podz-redesign-control")>=0) return null;
+            var host=new GameObject("Redesign — walkable foreground and cavern skyline");
+            host.transform.SetParent(world,false);
+            var view=host.AddComponent<RedesignView>();
+            try {
+                var b=new Backdrop(world,host.transform,layout,floor,eye);
+                if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
+                if(floor==1) Cave(b); else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
+                b.BuildNear(floor,view); b.Flush(view);
+                view.Level=floor; view.Switch(true);
+                return view;
+            }
+            catch(Exception e) { Debug.LogError("[Redesign] reverting visuals: "+e); UnityEngine.Object.Destroy(host); return null; }
+        }
+
+        internal sealed class Backdrop
+        {
+            internal readonly Vector3 Min,Max,C,Eye;
+            internal readonly Bounds[] Rooms;
+            internal readonly System.Random Seed;
+            readonly Transform _world,_host;
+            readonly Material _material;
+            readonly Dictionary<Vector2Int,Chunk> _chunks=new Dictionary<Vector2Int,Chunk>();
+            static readonly Dictionary<string,GameObject> Models=new Dictionary<string,GameObject>();
+            internal bool Ready=>_material!=null;
+            internal Backdrop(Transform root,Transform host,FloorLayout layout,int floor,Vector3 eye)
+            {
+                _world=root;_host=host;Eye=root.InverseTransformPoint(eye);
+                Seed=new System.Random(82190+floor*291);
+                _material=Resources.Load<Material>("DungeonRedesign/Atmosphere");
+                Bounds all=new Bounds(Vector3.zero,new Vector3(36,0,36));
+                if(layout!=null&&layout.Rooms.Count>0) {
+                    Rooms=new Bounds[layout.Rooms.Count];
+                    for(int i=0;i<Rooms.Length;i++) {
+                        var q=layout.Rooms[i];var c=root.InverseTransformPoint(q.center);c.y=0;
+                        Rooms[i]=new Bounds(c,new Vector3(q.size.x,0,q.size.z));
+                        if(i==0) all=Rooms[i]; else all.Encapsulate(Rooms[i]);
+                    }
+                } else Rooms=new[]{all};
+                Min=all.min;Max=all.max;C=all.center;
+            }
+            sealed class Chunk {
+                internal List<Vector3> V=new List<Vector3>();
+                internal List<Color> C=new List<Color>();
+            }
+            Chunk At(Vector3 point) {
+                var k=new Vector2Int(Mathf.FloorToInt(point.x/25),Mathf.FloorToInt(point.z/25));
+                if(!_chunks.TryGetValue(k,out var c)) _chunks[k]=c=new Chunk();
+                return c;
+            }
+            void Tri(Vector3 a,Vector3 b,Vector3 c,Color color) {
+                if(Vector3.Cross(b-a,c-a).sqrMagnitude<1e-10f)return;
+                var o=At((a+b+c)/3);
+                o.V.Add(a);o.V.Add(b);o.V.Add(c);o.C.Add(color);o.C.Add(color);o.C.Add(color);
+            }
+            internal void Quad(Vector3 a,Vector3 c,Vector3 d,Vector3 e,Color color) { Tri(a,c,d,color);Tri(a,d,e,color); }
+            internal void Block(Vector3 ctr,Vector3 size,Color color,float yaw=0) {
+                Vector3[] p=new Vector3[8];var q=Quaternion.Euler(0,yaw,0);
+                for(int i=0;i<8;i++) p[i]=ctr+q*Vector3.Scale(size,new Vector3((i&1)==0?-.5f:.5f,(i&2)==0?-.5f:.5f,(i&4)==0?-.5f:.5f));
+                Quad(p[0],p[2],p[3],p[1],color);Quad(p[5],p[7],p[6],p[4],color);
+                Quad(p[4],p[6],p[2],p[0],color);Quad(p[1],p[3],p[7],p[5],color);
+                Quad(p[2],p[6],p[7],p[3],color);Quad(p[4],p[0],p[1],p[5],color);
+            }
+            internal void Prism(Vector3 ctr,Vector3 size,Color color,float yaw=0) {
+                var q=Quaternion.Euler(0,yaw,0);var u=q*Vector3.right*(size.x*.5f); var v=q*Vector3.forward*(size.z*.5f);
+                var bot=ctr-Vector3.up*(size.y*.5f);var top=ctr+Vector3.up*(size.y*.5f);
+                Quad(bot-u-v,top-v,top+v,bot-u+v,color);Quad(top-v,bot+u-v,bot+u+v,top+v,color);
+                Tri(bot-u-v,bot+u-v,top-v,color);Tri(bot+u+v,bot-u+v,top+v,color);
+                Quad(bot-u-v,bot-u+v,bot+u+v,bot+u-v,color);
+            }
+            internal void Tube(Vector3 a,Vector3 z,float r0,float r1,Color color,int sides=7) {
+                sides=Mathf.Clamp(sides,3,18);
+                var axis=(z-a).normalized;if(axis.sqrMagnitude<.001f)return;
+                var h=Vector3.Cross(axis,Mathf.Abs(axis.y)>.9f?Vector3.right:Vector3.up).normalized;
+                var k=Vector3.Cross(axis,h);
+                for(int i=0;i<sides;i++) {
+                    float x=i*2*Mathf.PI/sides,y=(i+1)*2*Mathf.PI/sides;
+                    var v=h*Mathf.Cos(x)+k*Mathf.Sin(x);var w=h*Mathf.Cos(y)+k*Mathf.Sin(y);
+                    Quad(a+r0*v,a+r0*w,z+r1*w,z+r1*v,color);
+                    Tri(a,a+r0*w,a+r0*v,color);Tri(z,z+r1*v,z+r1*w,color);
+                }
+            }
+            internal void Rock(Vector3 center,Vector3 size,Color color,int seed) {
+                var rand=new System.Random(seed);const int n=8;var p=new Vector3[n*3];
+                for(int j=0;j<3;j++) for(int i=0;i<n;i++) {
+                    float a=(i+(j==1?.18f:0))*2*Mathf.PI/n;
+                    float r=(j==1? .43f:j==0?.31f:.24f)+.14f*(float)rand.NextDouble();
+                    p[j*n+i]=center+Vector3.Scale(size,new Vector3(Mathf.Cos(a)*r,(j-1)*.46f+((float)rand.NextDouble()-.5f)*.12f,Mathf.Sin(a)*r));
+                }
+                for(int i=0;i<n;i++) {
+                    int k=(i+1)%n;
+                    for(int j=0;j<2;j++) {
+                        int m=j*n;var tint=color*(.86f+.24f*(float)rand.NextDouble());tint.a=1;
+                        Quad(p[m+i],p[m+i+n],p[m+k+n],p[m+k],tint);
+                    }
+                    Tri(center+Vector3.up*size.y*.46f,p[2*n+k],p[2*n+i],color);
+                    Tri(center-Vector3.up*size.y*.47f,p[i],p[k],color*.84f);
+                }
+            }
+            internal bool Model(string id,Vector3 basePos,Vector3 size,float yaw,Color tint) {
+                if (!Models.TryGetValue(id,out var go)) Models[id]=go=Resources.Load<GameObject>("DungeonRedesign/Models/"+id);
+                if(go==null)return false;
+                var filters=go.GetComponentsInChildren<MeshFilter>(true);
+                var inv=go.transform.worldToLocalMatrix;var bounds=new Bounds();bool first=true;
+                foreach(var f in filters) {
+                    if(f.sharedMesh==null||!f.sharedMesh.isReadable)continue;
+                    var sub=inv*f.transform.localToWorldMatrix;var b=f.sharedMesh.bounds;
+                    for(int k=0;k<8;k++) {
+                        var v=sub.MultiplyPoint3x4(b.center+Vector3.Scale(b.extents,new Vector3((k&1)==0?-1:1,(k&2)==0?-1:1,(k&4)==0?-1:1)));
+                        if(first){bounds=new Bounds(v,Vector3.zero);first=false;}else bounds.Encapsulate(v);
+                    }
+                }
+                if(first||bounds.size.y<.001f)return false;
+                var denom=bounds.size;var p=Vector3.Scale(size,new Vector3(1/Mathf.Max(denom.x,.01f),1/denom.y,1/Mathf.Max(denom.z,.01f)));
+                var rot=Quaternion.Euler(0,yaw,0);var pivot=new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
+                foreach(var f in filters) {
+                    var m=f.sharedMesh;if(m==null||!m.isReadable)continue;
+                    var mat=inv*f.transform.localToWorldMatrix;var vertices=m.vertices;
+                    for(int i=0;i<vertices.Length;i++)vertices[i]=basePos+rot*Vector3.Scale(p,mat.MultiplyPoint3x4(vertices[i])-pivot);
+                    var ux=m.uv;
+                    for(int s=0;s<m.subMeshCount;s++) {
+                        var ts=m.GetTriangles(s);
+                        for(int i=0;i+2<ts.Length;i+=3){
+                            // Preserve a subdued rhythm between parts without another draw call or a texture atlas.
+                            float shade=ux.Length==vertices.Length ? .70f+.28f*Mathf.Repeat(ux[ts[i]].x*6.31f+ux[ts[i]].y*4.83f,1) : .86f;
+                            var col=tint*shade;col.a=1f;Tri(vertices[ts[i]],vertices[ts[i+1]],vertices[ts[i+2]],col);
+                        }
+                    }
+                }
+                return true;
+            }
+            void ReplaceBand(MeshFilter mf,int floor) {
+                var m=mf.sharedMesh;
+                if(m==null||!m.isReadable)return;
+                var tr=_world.worldToLocalMatrix*mf.transform.localToWorldMatrix;var verts=m.vertices;
+                for(int i=0;i<verts.Length;i++)verts[i]=tr.MultiplyPoint3x4(verts[i]);
+                Color stone=floor==1?new Color(.25f,.39f,.39f):floor==2?new Color(.53f,.48f,.31f):floor==3?new Color(.42f,.37f,.35f):new Color(.30f,.225f,.20f);
+                float MaxY(Vector3 v) {
+                    if(floor==1)return .78f+.48f*Mathf.PerlinNoise(v.x*.29f+28,v.z*.38f+4);
+                    if(floor==2)return .95f+.55f*Mathf.PerlinNoise(v.x*.4f+44,v.z*.4f+21);
+                    if(floor==3)return 1.16f+.18f*Mathf.PerlinNoise(v.x*.2f+15,v.z*.3f+32);
+                    return .92f+.60f*Mathf.PerlinNoise(v.x*.37f+81,v.z*.33f+61);
+                }
+                var tris=m.triangles;
+                for(int i=0;i+2<tris.Length;i+=3) {
+                    var a=verts[tris[i]];var b=verts[tris[i+1]];var c=verts[tris[i+2]];
+                    // Split long faces before clipping, giving broken stone and natural banks an uneven profile.
+                    int span=Mathf.Clamp(Mathf.CeilToInt(Mathf.Max((a-b).magnitude,(b-c).magnitude,(c-a).magnitude)/2.1f),1,20);
+                    for(int j=0;j<span;j++)for(int k=0;k<span-j;k++) {
+                        var u=a+(b-a)*(j/(float)span)+(c-a)*(k/(float)span);
+                        var v=u+(b-a)/span;var w=u+(c-a)/span;
+                        Clip(u,v,w);
+                        if(j+k+1<span)Clip(v,v+(c-a)/span,w);
+                    }
+                }
+                void Clip(Vector3 a,Vector3 b,Vector3 c) {
+                    var yy=(a+b+c)/3;
+                    float s=.79f+.26f*Mathf.PerlinNoise(yy.x*.41f+76,yy.z*.53f+112);var tint=stone*s;tint.a=1;
+                    var p=new Vector3[4];int n=0;
+                    Edge(c,a);Edge(a,b);Edge(b,c);
+                    if(n>=3) Tri(p[0],p[1],p[2],tint); if(n==4) Tri(p[0],p[2],p[3],tint);
+                    void Edge(Vector3 src,Vector3 dst) {
+                        float t=src.y-MaxY(src), d=dst.y-MaxY(dst);
+                        if((t<=0)!=(d<=0))p[n++]=Vector3.LerpUnclamped(src,dst,t/(t-d));
+                        if(d<=0)p[n++]=dst;
+                    }
+                }
+            }
+            bool BandFromCollider(MeshFilter mf,int floor){
+                var col=mf.GetComponent<Collider>();
+                if(col==null||!col.enabled)return false;
+                var m=mf.sharedMesh;var t=mf.transform;
+                var c=t.TransformPoint(new Vector3(m.bounds.center.x,0,m.bounds.center.z));
+                var max=m.bounds.size.magnitude+3;
+                var color=floor==1?new Color(.24f,.36f,.35f):new Color(.45f,.42f,.31f);
+                Vector3[] low=new Vector3[65];Vector3[] high=new Vector3[65];bool[] valid=new bool[65];
+                for(int i=0;i<=64;i++){
+                    float a=(i%64)*Mathf.PI/32;var dir=t.TransformDirection(new Vector3(Mathf.Sin(a),0,Mathf.Cos(a)));
+                    if(!col.Raycast(new Ray(c+Vector3.up*.35f,dir),out var hit,max))continue;
+                    var pos=_world.InverseTransformPoint(hit.point);
+                    float h=(floor==1?.88f:1.04f)+.29f*Mathf.PerlinNoise(45+pos.x*.42f,81+pos.z*.39f);
+                    low[i]=new Vector3(pos.x,-.035f,pos.z);high[i]=new Vector3(pos.x,h,pos.z);
+                    valid[i]=true;
+                }
+                int made=0;
+                for(int i=0;i<64;i++){
+                    if(!valid[i]||!valid[i+1]||(low[i]-low[i+1]).sqrMagnitude>5.75f)continue;
+                    var trim=color*(.83f+.15f*Mathf.PerlinNoise(i*.57f,61));trim.a=1;
+                    Quad(low[i],high[i],high[i+1],low[i+1],trim);
+                    var u=Vector3.Cross(Vector3.up,low[i+1]-low[i]).normalized*.18f;
+                    Quad(high[i],high[i]+u,high[i+1]+u,high[i+1],trim);
+                    made++;
+                }
+                return made>=4;
+            }
+
+            internal void BuildNear(int floor,RedesignView view) {
+                int walls=0, fromCollider=0, uncut=0;
+                foreach(var mf in _world.GetComponentsInChildren<MeshFilter>(true)) {
+                    if(mf.transform.IsChildOf(_host)||mf.sharedMesh==null)continue;
+                    var r=mf.GetComponent<MeshRenderer>();if(r==null||!r.enabled)continue;
+                    string name=mf.name,p=mf.transform.parent?.name??"";
+                    bool room=p.StartsWith("Room_")||p.StartsWith("FortressRoom_");
+                    bool pass=p.StartsWith("Corridor_")||p.StartsWith("FortressPassage_");
+                    bool lair=p.StartsWith("DragonLair")||p.StartsWith("Lair")||p.StartsWith("Dungeon_L4")||p.StartsWith("Floor04");
+                    bool keepFortRoom=room&&p.Contains("12x8") && (p.EndsWith("_7")||p.EndsWith("_C"));
+                    bool wall=false,remove=false;
+                    if(floor==1) { wall=name=="OrganicRockWalls"||name=="NaturalPassageWallsAndRoof";remove=name=="ContinuousCaveVault"; }
+                    if(floor==2) { wall=name=="SolidMasonryWalls"||name=="PassageArchAndWalls";remove=name=="ClosedStoneBarrelVault"||name=="AncientVaultRibs"||name=="MergedAgedStoneCourses"; }
+                    if(floor==3&&!keepFortRoom&&(room||pass)) { wall=name=="Wall"||name=="WallL"||name=="WallR";remove=name=="VaultStone"||name=="Ceiling"||name=="Lintel"; }
+                    if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
+                        wall=name=="WallN"||name=="WallS"||name=="WallW"||name=="WallE"; } if(floor==4 && (p=="Пещера и ограждение"||p=="Заброшенная улица"||p=="Своды большой пещеры")){ wall=name=="Север"||name=="Боковая стена"||name=="Стена у входа"||name=="Граница улицы"; remove=p=="Своды большой пещеры"||name=="Нависающий камень"; } if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
+                        remove=remove||name=="VaultStone";
+                    }
+                    for(var up=mf.transform.parent;up!=null&&up!=_world;up=up.parent) {
+                        if(up.name=="AstaScenicVista"||up.name=="FortressVista_Dozor"||up.name=="Atmosphere_RenderOnly"||
+                           (floor==4&&(up.name=="CinderCrown_B1"||up.name.StartsWith("Своды большой пещеры")))) { remove=true;break; }
+                    }
+                    if(floor==4&&(mf.sharedMesh.name.StartsWith("DistantCliffs")||mf.sharedMesh.name=="Cavern"||mf.sharedMesh.name=="Скальные своды"||name=="Своды большой пещеры"||p=="Дальний уступ и сталактиты"))remove=true;
+                    if(wall){
+                        if(mf.sharedMesh.isReadable){ReplaceBand(mf,floor);view.Hidden.Add(r);walls++;}
+                        else if((floor==1||floor==2)&&BandFromCollider(mf,floor)){view.Hidden.Add(r);fromCollider++;}
+                        else uncut++;
+                    }
+                    else if(remove)view.Hidden.Add(r);
+                }
+                Debug.Log($"[Open shell] floor={floor} mesh walls={walls}, sampled walls={fromCollider}, retained walls={uncut}");
+                if(floor==4) {
+                    var stone=new Color(.26f,.22f,.20f);var scorched=new Color(.16f,.14f,.14f);
+                    for(int side=-1;side<=1;side+=2)
+                    for(int q=0;q<7;q++) {
+                        float z=-16+q*5.25f;
+                        var at=new Vector3(side*(20.5f+(q%2)*1.1f),-1,z);
+                        var s=new Vector3(4.6f,3.6f+(q%4)*.82f,3.7f);
+                        Block(at+Vector3.up*s.y/2,s,q%3==0?scorched:stone,side*4);
+                        if(q%3!=0)Prism(at+Vector3.up*(s.y+.85f),new Vector3(5,1.7f,4),scorched,side*4);
+                        Rock(at+new Vector3(-side*1.8f,1,.8f),new Vector3(1.7f,.9f,1.5f),stone,80+q+side*4);
+                    }
+                }
+            }
+            internal void Flush(RedesignView view) {
+                foreach(var pair in _chunks) {
+                    var ch=pair.Value;var mesh=new Mesh {name="Cavern cell "+pair.Key,indexFormat=ch.V.Count>=65536?IndexFormat.UInt32:IndexFormat.UInt16};
+                    int[] ids=new int[ch.V.Count];for(int i=0;i<ids.Length;i++)ids[i]=i;
+                    mesh.SetVertices(ch.V);mesh.SetColors(ch.C);mesh.SetIndices(ids,MeshTopology.Triangles,0,true);mesh.RecalculateNormals();
+                    var node=new GameObject(mesh.name);node.transform.SetParent(_host,false);
+                    node.AddComponent<MeshFilter>().sharedMesh=mesh;
+                    var r=node.AddComponent<MeshRenderer>();r.sharedMaterial=_material;r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
+                    view.Meshes.Add(mesh);view.Triangles+=ids.Length/3;
+                }
+                Debug.Log("[Redesign] "+view.Hidden.Count+" base surfaces replaced, "+view.Meshes.Count+" cells, "+view.Triangles+" tris; source colliders retained.");
+            }
+        }
+    }
+
+    internal sealed class RedesignView : MonoBehaviour {
+        internal readonly List<Mesh> Meshes=new List<Mesh>();
+        internal readonly List<Renderer> Hidden=new List<Renderer>();
+        internal int Triangles;
+        internal int Level;
+        bool _active; Camera _camera; float _oldFar,_fogStart,_fogEnd; Color _fogColor,_oldBackground; static RedesignView Current;
+        internal void Switch(bool on) {
+            if(_active==on)return;
+            _active=on;
+            foreach(var r in Hidden)if(r!=null)r.enabled=!on;
+            foreach(var r in GetComponentsInChildren<MeshRenderer>(true))r.enabled=on;
+            if(on){
+                _camera=PlayerRig.I?.Cam; if(_camera==null)_camera=Camera.main;
+                _fogStart=RenderSettings.fogStartDistance;_fogEnd=RenderSettings.fogEndDistance;_fogColor=RenderSettings.fogColor;
+                RenderSettings.fogStartDistance=Level==4?28:20;RenderSettings.fogEndDistance=Level==4?188:175;
+                if(_camera!=null){_oldFar=Current!=null&&Current!=this&&Current._camera==_camera?Current._oldFar:_camera.farClipPlane;
+                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=Color.Lerp(_oldBackground,_fogColor,.7f);}
+                Current=this;
+            }
+            else {
+                RenderSettings.fogStartDistance=_fogStart;RenderSettings.fogEndDistance=_fogEnd;RenderSettings.fogColor=_fogColor;
+                if(_camera!=null){_camera.farClipPlane=_oldFar;_camera.backgroundColor=_oldBackground;}
+                if(Current==this)Current=null;
+            }
+        }
+        void OnDestroy(){if(Current==this){if(_active&&_camera!=null)_camera.farClipPlane=_oldFar;Current=null;}foreach(var m in Meshes)if(m!=null)Destroy(m);}
+    }
+}

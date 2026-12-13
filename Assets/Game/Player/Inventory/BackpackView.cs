@@ -59,7 +59,19 @@ namespace Podz
 
         void LateUpdate()
         {
-            if (IsHeld) AlignHeldBag();
+            if (!IsHeld) return;
+            AlignHeldBag();
+            if (!_rig.IsXR || !_view.gameObject.activeSelf) return;
+            // Keep only the list in the binocular HUD gap. The bag and opening still follow the hand.
+            var head = _rig.Cam.transform;
+            float left = HudPanel.I != null ? HudPanel.I.Area.xMax + .07f : -.22f;
+            float right = Mathf.Min(.86f, HudPanel.HalfW) - .14f;
+            float top = Mathf.Min(.65f, HudPanel.HalfH) - HudPanel.TopStrip - .09f;
+            float bottom = -Mathf.Min(.42f, HudPanel.HalfH * .6f) + .16f;
+            float fit = Mathf.Min((right - left) / 1.1f, (top - bottom) / .91f);
+            var center = new Vector3((left + right) * .5f, (top + bottom) * .5f, HudPanel.Z);
+            _view.SetPositionAndRotation(head.TransformPoint(center), head.rotation);
+            _view.localScale = Vector3.one * Mathf.Clamp(fit, .1f, .72f);
         }
 
         void AlignHeldBag()
@@ -110,7 +122,7 @@ namespace Podz
             }
             foreach (var r in GetComponentsInChildren<Renderer>())
                 if (!r.transform.IsChildOf(_view)) r.enabled=p.IsXR && Tools.InDungeon;
-            _view.gameObject.SetActive(p.IsXR && Tools.InDungeon && IsHeld);
+            _view.gameObject.SetActive(p.IsXR && Tools.InDungeon && IsHeld && !HudPanel.ModalOpen);
             if (_depositGlow != null && Time.unscaledTime >= _depositGlowUntil)
                 _depositGlow.gameObject.SetActive(false);
             string sig=""; foreach (var kv in Inventory.Backpack.All) sig+=kv.Key+":"+kv.Value+";";
@@ -140,6 +152,11 @@ namespace Podz
             }
             if(i==0)Prim.Text(rows,Vector3.zero,"Пусто",.05f,Color.white);
             Prim.Text(rows,new Vector3(0,-.4f,0),PlayerRig.I.IsXR ? "Положи добычу в горловину рюкзака" : "I — закрыть",.032f,Color.white);
+            if (panel == _view && IsHeld && _rig.IsXR)
+            {
+                Prim.Quad("BagContentsBg", rows, new Vector3(0,0,.048f), new Vector2(1.1f,.91f), new Color(.03f,.025f,.02f,.72f));
+                Prim.OnTop(rows);
+            }
         }
         void OnDestroy() { if(I==this) { I=null; ClosePanel(); } }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Reset() { I=null; _pcPanel=null; }

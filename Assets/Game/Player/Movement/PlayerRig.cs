@@ -24,6 +24,7 @@ namespace Podz
         public bool Crouched { get; private set; }
         public float Speed { get; private set; }
         public readonly Dictionary<ToolType, Tool> Tools = new Dictionary<ToolType, Tool>();
+        KitchenToolBelt _kitchenBelt;
 
         public Vector3 HeadPos => Cam.transform.position;
         public Vector3 HeadForward => Cam.transform.forward;
@@ -92,6 +93,7 @@ namespace Podz
                 Avatar=Instantiate(visual,transform);
                 Avatar.Bind(this);
             }
+            if (Kitchen.I != null) _kitchenBelt = KitchenToolBelt.Equip(this);
             Application.onBeforeRender += OnBeforeRender;
         }
 
@@ -119,6 +121,7 @@ namespace Podz
             Prim.Cube("Mount", holster, new Vector3(0,0,.06f), new Vector3(.08f,.06f,.04f), Podz.Tools.ColorOf(t)*.5f, false);
             var tool = Tool.Create(t, holster);
             Tools[t] = tool;
+            _kitchenBelt?.Dress(tool);
             return tool;
         }
 
@@ -182,6 +185,7 @@ namespace Podz
 
         void UpdateDesktopLook()
         {
+            if (DebugOverlay.ClaimsDesktopClick) return;
             if (DIn.Down(Key.Escape)) Capture(false);
             else if (!MouseCaptured && (DIn.LMB || DIn.RMB)) Capture(true); // щелчок по игре — снова управляем мышью
             if (MouseCaptured && Health.MoveMultiplier > 0)
@@ -198,9 +202,11 @@ namespace Podz
 
         void Move()
         {
-            if (Health.IsDead || !_cc.enabled || (Fader.I != null && Fader.I.Busy)) return;
+            if (Health.IsDead || !_cc.enabled || DebugOverlay.DesktopMenuOpen || (Fader.I != null && Fader.I.Busy)) return;
             Vector2 input;
-            if (IsXR) input = XRIn.Stick(XRNode.LeftHand);
+            if (IsXR)
+                input = HasValidHeadPose && XRIn.Pose(XRNode.LeftHand, out _, out _)
+                    ? XRIn.Stick(XRNode.LeftHand) : Vector2.zero;
             else
             {
                 input.x = (DIn.Held(Key.D) ? 1 : 0) - (DIn.Held(Key.A) ? 1 : 0);
@@ -222,9 +228,11 @@ namespace Podz
                 float height = Mathf.Clamp(HeadPos.y - Feet.y, .9f, 1.85f);
                 _cc.height = height;
                 _cc.center = new Vector3(0, height * .5f + _cc.skinWidth, 0);
-                MoveRoomScale();
-                var rs = XRIn.Stick(XRNode.RightHand).x;
-                if (XRIn.SmoothTurn)
+                if (HasValidHeadPose) MoveRoomScale();
+                bool turnTracked = HasValidHeadPose && XRIn.Pose(XRNode.RightHand, out _, out _);
+                var rs = turnTracked ? XRIn.Stick(XRNode.RightHand).x : 0f;
+                if (!turnTracked) _snapReady = false;
+                else if (XRIn.SmoothTurn)
                 {
                     if (Mathf.Abs(rs) >= 0.15f)
                         TurnAroundHead(rs * 90f * Time.deltaTime);
@@ -269,6 +277,9 @@ namespace Podz
             var flags = _cc.Move(delta);
             var after = Feet;
             var displacement = after - before;
+            // A horizontal room-scale Move can step the child capsule up before this Move.
+            // Match the resulting floor in Y, but never add tracked X/Z offsets or edit the HMD.
+            if (IsXR) displacement.y = after.y - transform.position.y;
             transform.position += displacement;
             _cc.transform.position = after;
             if ((flags & CollisionFlags.Above) != 0 && _vy > 0) _vy = 0;
@@ -304,7 +315,8 @@ namespace Podz
             Fader.I.SetObstruction(_wallFade);
         }
 
-        bool IsWorldCollider(Collider col) => col != null && !col.transform.IsChildOf(transform);
+        bool IsWorldCollider(Collider col) => col != null && !col.transform.IsChildOf(transform) &&
+            (!IsXR || col.GetComponentInParent<DungeonLoot>() == null);
 
         bool FindFloor(Vector3 feet, float depth, out RaycastHit floor)
         {

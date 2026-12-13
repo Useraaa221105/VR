@@ -28,6 +28,9 @@ namespace Podz
         readonly List<Vector3> jointRest=new List<Vector3>();
         public float DamagedWingAngle { get; private set; }
         Vector3[] wingRest;
+        const float GroundWingRate=1.7f, FlightWingRate=8f; // radians/s
+        const float GroundWingAmount=5f, FlightWingAmount=34f, WingBlendSeconds=.24f;
+        float _wingPhase, _wingFlight;
         Transform[] lids;
         Vector3[] lidSizes;
         void CaptureRestPose()
@@ -96,6 +99,7 @@ namespace Podz
         {
             // Generated dragons add their wings and legs after AddComponent returns.
             CaptureRestPose();
+            _wingPhase=Mathf.Repeat(DTime.Now * GroundWingRate, 2f * Mathf.PI);
             if (!_savedNeck || Neck == null) return;
             var source = Neck; _ownedNeck = Instantiate(source); _ownedNeck.name = source.name + "_Instance";
             foreach (var filter in GetComponentsInChildren<MeshFilter>(true))
@@ -103,9 +107,21 @@ namespace Podz
             Neck = _ownedNeck;
         }
         void OnDestroy() { if (_ownedNeck != null) Destroy(_ownedNeck); }
+        float AdvanceWingBeat(float dt,out float amount)
+        {
+            // Integrate the beat across the mode boundary; do not reinterpret absolute game time.
+            float oldFlight=_wingFlight;
+            _wingFlight=Mathf.MoveTowards(oldFlight,Owner.InTransfer?1f:0f,dt/WingBlendSeconds);
+            float midpoint=Mathf.SmoothStep(0f,1f,(oldFlight+_wingFlight)*.5f);
+            float rate=Mathf.Lerp(GroundWingRate,FlightWingRate,midpoint);
+            _wingPhase=Mathf.Repeat(_wingPhase+rate*dt,2f*Mathf.PI);
+            amount=Mathf.Lerp(GroundWingAmount,FlightWingAmount,Mathf.SmoothStep(0f,1f,_wingFlight));
+            return Mathf.Sin(_wingPhase);
+        }
         void LateUpdate()
         {
-            if(!Animate || Owner==null || !Owner.Initialized || Owner.Dead || Neck==null || DTime.Delta<=0)return;
+            float dt=DTime.Delta;
+            if(!Animate || Owner==null || !Owner.Initialized || Owner.Dead || Neck==null || dt<=0)return;
             GroundPose();
             var start=new Vector3(0,2,1.5f)+Vector3.down*(Owner.FallWeight*.58f);var end=transform.InverseTransformPoint(HeadPivot.position);
             for(int k=0;k<5;k++){float t=k/4f;_path[k]=Vector3.Lerp(start,end,t)+Vector3.up*(Mathf.Sin(t*Mathf.PI)*.3f);}
@@ -118,12 +134,12 @@ namespace Podz
             _vertices[60]=_path[0];_vertices[61]=_path[4];Neck.vertices=_vertices;Neck.RecalculateNormals();Neck.RecalculateBounds();
             bool bite=Owner.State=="Укус: замах" || Owner.State=="Укус";
             Jaw.localRotation=Quaternion.Slerp(Jaw.localRotation,Quaternion.Euler(Owner.IsPetrifying?18*Mathf.Sin(Owner.LastBreath*Mathf.PI):Owner.State=="Огонь"?29:Owner.State=="Вдох"?25*Mathf.Clamp01(Owner.StateAge):bite?24:Owner.State=="Пробуждается"?20*Mathf.Sin(Mathf.PI*Owner.WakeAmount):0,0,0),DTime.Delta*10);
-            float phase=DTime.Now*(Owner.InTransfer?8:1.7f),amount=Owner.InTransfer?34:5;
+            float beat=AdvanceWingBeat(dt,out float amount);
             for(int j=0;j<Wings.Count;j++){
                 float droop=j==0 && Owner.WingDamaged?-25:0;
                 if(Owner.FallKind==2 && j==0)droop-=16*Owner.FallWeight;
                 else droop-=12*Owner.FallWeight;
-                var angle=(1-Owner.LastBreath)*Mathf.Sin(phase)*(droop<-20?2:amount)+Owner.PushOff*16+(1-Owner.WakeAmount)*-24+Owner.StepWeight*2*Mathf.Sin(Owner.StepCycle)+droop;
+                var angle=(1-Owner.LastBreath)*beat*(droop<-20?2:amount)+Owner.PushOff*16+(1-Owner.WakeAmount)*-24+Owner.StepWeight*2*Mathf.Sin(Owner.StepCycle)+droop;
                 if(j==0)DamagedWingAngle=angle;
                 Wings[j].localPosition=wingRest[j]+Vector3.up*(j==0 && Owner.FallKind==2?.48f*Owner.FallWeight:0);
                 Wings[j].localRotation=Quaternion.Euler(0,(j==0 && Owner.WingDamaged?22:0), (j==0?-1:1)*angle);

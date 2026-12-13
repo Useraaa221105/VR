@@ -55,14 +55,19 @@ namespace Podz {
             Reserved.Clear();var L=new FloorLayout{Origin=origin,Start=0,Stairs=7};_current=L;
             for(int i=0;i<8;i++){var p=origin+new Vector3(Cells[i].x*16,0,Cells[i].y*16);L.Cells.Add(Cells[i]);L.Depth.Add(new[]{0,1,2,3,2,3,4,5}[i]);L.Rooms.Add(new Bounds(p+Vector3.up*2,new Vector3(Sizes[i].x,4,Sizes[i].y)));}
             L.TransitionForward=Vector3.back;L.TransitionEntrance=new Vector3(L.Rooms[7].center.x,origin.y,L.Rooms[7].max.z);
-            if(SavedDungeonAssets.TryBuildFixed(SavedDungeonAssets.Active?.Caves,1,root,L,Links))return L;
+            if(SavedDungeonAssets.TryBuildFixed(SavedDungeonAssets.Active?.Caves,1,root,L,Links)) {
+                RootWaterTrail.Install(root,L);
+                return L;
+            }
             for(int i=0;i<8;i++) {
                 var t=new GameObject("UpperCave_"+i+"_"+Names[i]).transform;t.SetParent(root,false);t.position=new Vector3(L.Rooms[i].center.x,origin.y,L.Rooms[i].center.z);
                 var exits=new List<Vector3>();for(int k=0;k<7;k++){int a=Links[k,0],b=Links[k,1];if(a==i || b==i)exits.Add((L.Rooms[a==i?b:a].center-L.Rooms[i].center).normalized);}
                 Shell(t,Sizes[i].x,Sizes[i].y,exits,i);Physics.SyncTransforms();Decor(t,i,Sizes[i]);
             }
             for(int k=0;k<7;k++){int a=Links[k,0],b=Links[k,1];var delta=L.Rooms[b].center-L.Rooms[a].center;delta.y=0;var dir=delta.normalized;float ah=Mathf.Abs(dir.x)>.5f?L.Rooms[a].extents.x:L.Rooms[a].extents.z,bh=Mathf.Abs(dir.x)>.5f?L.Rooms[b].extents.x:L.Rooms[b].extents.z;var p=L.Rooms[a].center+dir*ah;p.y=origin.y;var q=L.Rooms[b].center-dir*bh;q.y=origin.y;Tunnel(root,p,q,k);}
-            Physics.SyncTransforms();return L;
+            Physics.SyncTransforms();
+            RootWaterTrail.Install(root,L);
+            return L;
         }
         static void Shell(Transform root,float width,float depth,List<Vector3> exits,int seed) {
             var edge=new List<Vector3>();var sides=new List<int>();float wx=width*.5f,dz=depth*.5f;

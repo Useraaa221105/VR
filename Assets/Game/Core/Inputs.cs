@@ -47,7 +47,7 @@ namespace Podz
 #if UNITY_ANDROID && !UNITY_EDITOR
             Mode = LaunchMode.Standalone;
 #elif UNITY_EDITOR_WIN
-            if (!HasArgument("-podz-desktop"))
+            if (!HasArgument("-podz-desktop") && !DebugOverlay.DesktopEditorTest)
             {
                 bool windows = UnityEditor.EditorUserBuildSettings.activeBuildTarget == UnityEditor.BuildTarget.StandaloneWindows64;
                 if (windows && HasArgument("-podz-vr"))

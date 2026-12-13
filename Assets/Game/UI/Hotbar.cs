@@ -40,6 +40,7 @@ namespace Podz
         }
         [SerializeField] List<Slot> _slots = new List<Slot>();
         Transform _root;
+        readonly System.Text.StringBuilder _stateTextBuilder = new System.Text.StringBuilder(32);
         [SerializeField] Renderer _back;
         bool _shown = true;
         bool? _dungeon;
@@ -172,7 +173,7 @@ namespace Podz
             note = "";
             var p = PlayerRig.I;
             if (p == null) return false;
-            if (!ToolRules.Allowed(t, out var why, out note)) return false;
+            if (!ToolRules.AllowedForDisplay(t, out note)) return false;
             if (t == ToolType.Knife || t == ToolType.Ladle) { if (Tool.FindWorldTool(t) == null) { note = "кухня"; return false; } return true; }
             if (!p.Tools.TryGetValue(t, out var tool)) { note = "не куплен"; return false; }
             if (tool.Broken) { note = "сломан"; return false; }
@@ -191,7 +192,8 @@ namespace Podz
             bool shieldUp = P.Left.HeldTool != null && P.Left.HeldTool.Type == ToolType.Shield;
             Selected = sel;
             int avail = 0;
-            var sb = new System.Text.StringBuilder();
+            var sb = _stateTextBuilder;
+            sb.Clear();
             foreach (var s in _slots)
             {
                 if (s.Elixir) { UpdateElixir(s); continue; }
@@ -221,7 +223,20 @@ namespace Podz
             }
             foreach (var s in _slots) if (s.Visible) { var p = s.Root.localPosition; float bx = HudPanel.HalfW - HudPanel.Margin - (Size + 0.04f) * 0.5f; s.Root.localPosition = new Vector3(bx - (s.LastSel ? 0.012f : 0f), p.y, 0); }
             AvailableCount = avail;
-            StateText = sb.ToString().TrimEnd();
+            PublishStateText(sb);
+        }
+
+        void PublishStateText(System.Text.StringBuilder state)
+        {
+            // The producer appends exactly one trailing separator after the last non-elixir slot.
+            if (state.Length > 0) state.Length--;
+            if (StateText.Length == state.Length)
+            {
+                int i = 0;
+                while (i < state.Length && StateText[i] == state[i]) i++;
+                if (i == state.Length) return;
+            }
+            StateText = state.ToString();
         }
 
         void DrawElixir(Slot s)

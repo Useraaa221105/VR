@@ -9,6 +9,8 @@ namespace Podz
     {
         public static Fader I;
         Renderer _quad;
+        Material _desktopOverlay;
+        bool _xrOverlay;
         float _transition, _obstruction;
         public bool Busy { get; private set; }
 
@@ -17,6 +19,7 @@ namespace Podz
             transform.SetParent(cam, false);
             transform.localPosition = new Vector3(0, 0, 0.08f);
             _quad = Prim.Quad("Fade", transform, Vector3.zero, new Vector2(1f, 1f), new Color(0, 0, 0, 0));
+            _desktopOverlay = _quad.sharedMaterial;
             _quad.gameObject.SetActive(false);
         }
 
@@ -57,6 +60,13 @@ namespace Podz
 
         void Refresh()
         {
+            // The desktop sprite pass can leave the right slice unchanged in Single Pass Instanced.
+            bool xr = ControlHints.XR;
+            if (xr != _xrOverlay)
+            {
+                _quad.sharedMaterial = xr ? Prim.HudMaterial : _desktopOverlay;
+                _xrOverlay = xr;
+            }
             float alpha = Mathf.Max(_transition, _obstruction);
             _quad.gameObject.SetActive(alpha > .001f);
             if (_quad.gameObject.activeSelf)

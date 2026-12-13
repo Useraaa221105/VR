@@ -18,7 +18,8 @@ namespace Podz
         readonly List<XRInputSubsystem> _subsystems = new List<XRInputSubsystem>();
         XRInputSubsystem _inputSubsystem;
         TrackingOriginModeFlags _lastOrigin;
-        bool? _lastPoseValid;
+        bool? _lastPoseValid, _lastCrouch;
+        float _lastEyeY, _nextHeight;
         bool _dirty, _writeFailed;
         string _path;
         float _nextSample, _nextFlush, _nextUnexpected;
@@ -49,6 +50,20 @@ namespace Podz
                     _lastPoseValid = rig.HasValidHeadPose;
                 }
 
+                if (rig.HasValidHeadPose && _lastCrouch != rig.Crouched)
+                {
+                    _lastCrouch = rig.Crouched;
+                    _lastEyeY = rig.Cam.transform.localPosition.y;
+                    Append(rig, rig.Crouched ? "crouch" : "upright", mirror: false);
+                }
+                else if (rig.HasValidHeadPose && Time.unscaledTime >= _nextHeight &&
+                    Mathf.Abs(rig.Cam.transform.localPosition.y - _lastEyeY) >= .15f)
+                {
+                    _nextHeight = Time.unscaledTime + .25f;
+                    _lastEyeY = rig.Cam.transform.localPosition.y;
+                    Append(rig, "height", mirror: false);
+                }
+
                 if (Time.unscaledTime >= _nextSample)
                 {
                     _nextSample = Time.unscaledTime + SampleInterval;
@@ -56,7 +71,7 @@ namespace Podz
                     Append(rig, "sample", mirror: false);
                 }
             }
-            else _lastPoseValid = null;
+            else _lastPoseValid = _lastCrouch = null;
 
             foreach (var sample in _handEvents)
             {
@@ -174,12 +189,17 @@ namespace Podz
             var head = rig.Cam.transform;
             var capsule = rig.CollisionCapsule;
             var (isTracked, state) = XRIn.HeadTracking();
+            var source = UnityEngine.InputSystem.InputSystem.GetDevice<UnityEngine.InputSystem.XR.XRHMD>();
+            var rawEye = source?.centerEyePosition?.ReadValue();
+            var rawDevice = source?.devicePosition?.ReadValue();
             var origin = VrRig.On ? VrRig.I.Origin.RequestedTrackingOriginMode.ToString() : "n/a";
             int floor = DungeonManager.I?.InDungeon == true ? DungeonManager.I.Level : 0;
             var root = rig.transform;
             var line = $"{Time.unscaledTime:F3}s floor={floor} {action} {details} " +
                 $"origin={OriginMode()}/{origin} tracked={isTracked?.ToString() ?? "n/a"} state={state?.ToString() ?? "n/a"} " +
                 $"valid={rig.HasValidHeadPose} hmdLocal={head.localPosition:F3} hmdWorld={head.position:F3} " +
+                $"rawCenterEye={rawEye?.ToString("F3") ?? "n/a"} rawDevice={rawDevice?.ToString("F3") ?? "n/a"} " +
+                $"camLocal={head.localPosition:F3} camWorld={head.position:F3} eyeAboveFeet={head.position.y - rig.Feet.y:F3} rootMinusFeetY={root.position.y - rig.Feet.y:F3} " +
                 $"root={root.position:F3} yaw={root.eulerAngles.y:F1} offset={rig.Offset.localPosition:F3} " +
                 $"body={capsule.transform.position:F3} height={capsule.height:F3} center={capsule.center:F3} " +
                 $"grounded={capsule.isGrounded} left={rig.Left.transform.position:F3} right={rig.Right.transform.position:F3}";

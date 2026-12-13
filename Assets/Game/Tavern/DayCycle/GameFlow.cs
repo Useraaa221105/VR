@@ -112,7 +112,7 @@ namespace Podz
             DungeonManager.I.TavernSpawn = () => Kitchen.I.Spawn;
             DungeonManager.I.TavernYaw = 0f;
             State = Save.finished ? DayState.Night : DayState.Prep;
-            Hints.Show(Save.day == 1 && Save.coins == 0
+            Hints.Show(Save.day == 1 && Save.coins == 0 && Inventory.Fridge.Total == 0
                 ? "Тоби: «Ледник пуст! Спустись в подвал (дверь сзади) на −1, добудь слайма и гриб»"
                 : $"День {Save.day}. Подготовка: вылазка, магазин или «Открыть таверну»", HintPri.Tutorial, 6f);
         }
@@ -121,7 +121,7 @@ namespace Podz
         {
             SaveNow();
             if (!died && State == DayState.Prep && Inventory.Fridge.Total > 0)
-                Hints.Show("Тоби: «Отлично! Теперь налей воду в котёл, подготовь продукты и открывай таверну»", HintPri.Tutorial, 6f);
+                Hints.Show("Тоби: «Наполни кувшин из левого крана „Вода“, налей в котёл и подготовь продукты»", HintPri.Tutorial, 6f);
         }
 
         public void SaveNow()

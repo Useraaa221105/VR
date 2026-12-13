@@ -60,7 +60,14 @@ namespace Podz
         void Update()
         {
             float w=Mathf.Min(.92f,HudPanel.HalfW*1.1f);
-            transform.localPosition=new Vector3(-HudPanel.HalfW+HudPanel.Margin+w*.5f,-HudPanel.HalfH+HudPanel.Margin+.09f,HudPanel.Z);
+            float hw=HudPanel.HalfW, hh=HudPanel.HalfH;
+            // Keep dungeon notifications inside the common view: each eye can have a different frustum.
+            if(ControlHints.XR && Tools.InDungeon)
+            {
+                hw=Mathf.Min(hw,.75f);
+                hh=Mathf.Min(hh,.79f);
+            }
+            transform.localPosition=new Vector3(-hw+HudPanel.Margin+w*.5f,-hh+HudPanel.Margin+.09f,HudPanel.Z);
             _bg.transform.localScale=new Vector3(w,.16f,1);
             _text.transform.localPosition=new Vector3(-w*.5f+.02f,.055f,0);
             _text.characterSize=.032f*10f/64f;

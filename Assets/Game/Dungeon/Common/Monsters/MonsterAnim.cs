@@ -16,6 +16,9 @@ namespace Podz
         public Transform Squash, Wobble;
         Vector3 _last;
         float _phase, _speed;
+        Transform _mushroomPhaseReference, _mushroomOppositeLeg;
+        Basilisk _basiliskTail;
+        Quaternion _basiliskTailSwing = Quaternion.identity;
         readonly Dictionary<Transform, Quaternion> _rest = new Dictionary<Transform, Quaternion>();
         readonly Dictionary<Transform, Vector3> _restScale = new Dictionary<Transform, Vector3>();
 
@@ -24,8 +27,21 @@ namespace Podz
             foreach (var r in Hidden) if (r != null) r.enabled = false;
             foreach (var r in HiddenAlways) if (r != null) r.enabled = false;
             foreach (var t in Legs) if (t != null) _rest[t] = t.localRotation;
+            // Only the two visual hinges on the saved F1 Mushroom. Its sibling indexes differ by one radian.
+            if (Owner is Mushroom && Owner.HasSavedGeometry && Legs.Count == 2 &&
+                Legs[0] != null && Legs[1] != null && Legs[0].parent == transform && Legs[1].parent == transform &&
+                Legs[0].name == "ShortWalkingLeg" && Legs[1].name == "ShortWalkingLeg")
+            {
+                _mushroomPhaseReference = Legs[0];
+                _mushroomOppositeLeg = Legs[1];
+            }
             foreach (var t in Wings) if (t != null) { _rest[t] = t.localRotation; }
-            if (Wobble != null) _rest[Wobble] = Wobble.localRotation;
+            if (Wobble != null)
+            {
+                _rest[Wobble] = Wobble.localRotation;
+                // Other wobble rigs and alternate model fallbacks keep the existing pose path.
+                if (Wobble.name == "LivingSnakeTailVisual") _basiliskTail = Owner as Basilisk;
+            }
             if (Squash != null) _restScale[Squash] = Squash.localScale;
             _last = transform.position;
         }
@@ -49,7 +65,12 @@ namespace Podz
 
             if (Owner.Kind != MonsterKind.Armor || st != "На колене")
                 foreach (var t in Legs)
-                    if (t != null) t.localRotation = _rest[t] * Quaternion.Euler(Mathf.Sin(_phase * 2f + t.GetSiblingIndex()) * Mathf.Clamp01(_speed) * 35f, 0, 0);
+                    if (t != null)
+                    {
+                        float phaseOffset = ReferenceEquals(t, _mushroomOppositeLeg)
+                            ? _mushroomPhaseReference.GetSiblingIndex() + Mathf.PI : t.GetSiblingIndex();
+                        t.localRotation = _rest[t] * Quaternion.Euler(Mathf.Sin(_phase * 2f + phaseOffset) * Mathf.Clamp01(_speed) * 35f, 0, 0);
+                    }
             foreach (var t in Wings)
                 if (t != null)
                 {
@@ -62,7 +83,15 @@ namespace Podz
                 var pose = Owner.Kind == MonsterKind.Mushroom && stunned
                     ? Quaternion.Euler(19f, 0, 7f)
                     : Quaternion.Euler(Mathf.Sin(_phase * 1.3f) * (windup ? 10f : 4f), 0, Mathf.Cos(_phase) * (windup ? 10f : 4f));
-                Wobble.localRotation = Owner.Kind == MonsterKind.Mushroom
+                if (_basiliskTail != null)
+                {
+                    // Add attack sway in the authored local frame; recover without a snap.
+                    if (_basiliskTail.TryGetTailSwing(out var swing)) _basiliskTailSwing = swing;
+                    else _basiliskTailSwing = Quaternion.Slerp(_basiliskTailSwing, Quaternion.identity,
+                        1f - Mathf.Exp(-16f * dt));
+                    Wobble.localRotation = _rest[Wobble] * _basiliskTailSwing * pose;
+                }
+                else Wobble.localRotation = Owner.Kind == MonsterKind.Mushroom
                     ? Quaternion.Slerp(Wobble.localRotation, _rest[Wobble] * pose, 1f - Mathf.Exp(-10f * dt))
                     : _rest[Wobble] * pose;
             }

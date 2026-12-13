@@ -6,7 +6,7 @@ namespace Podz
     /// <summary>
     /// Тренер на кухне (баг-лист, пункт 6) — как HuntCoach в подземелье: крупно по центру «Шаг 2/6: …» что делать СЕЙЧАС,
     /// а на 3 с красным — что НЕЛЬЗЯ («Этим не режут — возьми нож (1)», «Сначала налей воду»).
-    /// Логика: вода → продукт из ледника → на доску → режь → в котёл → варка → «Разлить» → миска на окно → колокольчик;
+    /// Логика: вода → продукт из ледника → на доску → режь → в котёл → варка → зачерпнуть суп пустой миской → миска на окно → колокольчик;
     /// упал продукт — «подними → в урну → возьми новый из ледника». R — крупная карточка рецепта картинками.
     /// </summary>
     public class KitchenCoach : MonoBehaviour
@@ -104,12 +104,6 @@ namespace Podz
             Show(true);
         }
 
-        static bool HasReady(ItemId id)
-        {
-            foreach (var i in Ingredient.All) if (i != null && i.Id == id && i.Prepared && !i.Spoiled) return true;
-            return false;
-        }
-
         /// <summary>К5: гость скоро уйдёт — «Поторопись! » перед подсказкой.</summary>
         public static string HurryPrefix()
         {
@@ -149,17 +143,22 @@ namespace Podz
             var c = Cauldron.LabelOwner();
             if (c == null && StepMarker.I != null) c = StepMarker.I.Current;
             if (c == null) return gf != null && gf.State == DayState.Night ? null : $"Подойди к котлу — над ним рецепт картинками{ControlHints.ForMode(" (R — крупно)", "")}";
+            if (CauldronControls.I != null && CauldronControls.I.Draining) return Guide.DrainingHint;
+            if (c.State == SoupState.Ruined || c.State == SoupState.Burnt)
+            { bad = true; return "Суп испорчен. " + Guide.DrainHint(); }
+            if (Guide.NeedsHeatChange(c)) return Guide.HeatHint(c);
+            if (Guide.ReadyPot(c) != null && (c.ReadyToScoop || Bowl.Clean != null && Bowl.Clean.IsHeld))
+                return Guide.BowlHint();
             var r = Guide.CookableRecipe(c);
             var steps = Guide.RecipeSteps(c, r);
             int cur = Guide.CurrentStep(c, r, steps);
             int n = steps.Count;
             if (cur < 0) return null;
             string head = $"Шаг {cur + 1}/{n}: ";
-            if (c.State == SoupState.Ruined || c.State == SoupState.Burnt) { bad = true; return "Суп испорчен — нажми «Слить» и начни заново"; }
             if (cur == 0)
             {
-                var first = RecipeScreen.StepItem(r, 1);
-                return head + $"нажми «Вода» на котле{ControlHints.ForMode(" (E)", " курком")} — вода станет синей" + (first.HasValue && Guide.WaterDeferred(c, r, steps) == false && HasReady(first.Value) ? $", потом {Items.Name(first.Value).ToLower()} — в котёл" : "");
+                if (!P.IsXR && held != null) return head + "положи продукт на стол (E) и возьми кувшин слева от кранов";
+                return head + Guide.WaterHint();
             }
             var item = RecipeScreen.StepItem(r, cur);
             if (item.HasValue)
@@ -168,7 +167,10 @@ namespace Podz
                 if (held != null && held.Id == id)
                 {
                     if (held.Prepared) return head + $"{name} готов — {ControlHints.ForMode("смотри на котёл и жми E (в котёл)", "поднеси к котлу и отпусти Grip")}";
-                    if (info.Prep == PrepKind.WashOnly || (info.Prep == PrepKind.WashThenKnife && !held.Washed)) return head + $"положи {name.ToLower()} в мойку{ControlHints.ForMode(" (смотри на мойку → E)", "")}";
+                    if (held.Rinsing) return head + "подержи продукт под струёй одну секунду";
+                    if (info.Prep == PrepKind.WashOnly || (info.Prep == PrepKind.WashThenKnife && !held.Washed))
+                        return head + ControlHints.ForMode("наведи на левый кран «Вода» и нажми E, чтобы промыть продукт",
+                            "подержи продукт 1 с под левым краном «Вода»");
                     if (info.Prep == PrepKind.Grill) return head + $"положи мясо на гриль на 4 с{ControlHints.ForMode(" (смотри на гриль → E)", "")}";
                     return head + $"положи {name.ToLower()} на доску{ControlHints.ForMode(" (смотри на доску → E)", "")}";
                 }
@@ -182,9 +184,15 @@ namespace Podz
                     if (cut && k.OnBoard(lying.transform.position))
                     {
                         if (P.Right.HeldTool?.Type != need && P.Left.HeldTool?.Type != need) return head + $"возьми {Tools.Name(need).ToLower()} {ControlHints.ForMode(" (" + Tools.KitchenKey(need) + ")", "")}";
+                        if (id == ItemId.MushroomLegs && !lying.Cleaned)
+                            return head + ControlHints.ForMode("наведи нож на ножки гриба и нажми ПКМ для очистки",
+                                "проведи ножом плашмя 15 см по ножкам гриба");
                         return head + $"{ControlHints.ForMode("бей ЛКМ по продукту на доске", "обработай продукт на доске")} ({lying.Hits}/{info.Hits})";
                     }
-                    if (info.Prep == PrepKind.WashOnly || info.Prep == PrepKind.WashThenKnife && !lying.Washed) return head + $"возьми {name.ToLower()}{ControlHints.ForMode(" (E)", "")} и положи в мойку";
+                    if (lying.Rinsing) return head + "дождись конца промывки";
+                    if (info.Prep == PrepKind.WashOnly || info.Prep == PrepKind.WashThenKnife && !lying.Washed)
+                        return head + ControlHints.ForMode("возьми продукт (E) и нажми E на кране «Вода»",
+                            "возьми продукт и подержи 1 с под краном «Вода»");
                     if (info.Prep == PrepKind.Grill) return head + $"возьми мясо{ControlHints.ForMode(" (E)", "")} и положи на гриль";
                     return head + $"возьми {name.ToLower()}{ControlHints.ForMode(" (E)", "")} и положи на доску";
                 }
@@ -209,7 +217,6 @@ namespace Podz
                 if (!c.NeedsStir) return head + $"варится {c.Progress01 * 100f:0}% — мешать не нужно, просто жди";
                 return head + $"варится {c.Progress01 * 100f:0}% — жди сигнала «Мешать»";
             }
-            if (c.State == SoupState.Ready) return head + $"готово! нажми «Разлить»{ControlHints.ForMode(" (E)", " курком")}";
             Bowl bowl = null; foreach (var b in Bowl.All) if (b != null && b.Courier == null && b.ServedTo == null) { bowl = b; break; }
             if (bowl != null)
             {

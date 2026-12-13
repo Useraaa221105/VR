@@ -125,11 +125,50 @@ namespace Podz
         string _lastAttack, lastClose;
         bool _hitDone;
         [SerializeField] AudioSource battleMusic;
-        Material stoneSurface, darkStone;
+        Material stoneSurface, darkStone, stoneWingSurface;
         MaterialPropertyBlock stoneTint;
-        struct StonePart { public Renderer Renderer; public Color Original; public float Start; public bool Detail, Converted; }
+        struct StonePart { public Renderer Renderer; public Color Original; public float Start; public bool Detail, WingMembrane, Converted; }
         StonePart[] stoneParts;
         float musicVolume;
+        const float BattleGain = .14f;
+        bool localScore;
+        float scoreDuckUntil;
+
+        // Separate 2D layer: the source on the root is the dragon's spatial voice.
+        void PrepareBattleScore()
+        {
+            if (battleMusic != null || Dungeon == null || !Dungeon.InDungeon || Dungeon.Level != 4) return;
+            var loop = Resources.Load<AudioClip>("PodzDungeonAudio/DragonVault");
+            if (loop == null) return;
+            var track = new GameObject("Audio_DragonVault");
+            track.transform.SetParent(transform, false);
+            battleMusic = track.AddComponent<AudioSource>();
+            battleMusic.playOnAwake = false;
+            battleMusic.loop = true;
+            battleMusic.spatialBlend = 0f;
+            battleMusic.priority = 160;
+            battleMusic.volume = 0f;
+            battleMusic.clip = loop;
+            localScore = true;
+        }
+
+        bool ScoreEnding => State == "Спит" || P == null || P.Health == null || P.Health.IsDead;
+
+        // Monster.Tick can be paused while a panel is open. Fade before the 0.35 s room teardown.
+        void LateUpdate()
+        {
+            if (!localScore || battleMusic == null || !battleMusic.isPlaying) return;
+            bool ending = ScoreEnding;
+            // Fader also covers fall recovery: silence, but resume if the room survives.
+            bool silent = ending || (Fader.I != null && Fader.I.Busy);
+            if (IsPetrifying && !silent) return; // the existing stone sequence owns the victory fade
+            bool duck = DTime.Paused || Time.unscaledTime < scoreDuckUntil;
+            float target = silent ? 0f : duck ? BattleGain * .5f : BattleGain;
+            float rate = silent ? .70f : target < battleMusic.volume ? 1.6f : .07f;
+            battleMusic.volume = Mathf.MoveTowards(battleMusic.volume, target, rate * Time.unscaledDeltaTime);
+            if (ending && battleMusic.volume <= 0f) battleMusic.Stop();
+        }
+
         const float StoneDuration=4.8f;
         public bool Victory { get; private set; }
         public bool IsPetrifying => State=="Каменеет";
@@ -190,6 +229,7 @@ namespace Podz
         public float WakeAmount => State=="Спит" ? 0 : State=="Пробуждается" ? Mathf.SmoothStep(0,1,StateAge/2.8f) : 1;
         void BeginSleep()
         {
+            PrepareBattleScore();
             pawBox=_paw.GetComponent<BoxCollider>();tailBox=_tail.GetComponent<BoxCollider>();
             if(mouthGlow==null){
                 var glow=GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -370,10 +410,19 @@ namespace Podz
                 DragonAdventure.I?.BeginDragonAttempt();
                 if(TryGetComponent<AudioSource>(out var voice))voice.PlayDelayed(.94f);
             }
+            // The 0.94 s delayed, 1.55 s roar finishes before wake-up ends at 2.8 s.
+            if (from == "Пробуждается" && to == "Ждёт" && localScore && battleMusic != null && !ScoreEnding)
+            {
+                battleMusic.volume = 0f;
+                battleMusic.Play();
+            }
             if(to!="Ждёт"){groundSpeed=0;StepWeight=0;escapeLeft=blockedFor=0;navigation?.Reset();}
             GroundLog($"transition {from} -> {to}");
             if(to=="Вдох" || to=="Лапа: замах" || to=="Хвост: замах" || to=="Укус: замах" || to=="Тень посадки")
+            {
+                scoreDuckUntil = Time.unscaledTime + .42f;
                 Sfx.Play(SfxId.Warn,transform.position,.65f);
+            }
             if(to=="Перелёт")Sfx.Play(SfxId.Whoosh,transform.position,.55f);
             if(to=="Укус" || to=="Снижение")Sfx.Play(SfxId.Strike,transform.position,.55f);
             if(to=="Рёв")Sfx.Play(SfxId.Whoosh,transform.position,.75f);
@@ -444,7 +493,7 @@ namespace Podz
                     Telegraph();HeadTo(HeadRest+Vector3.up*.4f,dt);
                     if(StateTime>1.5f*K)
                     {
-                        
+
                         _head.rotation=Quaternion.LookRotation(_breathDir,Vector3.up);
                         _flame.position=Mouth;_flame.rotation=Quaternion.LookRotation(_breathDir);_flame.gameObject.SetActive(true);redrawFire=0;DrawBreath();_breathIn=0;_breathBlocked=0;SetState("Огонь");
                     }
@@ -671,6 +720,7 @@ namespace Podz
             }
             // Consecutive waves keep one attack token; reset timer without releasing the queue.
             if(State=="Дождь")StateTime=0;else SetState("Дождь");
+            scoreDuckUntil = Time.unscaledTime + .42f;
             Sfx.Play(SfxId.Warn,_rainSource,.65f);
             Hints.Show("Огненный дождь — выйди из кругов",HintPri.Danger);
         }
@@ -774,10 +824,18 @@ namespace Podz
                 bool early=renderer.transform.IsChildOf(_head) || part.Contains("FlexibleScaledNeck");
                 bool late=renderer.transform.IsChildOf(_tail) || part.Contains("Wing");
                 bool detail=part.Contains("разлом",System.StringComparison.OrdinalIgnoreCase) || part.Contains("скол",System.StringComparison.OrdinalIgnoreCase) || part.Contains("надрыв",System.StringComparison.OrdinalIgnoreCase);
+                // The authored membranes have no back faces of their own.
+                bool membrane=part=="ScallopedBatWingMembrane" && renderer.sharedMaterial.HasProperty("_Cull") &&
+                    renderer.sharedMaterial.GetFloat("_Cull")==0f;
+                if(membrane && stoneWingSurface==null && stoneSurface!=null && stoneSurface.HasProperty("_Cull"))
+                {
+                    stoneWingSurface=new Material(stoneSurface){name="Dragon Stone Wing"};
+                    stoneWingSurface.SetFloat("_Cull",0f);
+                }
                 renderer.GetPropertyBlock(stoneTint);
                 var color=stoneTint.HasColor("_BaseColor")?stoneTint.GetColor("_BaseColor"):renderer.sharedMaterial.color;
                 float start=renderer.transform.IsChildOf(_throatR.transform)?0:early?.55f:late?2.45f:1.55f;
-                active.Add(new StonePart{Renderer=renderer,Original=color,Start=start,Detail=detail});
+                active.Add(new StonePart{Renderer=renderer,Original=color,Start=start,Detail=detail,WingMembrane=membrane});
             }
             stoneParts=active.ToArray();
             SetState("Каменеет");
@@ -789,14 +847,14 @@ namespace Podz
             NoGlow();
             HeadTo(new Vector3(0,.89f,3.83f),dt);
             _head.localRotation=Quaternion.RotateTowards(_head.localRotation,Quaternion.Euler(16,0,6),dt*18);
-            if(battleMusic!=null)battleMusic.volume=musicVolume*(1-Mathf.Clamp01(StateTime/StoneDuration));
+            if(battleMusic!=null)battleMusic.volume=Mathf.Min(battleMusic.volume,musicVolume*(1-Mathf.Clamp01(StateTime/StoneDuration)));
             for(int i=0;i<stoneParts.Length;i++)
             {
                 var part=stoneParts[i];
                 if(part.Converted || part.Renderer==null)continue;
                 float amount=Mathf.SmoothStep(0,1,(StateTime-part.Start)/1.35f);
                 if(amount<=0)continue;
-                var material=part.Detail?darkStone:stoneSurface;
+                var material=part.Detail?darkStone:part.WingMembrane && stoneWingSurface!=null?stoneWingSurface:stoneSurface;
                 var color=material!=null?material.color:new Color(.45f,.43f,.40f);
                 Prim.SetColor(part.Renderer,Color.Lerp(part.Original,color,amount),Color.black);
                 if(amount<1)continue;
@@ -862,6 +920,7 @@ namespace Podz
             base.OnDestroy();
             if(stoneSurface!=null)Destroy(stoneSurface);
             if(darkStone!=null)Destroy(darkStone);
+            if(stoneWingSurface!=null)Destroy(stoneWingSurface);
         }
     }
 }

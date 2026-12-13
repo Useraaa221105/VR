@@ -1,14 +1,14 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Podz
 {
     /// <summary>
-    /// Продукт на кухне. Подготовка: нож/тесак/молоток по доске, мойка (лежать в мойке 1 с), гриль (4 с).
+    /// Продукт на кухне. Подготовка: нож/тесак/молоток по доске, промывка под струёй воды (1 с), гриль (4 с).
     /// Неподготовленный в котле = испорченный суп. Упавший на пол НЕ исчезает: он «испорчен» — поднять E (в любом месте кухни) и выбросить в урну.
     /// Все продукты в статическом списке, который чистится в OnDestroy (кеш не копит удалённые объекты).
     /// </summary>
-    public class Ingredient : GrabItem, IHittable
+    public class Ingredient : KitchenGrabItem, IHittable
     {
         public static readonly List<Ingredient> All = new List<Ingredient>();
         public const int MaxFree = 40;
@@ -16,11 +16,12 @@ namespace Podz
         [field: SerializeField] public ItemId Id { get; private set; }
         public bool Prepared { get; private set; }
         public bool Washed { get; private set; }
+        public bool Rinsing => !Washed && _washT > 0f;
         public bool Burnt { get; private set; }
         /// <summary>Упал на пол — испорчен: в котёл и под нож нельзя, только в урну (TrashBin).</summary>
         public bool Dropped { get; private set; }
         public bool Spoiled => Dropped || Burnt;
-        public bool ReturnsToFridge => _info.Monster && !Burnt && _hits == 0;
+        public bool ReturnsToFridge => !Fridge.Infinite(Id) && !Burnt && _hits == 0;
         public static int DropCount;
         public int Hits => _hits;
         int _hits;
@@ -29,15 +30,18 @@ namespace Podz
         Vector3 _cleanTip;
         bool _hasCleanTip;
         float _cleanDistance;
-        void CleanMushroom(Kitchen k)
+        internal bool MushroomOnBoard => Id == ItemId.MushroomLegs && isActiveAndEnabled && !_despawning &&
+            !Prepared && !Spoiled && !IsHeld && Kitchen.I != null && Kitchen.I.OnBoard(transform.position);
+
+        // On desktop the hand coroutine owns the whole gesture. Only VR measures a manual scrape.
+        void CleanMushroom()
         {
-            if (Id != ItemId.MushroomLegs || Cleaned || Spoiled || IsHeld || !k.OnBoard(transform.position)) { _hasCleanTip = false; return; }
+            var player = PlayerRig.I;
+            if (Cleaned || !MushroomOnBoard || player == null || !player.IsXR) { _hasCleanTip = false; return; }
             var knife = Tool.FindWorldTool(ToolType.Knife);
             if (knife == null || knife.Holder == null || knife.Tip == null || Mathf.Abs(knife.BladeNormal.y) < .7f || Vector3.Distance(knife.Tip.position, transform.position) > .18f)
             { _hasCleanTip = false; return; }
-            var tip = PlayerRig.I != null && PlayerRig.I.IsXR
-                ? PlayerRig.I.transform.InverseTransformPoint(knife.Tip.position)
-                : knife.Tip.position;
+            var tip = player.transform.InverseTransformPoint(knife.Tip.position);
             if (_hasCleanTip)
             {
                 var move = tip - _cleanTip;
@@ -45,8 +49,30 @@ namespace Podz
                 if (move.magnitude < .18f && Mathf.Abs(move.y) < .04f) _cleanDistance += new Vector2(move.x, move.z).magnitude;
             }
             _cleanTip = tip; _hasCleanTip = true;
-            if (_cleanDistance >= .15f) { Cleaned = true; Hints.Show("Ножки очищены — теперь два реза ножом сверху вниз", HintPri.Action); Refresh(); }
+            if (_cleanDistance >= .15f) MarkCleaned();
         }
+
+        void MarkCleaned()
+        {
+            Cleaned = true;
+            Hints.Show(ControlHints.ForMode("Ножки очищены — теперь два реза (ЛКМ ×2)",
+                "Ножки очищены — теперь два реза ножом сверху вниз"), HintPri.Action);
+            Refresh();
+        }
+
+        internal void FinishMushroomStroke(HandController hand, bool clean)
+        {
+            if (!MushroomOnBoard || hand == null || hand.HeldTool?.Type != ToolType.Knife) return;
+            if (clean)
+            {
+                if (!Cleaned) MarkCleaned();
+                else Hints.Show("Ножки уже очищены — режь ЛКМ", HintPri.Action);
+                return;
+            }
+            if (!Cleaned) { Hints.Show("Сначала очисти ножки (ПКМ), затем режь (ЛКМ ×2)", HintPri.Action); return; }
+            RecordCut(transform.position, hand);
+        }
+
         public bool Despawning => _despawning;
         float _washT, _grillT, _floorT;
         Renderer _r;
@@ -93,7 +119,7 @@ namespace Podz
 
         void OnDestroy() { All.Remove(this); }
 
-        public string Status => Id == ItemId.MushroomLegs && !Cleaned && !Spoiled ? ControlHints.ForMode("очистить плашмя 15 см (ПКМ), потом 2 реза", "провести ножом плашмя 15 см, потом 2 реза") : Burnt ? "сгорело — в урну" : Dropped ? "упал — в урну" : Prepared ? "готово" : _info.Prep == PrepKind.WashThenKnife && !Washed ? "помыть" : _info.Prep == PrepKind.WashOnly ? "промыть" :
+        public string Status => Id == ItemId.MushroomLegs && !Cleaned && !Spoiled ? ControlHints.ForMode("ПКМ — очистить, ЛКМ ×2 — нарезать", "провести ножом плашмя 15 см, потом 2 реза") : Burnt ? "сгорело — в урну" : Dropped ? "упал — в урну" : Prepared ? "готово" : _info.Prep == PrepKind.WashThenKnife && !Washed ? "помыть" : _info.Prep == PrepKind.WashOnly ? "промыть" :
             _info.Prep == PrepKind.Grill ? "на гриль" : $"{_hits}/{_info.Hits}";
 
         void Refresh()
@@ -129,20 +155,24 @@ namespace Podz
             if (DTime.Delta <= 0) return;
             var k = Kitchen.I;
             if (k == null) return;
-            CleanMushroom(k);
-            // мойка
-            if (!Washed && (_info.Prep == PrepKind.WashOnly || _info.Prep == PrepKind.WashThenKnife) && k.InSink(transform.position))
+            CleanMushroom();
+            // Только реальная струя питьевой воды. Прервали контакт или
+            // заняли излив сосудом — нужна новая непрерывная секунда.
+            if (!Washed && !Spoiled && !_despawning &&
+                (_info.Prep == PrepKind.WashOnly || _info.Prep == PrepKind.WashThenKnife) &&
+                k.WaterTap != null && k.WaterTap.TryRinse(transform.position))
             {
                 _washT += DTime.Delta;
                 if (_washT >= 1f)
                 {
                     Washed = true;
                     if (_info.Prep == PrepKind.WashOnly) Prepared = true;
-                    Hints.Show($"{_info.Name}: помыто", HintPri.Action);
+                    Hints.Show($"{_info.Name}: " + (Prepared ? "промыто" : "промыто, теперь на доску"), HintPri.Action);
                     Sfx.Play(SfxId.Splash, transform.position, 0.5f);
                     Refresh();
                 }
             }
+            else _washT = 0f;
             // гриль
             if (_info.Prep == PrepKind.Grill && !IsHeld && k.OnGrill(transform.position) && !Burnt)
             {
@@ -178,7 +208,7 @@ namespace Podz
             _despawning = true;
             All.Remove(this);
             foreach (var col in GetComponentsInChildren<Collider>()) col.enabled = false;
-            if (returnToFridge && _info.Monster && !Burnt && _hits == 0) Inventory.Fridge.Add(Id, 1);
+            if (returnToFridge && ReturnsToFridge) Inventory.Fridge.Add(Id, 1);
             if (IsHeld) Holder.ForceRelease();
             Destroy(gameObject);
         }
@@ -205,6 +235,8 @@ namespace Podz
                 return;
             }
             if (!onBoard) { Hints.Show("Положи на разделочную доску", HintPri.Error); KitchenCoach.Forbid(ControlHints.ForMode("Не на весу — сначала положи продукт на доску (E)", "Сначала положи продукт на доску и отпусти Grip")); return; }
+            // A desktop sweep aimed at a neighbour must not prepare these stems incidentally.
+            if (Id == ItemId.MushroomLegs && h.Tool != null && h.Tool.Holder != null && PlayerRig.I != null && !PlayerRig.I.IsXR) return;
             if (Id == ItemId.MushroomLegs && !Cleaned) { Hints.Show(ControlHints.ForMode("Ножки на доске: сначала ПКМ, потом режь", "Сначала проведи ножом плашмя 15 см"), HintPri.Action); return; }
             if (tool == ToolType.Knife && (!h.Down || !h.Edge || Mathf.Abs(h.BladeNormal.y) > .5f))
             {
@@ -212,11 +244,16 @@ namespace Podz
                 Hints.Show(ControlHints.ForMode("Режь ножом сверху вниз (ЛКМ)", correction), HintPri.Error);
                 return;
             }
-            if (_info.Prep == PrepKind.WashThenKnife && !Washed) { Hints.Show("Сначала помыть в мойке", HintPri.Error); KitchenCoach.Forbid("Сначала помой в мойке, потом режь"); return; }
+            if (_info.Prep == PrepKind.WashThenKnife && !Washed) { Hints.Show("Сначала промой под краном «Вода»", HintPri.Error); KitchenCoach.Forbid("Сначала промой под краном «Вода», потом режь"); return; }
             float min = tool == ToolType.Knife ? 0.8f : 1.5f;
             if (h.Speed < min) { Hints.Show("Рез слишком медленный — проведи инструментом быстрее", HintPri.Error); return; }
+            RecordCut(h.Point, h.Tool?.Holder);
+        }
+
+        void RecordCut(Vector3 point, HandController hand)
+        {
             _hits++;
-            InteractionFeedback.Emit(h.Point, h.Tool?.Holder);
+            InteractionFeedback.Emit(point, hand);
             Sfx.Play(SfxId.Chop, transform.position);
             if (_hits >= _info.Hits) { Prepared = true; Hints.Show($"{_info.Name}: нарезано — неси в котёл", HintPri.Action); }
             Refresh();
