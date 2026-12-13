@@ -126,14 +126,17 @@ namespace Podz
             }
             var sb = new StringBuilder();
             sb.Append(GameFlow.I != null ? GameFlow.I.TavernStage : 1).Append('|').Append(r.Index).Append('|').Append(cur).Append('|').Append(who != null ? who.Table : -1).Append('|').Append((int)(c.Progress01 * 20)).Append('|').Append(c.State);
+            sb.Append('|').Append(c.Draining).Append('|').Append(c.CurrentHeat).Append('|').Append(c.StirNow).Append('|').Append(Guide.HoldingFirewood)
+                .Append('|').Append(Guide.HeldBowl?.IsEmpty);
             foreach (var x in rows) sb.Append('|').Append(x.ok).Append(x.where);
+            if (cur == 0) sb.Append('|').Append(steps[0].text);
             var key = sb.ToString();
             if (key == _last && Recipe == r) return;
             _last = key;
             Recipe = r;
 
             int stage = GameFlow.I != null ? GameFlow.I.TavernStage : 1;
-            string sub = $"цена {r.Price}  ·  огонь: {Recipes.HeatName(r.Heat)}";
+            string sub = $"цена {r.Price}  ·  жар: {Recipes.HeatName(r.Heat)}";
             if (stage >= 3 && r.Spices.Count > 0) sub += "  ·  " + r.SpiceText;
             if (c.State == SoupState.Cooking) sub += $"  ·  готово {c.Progress01 * 100f:0}%";
             _title.text = r.Name;
@@ -171,8 +174,11 @@ namespace Podz
 
         static string SenshiLine(Cauldron c, Recipe r, int cur, List<(ItemId id, bool ok, string where)> rows)
         {
+            if (c.Draining) return Guide.DrainingHint;
+            if (c.State == SoupState.Ruined || c.State == SoupState.Burnt) return Guide.DrainHint();
+            if (Guide.NeedsHeatChange(c)) return Guide.HeatHint(c);
             if (cur < 0) return "Всё сделано! Гость будет доволен.";
-            if (cur == 0) return ControlHints.ForMode("Налей воду: нажми «Вода» на котле (E), потом продукт — в котёл.", "Нажми «Вода» курком, потом положи продукт в котёл.");
+            if (cur == 0) return Guide.WaterHint();
             var item = StepItem(r, cur);
             if (item.HasValue)
             {
@@ -185,22 +191,22 @@ namespace Podz
                 switch (info.Prep)
                 {
                     case PrepKind.Knife: return $"{n}: на доску и режь ножом ({knife}), ЛКМ ×{info.Hits}.";
-                    case PrepKind.WashThenKnife: return $"{n}: помой в мойке, потом нарежь ножом ({knife}).";
+                    case PrepKind.WashThenKnife: return $"{n}: E на кране «Вода», затем нож ({knife}) на доске.";
                     case PrepKind.Cleaver: return $"{n}: на доску и руби тесаком ({cleaver}), ЛКМ ×{info.Hits}.";
                     case PrepKind.Hammer: return $"{n}: отбей молотком ({hammer}) на доске, ЛКМ ×{info.Hits}.";
-                    case PrepKind.WashOnly: return $"{n}: промой в мойке — секунды хватит.";
+                    case PrepKind.WashOnly: return $"{n}: E на кране «Вода», промывай 1 с.";
                     case PrepKind.Grill: return $"{n}: обжарь на гриле 4 секунды, не дольше!";
                     default: return $"{n}: просто брось в котёл.";
                 }
             }
             if (cur == r.Items.Length + 1) return $"Пусть кипит. Котёл позовёт — мешай половником {ControlHints.ForMode(" (" + Tools.KitchenKey(ToolType.Ladle) + ")", "")}.";
-            return "Готово! «Разлить» → миску на окно → колокольчик.";
+            return Guide.BowlHint();
         }
     }
 
     /// <summary>
     /// Подсветка текущего шага в мире: жёлтая подпрыгивающая стрелка и пульсирующее кольцо там, что делать сейчас
-    /// (кнопка «Вода», полка ледника, мойка/доска/гриль, горло котла, «Разлить», миска, окно, колокольчик).
+    /// (кувшин, кран воды, полка ледника, доска/гриль, горло котла, стопка мисок, миска, окно, колокольчик).
     /// </summary>
     public class StepMarker : MonoBehaviour
     {
@@ -255,13 +261,6 @@ namespace Podz
             if (_ring.gameObject.activeSelf != on) _ring.gameObject.SetActive(on);
         }
 
-        static Transform FindDeep(Transform t, string name)
-        {
-            if (t.name == name) return t;
-            foreach (Transform ch in t) { var r = FindDeep(ch, name); if (r != null) return r; }
-            return null;
-        }
-
         /// <summary>Котёл, для которого подсвечиваем шаг: ближний, иначе последний, пока игрок на кухне.</summary>
         public Cauldron Current
         {
@@ -274,7 +273,8 @@ namespace Podz
                 else if (_last == null)
                     foreach (var x in Cauldron.All) if (x != null && x.gameObject.activeInHierarchy && x.State != SoupState.Empty) { _last = x; break; }
                 // К4: пришёл заказ, а игрок далеко от котла — всё равно ведём по шагам (к леднику) от первого котла
-                if (_last == null && AnyOrderWaiting())
+                if (_last == null && (AnyOrderWaiting() || (WaterPitcher.I != null && WaterPitcher.I.Holder != null)
+                    || (Guide.I != null && Guide.I.Tutorial.Active && Guide.I.Tutorial.Step == 6)))
                     foreach (var x in Cauldron.All) if (x != null && x.gameObject.activeInHierarchy) { _last = x; break; }
                 return _last;
             }
@@ -296,6 +296,21 @@ namespace Podz
             var c = Current;
             if (c == null || P == null) return false;
             var k0 = Kitchen.I;
+            var controls = CauldronControls.I;
+            if (controls != null)
+            {
+                if (controls.Draining) return false;
+                if (c.State == SoupState.Ruined || c.State == SoupState.Burnt)
+                { pos = controls.DrainPosition; name = "рычаг слива обоих котлов"; return true; }
+                if (Guide.NeedsHeatChange(c))
+                {
+                    if (c.CurrentHeat > c.Recipe.Heat)
+                    { pos = controls.DraftPosition(c); name = "убавить тягу"; return true; }
+                    if (Guide.HoldingFirewood)
+                    { pos = ControlHints.XR ? controls.FirePosition(c) : c.MouthPosition; name = "подбросить полено"; return true; }
+                    pos = controls.WoodPosition(c); name = "взять полено"; return true;
+                }
+            }
             // миска уже есть — сначала донести её: миска → окно → колокольчик (как у тренера «Последний шаг»)
             foreach (var b0 in Bowl.All)
             {
@@ -305,13 +320,41 @@ namespace Podz
                 if (!k0.InWindow(b0.transform.position)) { pos = b0.transform.position + Vector3.up * 0.05f; name = "миска"; return true; }
                 pos = k0.BellPos; name = "колокольчик"; return true;
             }
+            var ready = Guide.ReadyPot(c);
+            if (ready != null && Bowl.Clean != null)
+            {
+                bool held = Bowl.Clean.IsHeld;
+                pos = held ? ready.MouthPosition : Bowl.CleanPosition;
+                name = held ? "зачерпнуть суп" : "взять миску";
+                return true;
+            }
             var r = Guide.CookableRecipe(c);
             var steps = Guide.RecipeSteps(c, r);
             int cur = Guide.CurrentStep(c, r, steps);
             if (cur < 0) return false;
             var k = Kitchen.I;
             Vector3 mouth = c.transform.position + Vector3.up * 0.95f;
-            if (cur == 0) { var b = FindDeep(c.transform, "Btn_Вода"); pos = b != null ? b.position + Vector3.up * 0.06f : mouth; name = "Вода"; return true; }
+            if (cur == 0)
+            {
+                var pitcher = WaterPitcher.I;
+                if (pitcher == null) return false;
+                switch (Guide.NextWaterAction)
+                {
+                    case Guide.WaterAction.Fill:
+                        pos = k.WaterTap.HandlePosition;
+                        name = "кран «Вода»";
+                        break;
+                    case Guide.WaterAction.Pour:
+                        pos = c.MouthPosition;
+                        name = "котёл";
+                        break;
+                    default:
+                        pos = pitcher.Home + Vector3.up * .2f;
+                        name = "кувшин";
+                        break;
+                }
+                return true;
+            }
             var item = RecipeScreen.StepItem(r, cur);
             if (item.HasValue)
             {
@@ -322,7 +365,12 @@ namespace Podz
                 if (held != null)
                 {
                     if (held.Prepared) { pos = mouth; name = "котёл"; return true; }
-                    if (info.Prep == PrepKind.WashOnly || (info.Prep == PrepKind.WashThenKnife && !held.Washed)) { pos = k.SinkPos; name = "мойка"; return true; }
+                    if (info.Prep == PrepKind.WashOnly || (info.Prep == PrepKind.WashThenKnife && !held.Washed))
+                    {
+                        pos = P.IsXR ? k.WashPos : k.WaterTap.HandlePosition;
+                        name = "кран «Вода»";
+                        return true;
+                    }
                     if (info.Prep == PrepKind.Grill) { pos = k.GrillPos; name = "гриль"; return true; }
                     pos = k.BoardPos; name = "доска"; return true;
                 }
@@ -334,7 +382,6 @@ namespace Podz
                 return false; // продукта нет — показывать некуда, экран говорит, где добыть
             }
             if (c.State == SoupState.Cooking || c.State == SoupState.Water) { pos = mouth; name = "котёл"; return true; }
-            if (c.State == SoupState.Ready) { var b = FindDeep(c.transform, "Btn_Разлить"); pos = b != null ? b.position + Vector3.up * 0.06f : mouth; name = "Разлить"; return true; }
             Bowl bowl = null;
             foreach (var b in Bowl.All) if (b != null && b.Courier == null && b.ServedTo == null) { bowl = b; break; }
             if (bowl == null) return false;

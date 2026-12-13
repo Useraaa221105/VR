@@ -23,7 +23,7 @@ namespace Podz
             s.Id = id; s._f = f;
             var bc = go.AddComponent<BoxCollider>();
             bc.isTrigger = true; bc.center = new Vector3(0, 0.15f, 0.05f); bc.size = new Vector3(width - 0.02f, 0.32f, 0.42f);
-            float sz = Fridge.Infinite(id) ? 0.13f : 0.12f;
+            float sz = Items.Get(id).Monster ? 0.12f : 0.13f;
             // до 4 фигурок: 2 спереди, 2 сзади
             for (int i = 0; i < 4; i++)
             {
@@ -51,9 +51,11 @@ namespace Podz
         void Refresh(bool force = false)
         {
             int n = Fridge.Count(Id);
-            if (n == _shown && !force) return;
-            _shown = n;
+            // Полки строятся до загрузки профиля. Не спутать прежнее ∞ с 99 оставшимися.
             bool inf = Fridge.Infinite(Id);
+            int shown = inf ? -2 : n;
+            if (shown == _shown && !force) return;
+            _shown = shown;
             int vis = inf ? 3 : Mathf.Min(4, n);
             VisibleModels = vis;
             for (int i = 0; i < _models.Count; i++) _models[i].gameObject.SetActive(i < Mathf.Max(1, vis));
@@ -61,9 +63,12 @@ namespace Podz
             if (!inf && n == 0) foreach (var r in _models[0].GetComponentsInChildren<Renderer>()) Prim.SetColor(r, new Color(0.25f, 0.3f, 0.35f));
             else if (!inf && n > 0 && _wasEmpty && _savedModels)
                 foreach (var r in _models[0].GetComponentsInChildren<Renderer>()) r.SetPropertyBlock(null);
-            else if (!inf && n > 0 && _wasEmpty) { var p = _models[0].localPosition; var rot = _models[0].localRotation; Destroy(_models[0].gameObject); _models[0] = FoodModels.Build(Id, transform, 0.12f); _models[0].localPosition = p; _models[0].localRotation = rot; }
+            else if (!inf && n > 0 && _wasEmpty) { var p = _models[0].localPosition; var rot = _models[0].localRotation; Destroy(_models[0].gameObject); _models[0] = FoodModels.Build(Id, transform, Items.Get(Id).Monster ? 0.12f : 0.13f); _models[0].localPosition = p; _models[0].localRotation = rot; }
             _wasEmpty = !inf && n == 0;
             _count.text = inf ? "∞" : "×" + n;
+            // «×100» шире прежнего счётчика: оставить зазор у длинных названий.
+            float width = Mathf.Abs(_name.transform.localPosition.x - _count.transform.localPosition.x);
+            Prim.FitWidth(_name, width - HudPanel.TextWidth(_count) - .008f);
             _count.color = inf ? new Color(1f, 0.9f, 0.6f) : n > 0 ? new Color(0.6f, 1f, 0.7f) : new Color(1f, 0.45f, 0.4f);
         }
         bool _wasEmpty;

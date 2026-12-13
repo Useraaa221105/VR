@@ -24,6 +24,7 @@ namespace Podz
         public bool Crouched { get; private set; }
         public float Speed { get; private set; }
         public readonly Dictionary<ToolType, Tool> Tools = new Dictionary<ToolType, Tool>();
+        KitchenToolBelt _kitchenBelt;
 
         public Vector3 HeadPos => Cam.transform.position;
         public Vector3 HeadForward => Cam.transform.forward;
@@ -92,6 +93,7 @@ namespace Podz
                 Avatar=Instantiate(visual,transform);
                 Avatar.Bind(this);
             }
+            if (Kitchen.I != null) _kitchenBelt = KitchenToolBelt.Equip(this);
             Application.onBeforeRender += OnBeforeRender;
         }
 
@@ -119,6 +121,7 @@ namespace Podz
             Prim.Cube("Mount", holster, new Vector3(0,0,.06f), new Vector3(.08f,.06f,.04f), Podz.Tools.ColorOf(t)*.5f, false);
             var tool = Tool.Create(t, holster);
             Tools[t] = tool;
+            _kitchenBelt?.Dress(tool);
             return tool;
         }
 

@@ -202,16 +202,50 @@ namespace Podz
             return best;
         }
 
+        // Один шаг воды с тремя целями. Номера ингредиентов и отметка
+        // выполнения не меняются, пока вода действительно не попала в котёл.
+        internal enum WaterAction { Take, Fill, Pour }
+        internal static WaterAction NextWaterAction
+        {
+            get
+            {
+                var p = WaterPitcher.I;
+                if (p == null || p.Holder == null) return WaterAction.Take;
+                if (p.IsFilling) return WaterAction.Fill;
+                return p.Contents == DrinkKind.Water || p.IsPouring ? WaterAction.Pour : WaterAction.Fill;
+            }
+        }
+
+        internal static string WaterHint()
+        {
+            switch (NextWaterAction)
+            {
+                case WaterAction.Fill:
+                    if (WaterPitcher.I.IsFilling) return "Дождись, пока наполнится кувшин";
+                    return ControlHints.ForMode("Наполни кувшин: наведи на левый кран «Вода» и нажми E",
+                        "Подставь кувшин под левый кран «Вода» и держи прямо");
+                case WaterAction.Pour:
+                    return ControlHints.ForMode("Налей воду: наведи кувшин на котёл и нажми E",
+                        "Наклони кувшин носиком над котлом");
+                default:
+                    if (!ControlHints.XR && TavernMug.I != null && TavernMug.I.Holder != null)
+                        return "Верни кружку (Q) и возьми кувшин слева от кранов (E)";
+                    return ControlHints.ForMode("Возьми кувшин слева от кранов (E)",
+                        "Возьми кувшин слева от кранов кнопкой Grip");
+            }
+        }
+
         /// <summary>
-        /// К4: текущий шаг рецепта с учётом порядка «ледник → доска → «Вода» → котёл». Пришёл заказ, котёл пуст, первый продукт
+        /// К4: текущий шаг рецепта с учётом порядка «ледник → доска → кувшин → кран → котёл». Пришёл заказ, котёл пуст, первый продукт
         /// можно взять (в леднике/кладовой или уже на кухне), но он ещё не подготовлен — ведём к продукту (шаг 2),
-        /// а «Вода» — когда продукт готов (шаг 1), сразу перед тем как бросить его в котёл.
+        /// а к кувшину — когда продукт готов (шаг 1), сразу перед тем как бросить его в котёл.
         /// </summary>
         public static int CurrentStep(Cauldron c, Recipe r, List<(string text, bool done)> steps)
         {
             int cur = steps.FindIndex(s => !s.done);
             if (cur != 0 || steps.Count < 2 || c == null || r == null || c.State != SoupState.Empty) return cur;
-            // только когда пришёл заказ на это блюдо (в обучении — по-старому: сначала «Вода»)
+            // только когда пришёл заказ на это блюдо (в обучении сначала берём кувшин)
+            if (WaterPitcher.I != null && WaterPitcher.I.Holder != null) return cur;
             if (WaitingFor(r) == null || (I != null && I.Tutorial != null && I.Tutorial.Active)) return cur;
             var item = RecipeScreen.StepItem(r, 1);
             if (!item.HasValue) return cur;
@@ -219,12 +253,54 @@ namespace Podz
             bool lying = false, ready = false;
             foreach (var i in Ingredient.All)
                 if (i != null && i.Id == id && !i.Spoiled) { lying = true; if (i.Prepared) ready = true; }
-            if (ready) return 0;                         // продукт готов — теперь «Вода»
+            if (ready) return 0;                         // продукт готов — теперь кувшин
             if (lying || Fridge.Count(id) > 0) return 1; // сначала за продуктом
             return 0;
         }
 
-        /// <summary>К4: «Вода» отложена — ведём сначала к продукту.</summary>
+        internal static Bowl HeldBowl => (PlayerRig.I?.Right?.Held as Bowl) ?? (PlayerRig.I?.Left?.Held as Bowl);
+        internal static Cauldron ReadyPot(Cauldron preferred = null)
+        {
+            if (preferred != null && preferred.ReadyToScoop) return preferred;
+            foreach (var c in Cauldron.All) if (c != null && c.ReadyToScoop) return c;
+            return null;
+        }
+
+        internal static string BowlHint()
+        {
+            var bowl = HeldBowl;
+            if (bowl == null) return ControlHints.ForMode("Возьми верхнюю миску между котлами (E)",
+                "Возьми верхнюю миску между котлами (Grip)");
+            if (bowl.IsEmpty) return ControlHints.ForMode("Зачерпни готовый суп: наведи миску на котёл и нажми E",
+                "Опусти миску в готовый суп, удерживая Grip");
+            return ControlHints.ForMode("Поставь миску под номером стола (E) и позвони в колокольчик",
+                "Отпусти миску под номером стола и позвони в колокольчик");
+        }
+
+        internal const string DrainingHint = "Котлы опорожняются. Подожди, пока рычаг вернётся.";
+
+        internal static string DrainHint() => ControlHints.ForMode(
+            "Настенный рычаг (E) опорожнит оба котла.",
+            "Курок на настенном рычаге опорожнит оба котла.");
+
+        internal static bool NeedsHeatChange(Cauldron c) =>
+            c != null && !c.Draining && c.State == SoupState.Cooking && !c.StirNow && c.Recipe != null &&
+            (c.CurrentHeat == 0 || (c.DraftUnlocked && c.CurrentHeat != c.Recipe.Heat));
+
+        internal static bool HoldingFirewood =>
+            PlayerRig.I != null && (PlayerRig.I.Right?.Held is Firewood || PlayerRig.I.Left?.Held is Firewood);
+
+        internal static string HeatHint(Cauldron c)
+        {
+            string needed = !c.DraftUnlocked ? "Огонь погас." : $"Нужно {c.Recipe.Heat}/3.";
+            if (c.CurrentHeat > c.Recipe.Heat)
+                return ControlHints.ForMode("Убавь тягу (E). ", "Убавь тягу курком. ") + needed;
+            if (HoldingFirewood)
+                return ControlHints.ForMode("Наведи на котёл и нажми E. ", "Отпусти Grip у топки. ") + needed;
+            return ControlHints.ForMode("Возьми полено (E), затем нажми E на котле. ", "Возьми полено (Grip) и положи в топку. ") + needed;
+        }
+
+        /// <summary>К4: налив воды отложен — ведём сначала к продукту.</summary>
         public static bool WaterDeferred(Cauldron c, Recipe r, List<(string text, bool done)> steps) => steps.Count > 1 && !steps[0].done && CurrentStep(c, r, steps) == 1;
 
         /// <summary>Шаги рецепта с отметками (для карточки и автотеста).</summary>
@@ -232,7 +308,7 @@ namespace Podz
         {
             var steps = new List<(string, bool)>();
             bool water = c != null && c.State != SoupState.Empty;
-            steps.Add(("Нажми «Вода» на котле (E)", water));
+            steps.Add((water ? "Вода из кувшина в котле" : WaterHint(), water));
             var left = new List<ItemId>(c != null ? c.Contents : new List<ItemId>());
             bool cookingOrMore = c != null && (c.State == SoupState.Cooking || c.State == SoupState.Ready);
             foreach (var id in r.Items)
@@ -243,7 +319,7 @@ namespace Podz
                 steps.Add(($"{Items.Name(id)}{prep} → в котёл", inPot));
             }
             steps.Add(($"Варить {r.CookTime:0} с, мешать половником ({Tools.KitchenKey(ToolType.Ladle)}) по сигналу", c != null && c.State == SoupState.Ready));
-            steps.Add(("«Разлить» → миску на окно → колокольчик", Bowl.All.Count > 0 && c != null && c.State != SoupState.Cooking && c.State != SoupState.Ready));
+            steps.Add((c != null && c.ReadyToScoop ? BowlHint() : "Зачерпни суп миской → окно → колокольчик", Bowl.All.Count > 0 && c != null && c.State != SoupState.Cooking && c.State != SoupState.Ready));
             return steps;
         }
 
@@ -313,7 +389,11 @@ namespace Podz
         {
             var dm = DungeonManager.I;
             string place = dm != null && dm.InDungeon ? $"{DungeonManager.GetBiome(dm.Level).Name}\n{dm.RoomNameAt(P.Feet)}" : "Таверна «Подземелье вкусностей»";
-            var held = P.Right.HeldTool != null ? Tools.Name(P.Right.HeldTool.Type) : "пустая рука";
+            var vessel = (P.Right.Held as LiquidVessel) ?? (P.Left.Held as LiquidVessel);
+            var bowl = HeldBowl;
+            var held = bowl != null ? (bowl.IsEmpty ? "пустая миска" : "миска: " + bowl.Recipe.Name) :
+                vessel != null ? vessel.Description :
+                HoldingFirewood ? "полено" : P.Right.HeldTool != null ? Tools.Name(P.Right.HeldTool.Type) : "пустая рука";
             return $"{place}\nHP {P.Health.HP:0}/{PlayerHealth.Max:0}   монеты {Wallet.Coins}\nВ руке: {held}   рюкзак {Inventory.Backpack.Total}" + (God ? "\n[F8] бессмертие" : "");
         }
 
@@ -336,9 +416,16 @@ namespace Podz
             if (gf == null) return "";
             if (gf.State == DayState.Night) return "Ночь: нажми «Спать → новый день» на стойке";
             foreach (var bowl in Bowl.All) if (bowl != null && bowl.Courier == null && bowl.ServedTo == null) return ControlHints.ForMode("Поставь миску под номером нужного стола (E) и позвони в колокольчик", "Поставь миску под номером нужного стола и нажми колокольчик курком");
+            if (CauldronControls.I != null && CauldronControls.I.Draining) return DrainingHint;
+            if (ReadyPot() != null) return BowlHint();
+            foreach (var c in Cauldron.All)
+                if (c != null && c.gameObject.activeInHierarchy && NeedsHeatChange(c)) return HeatHint(c);
             foreach (var c in Cauldron.All)
                 if (c != null && c.gameObject.activeInHierarchy && (c.State == SoupState.Cooking || c.State == SoupState.Water))
                     return c.State == SoupState.Cooking ? $"Варится «{c.Recipe?.Name}» — мешай половником{ControlHints.ForMode(" (" + Tools.KitchenKey(ToolType.Ladle) + ")", "")}, когда котёл просит" : "Клади продукты в котёл по карточке рецепта";
+            foreach (var c in Cauldron.All)
+                if (c != null && c.gameObject.activeInHierarchy && (c.State == SoupState.Ruined || c.State == SoupState.Burnt))
+                    return DrainHint();
             var r = CookableRecipe(null);
             if (Recipes.HasIngredients(r)) return $"Свари «{r.Name}»: подойди к котлу — рецепт картинками над ним{ControlHints.ForMode(" (R — крупно)", "")}";
             if (gf.State == DayState.Prep) return "Спустись в подвал (дверь на юге) за добычей или «Открыть таверну»";
@@ -356,7 +443,7 @@ namespace Podz
             var r = CookableRecipe(c);
             var sb = new StringBuilder();
             sb.Append("РЕЦЕПТ: ").Append(r.Name).Append('\n');
-            sb.Append($"огонь: {Recipes.HeatName(r.Heat)} · цена {r.Price}\n");
+            sb.Append($"жар: {Recipes.HeatName(r.Heat)} · цена {r.Price}\n");
             int i = 1;
             // на экране — коротко (без пояснений в скобках), полный текст шагов — в книге рецептов и на экране у котла
             foreach (var s in RecipeSteps(c, r)) sb.Append(s.done ? "[x] " : "[  ] ").Append(i++).Append(". ").Append(Short(s.text)).Append('\n');
@@ -485,7 +572,7 @@ namespace Podz
             "Найди слайма — открой бестиарий кнопкой B",
             "Добудь слайма: ударь лопаткой плашмя сверху (ЛКМ), затем повтори удар",
             "Вернись в таверну через портал «В таверну»",
-            "Подойди к котлу и нажми «Вода» (E)",
+            "Кувшин (E) → левый кран «Вода» (E) → котёл (E)",
             "Свари «Желейную похлёбку» по карточке рецепта справа",
             "Поставь миску на окно раздачи и позвони в колокольчик",
         };
@@ -500,11 +587,13 @@ namespace Podz
             "Найди слайма. Y открывает бестиарий",
             "Ударь сверху плашмя. Повтори удар, пока слайм оглушён",
             "Вернись в таверну через портал",
-            "Нажми «Вода» указательным курком",
+            "Возьми кувшин (Grip), наполни под краном «Вода» и наклони над котлом",
             "Свари похлёбку по карточке над котлом",
             "Поставь миску на окно и позвони в колокольчик",
         };
-        public string Current => Active ? (ControlHints.XR ? VrTexts : Texts)[Step] : "";
+        public string Current => !Active ? "" : Step == 6 ? Guide.WaterHint() :
+            Step == 8 && Bowl.All.Count == 0 && Guide.ReadyPot() != null ? Guide.BowlHint() :
+            (ControlHints.XR ? VrTexts : Texts)[Step];
         Vector3 _start;
         int _coins0;
         static string Key => SaveSystem.ProfilePreference("podz_tutorial_done");
