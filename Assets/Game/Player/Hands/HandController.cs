@@ -358,8 +358,6 @@ namespace Podz
 
         bool TryPressNear()
         {
-            if (!DebugOverlay.VrMenuOpen && Held is Firewood wood && wood.TryFeedNearby()) return true;
-            if (!DebugOverlay.VrMenuOpen && Held is Bowl clean && clean.IsEmpty && clean.TryScoopNearby()) return true;
             int n = Physics.OverlapSphereNonAlloc(transform.position, 0.1f, _cols, ~0, QueryTriggerInteraction.Collide);
             Pressable nearest = null;
             float best = float.PositiveInfinity;
@@ -409,7 +407,6 @@ namespace Podz
             if (g == null || (g as Object) == null) return;
             VrMotionDiagnostics.Item(_rig, "force-release", this, g);
             if (g is Tool tool) tool.ReturnHome();
-            else if (g is Firewood log) log.ReturnHome(); // смена инструмента — не закладка в топку
             else g.Release(this, Vector3.zero);
         }
 
@@ -443,7 +440,7 @@ namespace Podz
             if (ElixirOut && !InDungeonNow) ShowElixir(false);
             for (int n = 1; n <= 7; n++)
                 if (DIn.Down(Key.Digit1 + (n - 1))) PcKey(n);
-            if (DIn.Down(Key.Digit0) || DIn.Down(Key.Backquote)) { if (HeldTool != null || Held is LiquidVessel || Held is Firewood || Held is Bowl { IsEmpty: true }) ForceRelease(); if (ElixirOut) ShowElixir(false); }
+            if (DIn.Down(Key.Digit0) || DIn.Down(Key.Backquote)) { if (HeldTool != null) ForceRelease(); if (ElixirOut) ShowElixir(false); }
             if (ElixirOut && DIn.LMB) { PcDrinkElixir(); return; }
 
             if (DIn.Down(Key.E)) DesktopInteract(left);
@@ -541,20 +538,6 @@ namespace Podz
         void DesktopInteract(HandController left)
         {
             var cam = _rig.Cam.transform;
-            // Пустая посуда не является едой или мусором: E зачерпывает, Q возвращает.
-            if (Held is Bowl { IsEmpty: true } empty)
-            {
-                if (Rays.First(cam.position, cam.forward, 2.6f, _rig.transform, out var soup))
-                {
-                    var control = soup.collider.GetComponentInParent<Pressable>();
-                    if (control != null) { control.Press(); return; }
-                    if (soup.collider.GetComponentInParent<Cauldron>() is Cauldron target &&
-                        target.transform.InverseTransformPoint(soup.point).y > .78f)
-                    { empty.BeginScoop(target); return; }
-                }
-                Hints.Show("Наведи на готовый суп и нажми E · Q вернуть миску", HintPri.Action);
-                return;
-            }
             // урна рядом и смотрим в её сторону — выбрасываем, даже если луч задел край стола
             if (TrashBin.I != null && Held is GrabItem tr0 && (tr0 is Ingredient || tr0 is Bowl))
             {
@@ -562,30 +545,12 @@ namespace Podz
                 var flat = new Vector3(to.x, 0, to.z);
                 if (flat.magnitude < 1.8f && Vector3.Angle(cam.forward, to) < 30f) { TrashBin.I.Throw(tr0); return; }
             }
-            const float reach = 2.6f;
-            bool found = Rays.First(cam.position, cam.forward, reach, _rig.transform, out var hit);
-            // Только с поленом любая часть своей печи, включая панель, означает «подбросить».
-            if (Held is Firewood wood && Firebox.AimedStove(new Ray(cam.position, cam.forward), reach, hit) is Cauldron stove)
-            {
-                wood.TryFeed(stove);
-                return; // даже полная топка не должна случайно переключать тягу или специи
-            }
-            if (found)
+            if (Rays.First(cam.position, cam.forward, 2.6f, _rig.transform, out var hit))
             {
                 var loot = hit.collider.GetComponentInParent<DungeonLoot>();
                 if (loot != null && InDungeonNow) { loot.Collect(this); return; }
                 var press = hit.collider.GetComponentInParent<Pressable>();
                 if (press != null) { press.Press(); return; }
-                if (Held is Bowl && hit.collider.GetComponentInParent<Cauldron>() != null)
-                {
-                    Hints.Show("Миска уже полна. Поставь её на окно раздачи", HintPri.Action);
-                    return;
-                }
-                if (Held is LiquidVessel vessel && hit.collider.GetComponentInParent<Cauldron>() is Cauldron pot)
-                {
-                    vessel.TryPour(pot);
-                    return;
-                }
 
                 // урна: держим продукт/миску → выбросить
                 var bin = hit.collider.GetComponentInParent<TrashBin>();
@@ -607,17 +572,12 @@ namespace Podz
                 if (g != null && g.CanGrab(this))
                 {
                     if (g is MonsterGrabPoint) { left.Grab(g); return; }
-                    if ((g is LiquidVessel || g is Firewood || g is Bowl { IsEmpty: true }) && (Held is Ingredient || Held is Bowl))
-                    {
-                        Hints.Show("Сначала положи предмет на стол (E)", HintPri.Action);
-                        return;
-                    }
                     if (Held != null) ForceRelease();
                     Grab(g);
                     return;
                 }
 
-                // держим продукт/миску — положить туда, куда смотрим (доска, гриль, окно раздачи, котёл)
+                // держим продукт/миску — положить туда, куда смотрим (доска, мойка, гриль, окно раздачи, котёл)
                 if (Held is GrabItem gi)
                 {
                     var mouth = hit.collider.GetComponent<CauldronMouth>();
@@ -646,7 +606,6 @@ namespace Podz
         void DesktopThrow(HandController left)
         {
             if (left.Held is MonsterGrabPoint) { left.Release(Vector3.up * 2.5f); return; } // «потянуть вверх»
-            if (Held is LiquidVessel || Held is Firewood || Held is Bowl { IsEmpty: true }) { ForceRelease(); return; }
             if (Held is GrabItem) { Release(_rig.Cam.transform.forward * 3.5f + Vector3.up * 1f); return; }
             if (HeldTool != null) ForceRelease();
         }
@@ -685,61 +644,11 @@ namespace Podz
             Swinging = false;
         }
 
-        // PC only. Capture the first visible ingredient, not every object near the animated utensil.
-        Ingredient AimedMushroom(Tool knife)
-        {
-            if (_xr || knife == null || knife.Type != ToolType.Knife || knife != HeldTool ||
-                knife.Holder != this || knife.Tip == null || knife.Broken || !knife.isActiveAndEnabled ||
-                InDungeonNow || Kitchen.I == null || DTime.Paused || DebugOverlay.VrMenuOpen ||
-                (Fader.I != null && Fader.I.Busy)) return null;
-            var cam = _rig.Cam.transform;
-            if (!Rays.First(cam.position, cam.forward, 2.4f, _rig.transform, out var hit, false)) return null;
-            var stem = hit.collider.GetComponentInParent<Ingredient>();
-            return stem != null && stem.MushroomOnBoard ? stem : null;
-        }
-
-        IEnumerator MushroomStroke(Tool knife, Ingredient stem, bool clean)
-        {
-            var forward = FlatForward();
-            var side = Vector3.Cross(Vector3.up, forward);
-            var rotation = Quaternion.LookRotation(forward, Vector3.up) *
-                (clean ? Quaternion.Euler(0, 0, 90) : Quaternion.Euler(18, 0, 0));
-            var offset = rotation * knife.Tip.localPosition;
-            var start = clean ? Vector3.up * .055f + side * .10f : Vector3.up * .18f;
-            var end = clean ? Vector3.up * .055f - side * .10f : Vector3.down * .032f;
-            float duration = clean ? .22f : .17f;
-
-            // Complete one full gesture even at low FPS. Releasing the tool, picking up the
-            // stems or losing the line of sight cancels it. No second hit from the tip sensor.
-            bool reachedEnd = false;
-            for (float elapsed = 0; stem != null && AimedMushroom(knife) == stem; elapsed += Time.deltaTime)
-            {
-                knife.ResetHitTracking();
-                if (reachedEnd)
-                {
-                    stem.FinishMushroomStroke(this, clean);
-                    break;
-                }
-                float t = Mathf.Clamp01(elapsed / duration);
-                transform.SetPositionAndRotation(stem.transform.position + Vector3.Lerp(start, end, t) - offset, rotation);
-                reachedEnd = t >= 1f;
-                yield return null;
-            }
-            if (knife != null && knife.Holder == this) knife.ResetHitTracking();
-        }
-
         /// <summary>ЛКМ: удар сверху вниз (тесак — ребром, лопатка/молоток — плашмя).</summary>
         IEnumerator Chop()
         {
             Swinging = true;
             var tool = HeldTool;
-            var stem = AimedMushroom(tool);
-            if (stem != null)
-            {
-                yield return MushroomStroke(tool, stem, false);
-                EndSwing();
-                yield break;
-            }
             if (tool != null && tool.Type == ToolType.Net)
             {
                 var cam = _rig.Cam.transform;
@@ -781,13 +690,6 @@ namespace Podz
         {
             Swinging = true;
             var tool = HeldTool;
-            var stem = AimedMushroom(tool);
-            if (stem != null)
-            {
-                yield return MushroomStroke(tool, stem, true);
-                EndSwing();
-                yield break;
-            }
             var f = FlatForward();
             if (tool != null && tool.Type == ToolType.Cleaver &&
                 _rig.Left.Held is MonsterGrabPoint leaves && leaves.Owner is Mandrake mandrake &&

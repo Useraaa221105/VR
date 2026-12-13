@@ -35,40 +35,16 @@ namespace Podz
         [SerializeField] Transform _bar;
         int _pay, _tip;
         bool _perfect;
-        FantasyGuestArt _fantasy;
-        Vector3[] _route;
-        int _waypoint, _returnWaypoint;
-        bool _leaving;
 
-        public static string TypeName(GuestType t) => t switch
+        public static string TypeName(GuestType t)
         {
-            GuestType.Miner => "Дворф-шахтёр",
-            GuestType.Elf => "Эльфийка-травница",
-            GuestType.Orc => "Орк",
-            GuestType.Goblin => "Гоблин-торговец",
-            GuestType.Witch => "Ведьма-аптекарша",
-            GuestType.Pirate => "Пират-капитан",
-            GuestType.Bard => "Бардесса",
-            GuestType.Scout => "Картографка",
-            GuestType.Knight => "Рыцарь",
-            GuestType.Critic => "Гурман-критик",
-            GuestType.VIP => "VIP",
-            _ => "Король подземелья"
-        };
+            switch (t) { case GuestType.Miner: return "Шахтёр"; case GuestType.Elf: return "Эльф-маг"; case GuestType.Knight: return "Рыцарь"; case GuestType.Critic: return "Гурман-критик"; case GuestType.VIP: return "VIP"; default: return "Король подземелья"; }
+        }
 
-        static Color TypeColor(GuestType t) => t switch
+        static Color TypeColor(GuestType t)
         {
-            GuestType.Miner => new Color(0.5f, 0.4f, 0.3f),
-            GuestType.Elf => new Color(0.4f, 0.7f, 0.5f),
-            GuestType.Witch => new Color(.40f, .24f, .41f),
-            GuestType.Pirate => new Color(.27f, .34f, .49f),
-            GuestType.Bard => new Color(.24f, .49f, .45f),
-            GuestType.Scout => new Color(.67f, .32f, .29f),
-            GuestType.Knight => new Color(0.6f, 0.6f, 0.7f),
-            GuestType.Critic => new Color(0.6f, 0.3f, 0.6f),
-            GuestType.VIP => new Color(0.9f, 0.75f, 0.2f),
-            _ => new Color(1f, 0.85f, 0.1f)
-        };
+            switch (t) { case GuestType.Miner: return new Color(0.5f, 0.4f, 0.3f); case GuestType.Elf: return new Color(0.4f, 0.7f, 0.5f); case GuestType.Knight: return new Color(0.6f, 0.6f, 0.7f); case GuestType.Critic: return new Color(0.6f, 0.3f, 0.6f); case GuestType.VIP: return new Color(0.9f, 0.75f, 0.2f); default: return new Color(1f, 0.85f, 0.1f); }
+        }
 
         public static Guest Create(GuestType type, int table, Vector3 door, Vector3 seat, Recipe order, GuestManager mgr)
         {
@@ -77,7 +53,6 @@ namespace Podz
             g.transform.position = door;
             g.Table = table; g.Order = order; g._seat = seat; g._door = door; g._mgr = mgr;
             if (prefab != null) SavedDungeonAssets.RestoreText(g.gameObject);
-            g.InstallFantasy(type, door, seat);
             float basePat = type == GuestType.King ? 90 : type == GuestType.VIP ? 70 : GameFlow.I.TavernStage == 1 ? Random.Range(55f, 65f) : GameFlow.I.TavernStage == 2 ? Random.Range(40f, 50f) : Random.Range(35f, 45f);
             if (type == GuestType.Miner) basePat += 5; if (type == GuestType.Knight) basePat -= 5;
             g.BasePatience = basePat;
@@ -114,73 +89,12 @@ namespace Podz
             _bar = Prim.Cube("Bar", barRoot, new Vector3(0, 0, -0.012f), new Vector3(0.5f, 0.05f, 0.02f), Color.green, false).transform;
         }
 
-        void InstallFantasy(GuestType type, Vector3 door, Vector3 seat)
-        {
-            if (_bubble == null || _bar == null) return;
-            _fantasy = FantasyGuestArt.Attach(type, transform);
-            if (_fantasy == null) return;
-            foreach (var rend in GetComponentsInChildren<Renderer>(true))
-            {
-                if (rend.transform == _bubble.transform || rend.transform.IsChildOf(_bubble.transform)
-                    || rend.transform == _bar.parent || rend.transform.IsChildOf(_bar.parent)
-                    || rend.transform.parent != null && rend.transform.parent.name.EndsWith("Pose")) continue;
-                // Imported FBX hierarchy is below one of these direct decorative roots.
-                var node = rend.transform;
-                while (node != transform && node.parent != transform) node = node.parent;
-                if (!node.name.EndsWith("Pose")) rend.enabled = false;
-            }
-            gameObject.name = "Guest_" + type;
-            _bubble.text = TypeName(type);
-            _route = FantasyGuestArt.Route(door, seat);
-            AdjustFantasyLabel();
-        }
-
-        void AdjustFantasyLabel()
-        {
-            float y = _fantasy.LabelHeight;
-            _bar.parent.localPosition = new Vector3(0, y, 0);
-            _bubble.transform.localPosition = new Vector3(0, y + .16f, 0);
-        }
-
-        bool Arrive(float dt)
-        {
-            if (_fantasy == null) return Walk(_seat, dt);
-            if (!Walk(_route[_waypoint], dt)) return false;
-            if (++_waypoint < _route.Length) return false;
-            transform.position = _seat;
-            transform.rotation = Quaternion.Euler(0, -90f, 0);
-            _fantasy.SetSitting(true);
-            AdjustFantasyLabel();
-            return true;
-        }
-
-        bool Depart(float dt)
-        {
-            if (_fantasy == null) return Walk(_door, dt);
-            if (!_leaving)
-            {
-                _leaving = true;
-                _returnWaypoint = Mathf.Min(_waypoint - 1, _route.Length - 2);
-                _fantasy.SetSitting(false);
-                AdjustFantasyLabel();
-            }
-            if (_returnWaypoint < 0) return Walk(_door, dt);
-            if (Walk(_route[_returnWaypoint], dt)) _returnWaypoint--;
-            return false;
-        }
-
         void Update()
         {
             var P = PlayerRig.I;
             if (P != null) { Prim.FaceTo(_bubble.transform, P.HeadPos); Prim.FaceTo(_bar.parent, P.HeadPos); }
             float dt = DTime.Delta;
             if (dt <= 0 || (DungeonManager.I != null && DungeonManager.I.InDungeon)) return;
-            Advance(dt);
-        }
-
-        void Advance(float dt)
-        {
-            _fantasy?.Tick(dt);
             _t += dt;
             // смена закрыта: кто ещё не успел заказать — тихо уходит без штрафа
             if (_state <= 1 && GameFlow.I != null && GameFlow.I.State == DayState.Closing)
@@ -191,7 +105,7 @@ namespace Podz
             switch (_state)
             {
                 case 0:
-                    if (Arrive(dt)) { _state = 1; _t = 0; }
+                    if (Walk(_seat, dt)) { _state = 1; _t = 0; }
                     break;
                 case 1:
                     if (_t > 2f) { _state = 2; _t = 0; _bubble.text = $"{TypeName(Type)}\n«{Order.Name}»"; }
@@ -212,7 +126,7 @@ namespace Podz
                     if (_t > 5f) Pay();
                     break;
                 case 5:
-                    if (Depart(dt)) { _mgr.Remove(this); Destroy(gameObject); }
+                    if (Walk(_door, dt)) { _mgr.Remove(this); Destroy(gameObject); }
                     break;
             }
         }
@@ -228,11 +142,8 @@ namespace Podz
         {
             var d = target - transform.position; d.y = 0;
             if (d.magnitude < 0.05f) return true;
-            var step = Vector3.ClampMagnitude(d.normalized * 1.4f * dt, d.magnitude);
-            transform.position += step;
-            _fantasy?.Move(step.magnitude);
-            var facing = Quaternion.LookRotation(d.normalized);
-            transform.rotation = _fantasy == null ? facing : Quaternion.RotateTowards(transform.rotation, facing, 540f * dt);
+            transform.position += Vector3.ClampMagnitude(d.normalized * 1.4f * dt, d.magnitude);
+            transform.rotation = Quaternion.LookRotation(d.normalized);
             return false;
         }
 

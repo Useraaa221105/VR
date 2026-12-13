@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Podz
 {
     /// <summary>
-    /// Строит кухню и зал таверны: стол подготовки (краны, доска, гриль), панель ледника/кладовой,
+    /// Таверна (greybox). Строит кухню и зал из кубов: стол подготовки (мойка, доска, гриль), панель ледника/кладовой,
     /// котлы, очаг, окно раздачи с колокольчиком, талоны, зал со столами, лавку, табло дня и дверь в подвал.
     /// </summary>
     public class Kitchen : MonoBehaviour
@@ -21,10 +21,11 @@ namespace Podz
         public TextMesh TicketText { get; private set; }
         public TextMesh StatusText { get; private set; }
 
-        Bounds _board, _grill, _window;
+        Bounds _sink, _board, _grill, _window;
         Vector3 _ingredientSpot;
         readonly List<Cauldron> _cauldrons = new List<Cauldron>();
-        TextMesh _recipeText;
+        GameObject _hearthPanel;
+        TextMesh _hearthText, _recipeText;
         Transform _bookRows;
         public int BookRows => _bookRows != null ? _bookRows.childCount : 0;
         readonly Dictionary<ItemId, Pressable> _fridgeButtons = new Dictionary<ItemId, Pressable>();
@@ -35,9 +36,9 @@ namespace Podz
         int _stage = -1;
         bool _dragon;
 
+        public bool InSink(Vector3 p) => _sink.Contains(p);
         // места на кухне — для подсветки текущего шага рецепта
-        public TavernTap WaterTap { get; private set; }
-        public Vector3 WashPos => WaterTap.RinsePoint;
+        public Vector3 SinkPos => _sink.center;
         public Vector3 BoardPos => _board.center;
         public Vector3 GrillPos => _grill.center;
         public Vector3 WindowPos => _window.center;
@@ -112,56 +113,40 @@ namespace Podz
                     Prim.PointLight(t, p, new Color(1f, 0.75f, 0.45f), 7f, 1.6f);
             }
             else architecture.SetParent(t, false);
-            if (TavernHallArchitecture.Build(t, architecture))
-            {
-                TavernHallDressing.Build(t);
-                TavernPassageDoor.Build(t);
-            }
-            TavernWallFinish.Build(t, architecture);
-            KitchenFloorFinish.Build(t, architecture);
 
             var preparation = SavedDungeonAssets.Active?.Preparation;
             var worktop = preparation != null && preparation.TryGetComponent<KitchenPreparation>(out var worktopPrefab)
                 ? Instantiate(worktopPrefab, t, false) : null;
             if (worktop != null)
             {
-                // В старом префабе здесь ещё есть куб с BoxCollider. Отключаем
-                // его целиком, иначе продукт зависнет на 3 см выше столешницы.
-                var legacy = worktop.transform.Find("Sink");
-                if (legacy != null) legacy.gameObject.SetActive(false);
-                worktop.ArrangeStations();
+                _sink = worktop.WorldBounds(worktop.Sink);
                 _board = worktop.WorldBounds(worktop.Board);
                 _grill = worktop.WorldBounds(worktop.Grill);
             }
             else
             {
                 BuildPreparationGeometry(t);
-                _board = KitchenPreparation.BoardArea;
-                _grill = KitchenPreparation.GrillArea;
+                _sink = new Bounds(new Vector3(-2.3f, 1.1f, 2.55f), new Vector3(0.7f, 0.45f, 0.6f));
+                _board = new Bounds(new Vector3(-0.9f, 1.05f, 2.55f), new Vector3(0.7f, 0.35f, 0.55f));
+                _grill = new Bounds(new Vector3(0.6f, 1.05f, 2.55f), new Vector3(0.6f, 0.35f, 0.55f));
             }
             // пункт 2 (баги): урна у стола — упавший/испорченный продукт выбросить и взять новый из ледника
-            var wasteBin = TrashBin.Create(t, new Vector3(-3.55f, 0, 1.95f));
-            KitchenArt.Ground(wasteBin.transform, "KitchenWasteBin", Vector3.zero, "BinBody", "BinRim", "BinHole", "Hoop");
-            var prepArt = worktop != null ? worktop.transform : t;
-            KitchenArt.Facing(prepArt, "PrepCounter", new Vector3(-.6f, 0, 2.55f), 180f, "PrepCounter");
-            KitchenArt.Ground(prepArt, "CuttingBoard", new Vector3(KitchenPreparation.BoardX, .9f, 2.55f), "Board");
-            KitchenArt.Facing(prepArt, "KitchenGrill", new Vector3(KitchenPreparation.GrillX, .9f, 2.55f), 180f, "Grill");
-            BuildTaps(t);
+            TrashBin.Create(t, new Vector3(-3.55f, 0, 1.95f));
+            StationLabel(t, _sink.center, "МОЙКА");
             StationLabel(t, _board.center, "ДОСКА");
             StationLabel(t, _grill.center, "ГРИЛЬ");
-            // Запасная точка выдачи из ледника, если обе руки заняты: перед
-            // кранами и в стороне от посуды, струи и бортика доски.
-            _ingredientSpot = new Vector3(-1.65f, 1.05f, 2.43f);
-            // Нож и половник появляются на поясе при создании PlayerRig.
+            _ingredientSpot = new Vector3(-1.6f, 1.05f, 2.5f);
+            var knifeHome = Panel("KnifeHome", new Vector3(-0.35f, 0.94f, 2.4f), 90f); knifeHome.localRotation = Quaternion.Euler(0, 90, 90);
+            Tool.Create(ToolType.Knife, knifeHome, true);
+            var ladleHome = Panel("LadleHome", new Vector3(1.5f, 0.94f, 2.4f), 90f);
+            Tool.Create(ToolType.Ladle, ladleHome, true);
 
             // ЛЕДНИК — шкаф со стеклянными дверцами у северо-восточной стены: вся добыча фигурками на полках + кладовая овощей
-            var pantry = Fridge.Create(t, new Vector3(2.95f, 0, 2.95f), 180f, _ingredientSpot);
-            KitchenArt.Ground(pantry.transform, "PantryCabinet", Vector3.zero, "Back", "SideL", "SideR", "Top", "Plinth");
+            Fridge.Create(t, new Vector3(2.95f, 0, 2.95f), 180f, _ingredientSpot);
 
             // книга рецептов на северной стене
-            var rb = Panel("RecipeBoard", new Vector3(-0.6f, 2.35f, 3.2f - KitchenArt.BoardStandOff), 0);
+            var rb = Panel("RecipeBoard", new Vector3(-0.6f, 2.35f, 3.18f), 0);
             Prim.Cube("Board", rb, new Vector3(0, 0, 0.02f), new Vector3(4.6f, 1.3f, 0.02f), new Color(0.25f, 0.18f, 0.12f), false);
-            KitchenArt.Board(rb, "RecipeNoticeBoard", 0, new Vector2(4.72f, 1.42f));
             _recipeText = Prim.Text(rb, new Vector3(0, 0.56f, -0.01f), "", 0.07f, new Color(1f, 0.85f, 0.4f), TextAnchor.MiddleCenter);
             _recipeText.fontStyle = FontStyle.Bold;
             _bookRows = new GameObject("BookRows").transform; _bookRows.SetParent(rb, false);
@@ -171,22 +156,18 @@ namespace Podz
             // ---------- котлы и очаг (запад) ----------
             var serve = Panel("ServeTable", new Vector3(-2.6f, 0, 0.15f), 0);
             Prim.Cube("Table", serve, new Vector3(0, 0.4f, 0), new Vector3(0.5f, 0.8f, 0.5f), wood);
-            KitchenArt.Ground(serve, "ServeTable", Vector3.zero, "Table");
-            var spot = new GameObject("ServeSpot").transform; spot.SetParent(serve, false); spot.localPosition = new Vector3(.05f, .95f, .065f);
+            var spot = new GameObject("ServeSpot").transform; spot.SetParent(serve, false); spot.localPosition = new Vector3(0, 0.95f, 0);
             _cauldrons.Add(Cauldron.Create(t, new Vector3(-3.4f, 0, 1.0f), -90f, spot));
             _cauldrons.Add(Cauldron.Create(t, new Vector3(-3.4f, 0, -0.7f), -90f, spot, false));
             // экраны рецепта на западной стене над котлами + подсветка текущего шага в мире
-            foreach (var cc in _cauldrons)
-            {
-                KitchenArt.Ground(cc.transform, "KitchenCauldron", new Vector3(0, .50f, .05f),
-                    "PotLeg", "PotBottom", "PotWall", "PotRim", "PotEar", "PotHandle");
-                TavernStoveArt.Install(cc);
-            }
-            CauldronControls.Build(t, _cauldrons);
-            Bowl.InstallCleanStack(serve);
-            const float screenX = -4f + .03f + KitchenArt.WallClearance; // 30 mm to the back of the recipe frame
-            foreach (var cc in _cauldrons) RecipeScreen.Create(t, cc, new Vector3(screenX, 2.42f, cc.transform.localPosition.z), -90f);
+            foreach (var cc in _cauldrons) RecipeScreen.Create(t, cc, new Vector3(-3.97f, 2.42f, cc.transform.localPosition.z), -90f);
             StepMarker.Create(t);
+            _hearthPanel = Panel("Hearth", new Vector3(-3.95f, 0, 0.15f), -90f).gameObject;
+            var hp = _hearthPanel.transform;
+            Prim.Cube("Stove", hp, new Vector3(0, 0.3f, 0.05f), new Vector3(0.6f, 0.6f, 0.2f), stone, false);
+            _hearthText = Prim.Text(hp, new Vector3(0, 1.55f, -0.02f), "", 0.05f, new Color(1f, 0.7f, 0.4f));
+            Pressable.Create("Полено +1", hp, new Vector3(0, 1.35f, 0), new Color(0.5f, 0.3f, 0.15f), () => { Hearth.AddLog(); Hints.Show($"Жар {Hearth.Heat}/3", HintPri.Action, 1.5f); }, new Vector3(0.3f, 0.1f, 0.03f), 0.03f);
+
             // ---------- окно раздачи (восток) ----------
             Prim.Cube("WindowShelf", t, new Vector3(3.7f, 0.85f, 0), new Vector3(0.5f, 0.1f, 1.4f), wood * 1.2f);
             _window = new Bounds(new Vector3(3.7f, 1.05f, 0), new Vector3(0.65f, 0.4f, 1.4f));
@@ -195,11 +176,12 @@ namespace Podz
                 var label = Prim.Text(t, WindowSlot(slot) + new Vector3(-.22f, .12f, 0), $"Стол {slot + 1}", .032f, Color.white);
                 label.transform.localRotation = Quaternion.Euler(0, 90f, 0);
             }
-            var bell = Panel("Bell", new Vector3(3.58f, 1.635f, 1.045f), -90f);
-            BellPos = ServiceBell.Build(bell);
-            var tb = Panel("Tickets", new Vector3(3.9f - KitchenArt.BoardStandOff, 2.48f, 0), 90f);
+            var bell = Panel("Bell", new Vector3(3.55f, 0, 1.0f), 90f);
+            BellPos = bell.position + Vector3.up * 1.0f;
+            Prim.Cube("Stand", bell, new Vector3(0, 0.45f, 0.05f), new Vector3(0.1f, 0.9f, 0.1f), wood, false);
+            Pressable.Create("Колокольчик", bell, new Vector3(0, 1.0f, 0), new Color(0.85f, 0.7f, 0.2f), () => { if (GuestManager.I != null) GuestManager.I.Bell(); }, new Vector3(0.3f, 0.1f, 0.04f), 0.03f);
+            var tb = Panel("Tickets", new Vector3(3.88f, 2.48f, 0), 90f);
             Prim.Cube("Board", tb, new Vector3(0, 0, 0.02f), new Vector3(2.75f, 1.12f, 0.02f), new Color(0.62f, 0.45f, 0.28f), false);
-            KitchenArt.Board(tb, "TicketNoticeBoard", 0, new Vector2(2.87f, 1.24f));
             TicketText = Prim.Text(tb, new Vector3(-1.25f, 0, -0.01f), "", 0.06f, new Color(0.15f, 0.1f, 0.05f), TextAnchor.MiddleLeft);
             TicketText.gameObject.SetActive(false); // старые текстовые талоны → карточки заказов (OrderBoard), текст остаётся для отладки
             OrderBoard.Create(tb);
@@ -214,11 +196,8 @@ namespace Podz
                 Prim.Cube("Leg", tt, new Vector3(0, 0.37f, 0), new Vector3(0.15f, 0.74f, 0.15f), wood, false);
                 var lbl = Prim.Text(tt, new Vector3(0, 1.5f, 0), $"Стол {i + 1}", 0.1f, new Color(1, 1, 1, 0.7f));
                 lbl.transform.localRotation = Quaternion.Euler(0, 90, 0); // читается со стороны кухни (через окно раздачи)
-                KitchenArt.Ground(tt, "DiningTable", Vector3.zero, "Top", "Leg");
                 Tables.Add(tt);
-                var seat = tables[i] + new Vector3(.89f, 0, 0);
-                Seats.Add(seat);
-                FantasyGuestArt.BuildSeat(t, seat);
+                Seats.Add(tables[i] + new Vector3(0.75f, 0, 0));
             }
             Prim.Cube("GuestDoor", t, GuestDoor + new Vector3(0.6f, 1.1f, 0), new Vector3(0.1f, 2.2f, 1.1f), wood * 0.6f, false);
 
@@ -229,9 +208,8 @@ namespace Podz
             if (shopPrefab != null) SavedDungeonAssets.RestoreText(shop.gameObject);
             shop.Bind(_shopButtons, SavedDungeonAssets.Active);
 
-            var ctrl = Panel("DayBoard", new Vector3(0.6f, 0, -3.2f + KitchenArt.BoardStandOff), 180f);
+            var ctrl = Panel("DayBoard", new Vector3(0.6f, 0, -3.15f), 180f);
             Prim.Cube("Board", ctrl, new Vector3(0, 1.55f, 0.03f), new Vector3(2.1f, 1.3f, 0.02f), new Color(0.2f, 0.15f, 0.1f), false);
-            KitchenArt.Board(ctrl, "DayNoticeBoard", 1.55f, new Vector2(2.22f, 1.42f));
             StatusText = Prim.Text(ctrl, new Vector3(-0.95f, 1.85f, -0.01f), "", 0.055f, new Color(1f, 0.92f, 0.75f), TextAnchor.MiddleLeft);
             _openBtn = Pressable.Create("Открыть таверну", ctrl, new Vector3(-0.55f, 1.12f, 0), new Color(0.3f, 0.6f, 0.3f), () => GameFlow.I.OpenTavern(), new Vector3(0.5f, 0.1f, 0.03f), 0.028f);
             _sleepBtn = Pressable.Create("Спать → новый день", ctrl, new Vector3(0.05f, 1.12f, 0), new Color(0.3f, 0.35f, 0.6f), () => GameFlow.I.Sleep(), new Vector3(0.5f, 0.1f, 0.03f), 0.028f);
@@ -245,38 +223,12 @@ namespace Podz
 
         }
 
-        void BuildTaps(Transform t)
-        {
-            // Передняя плоскость короба совпадает с отбойником. Изливы на
-            // z=2.603 над столом, а не за невидимым ограничителем на z=2.85.
-            const float centerX = -1.84f, spacing = .39f;
-            var rack = Panel("TapRack", new Vector3(centerX, .9f, 2.85f), 0f);
-            Prim.Cube("TapBacking", rack, new Vector3(0, .465f, .172f),
-                new Vector3(1.176f, .53f, .344f), new Color(.28f, .15f, .09f), false);
-            KitchenArt.Facing(rack, "KitchenTapRack", Vector3.zero, 180f, "TapBacking");
-
-            TavernTap Place(float dx, DrinkKind kind, string label)
-            {
-                var text = Prim.Text(rack, new Vector3(dx, .6975f, -.026f), label, .038f,
-                    new Color(1f, .94f, .76f), TextAnchor.MiddleCenter);
-                text.fontStyle = FontStyle.Bold;
-                Prim.FitWidth(text, .31f);
-                return TavernTap.Create(t, new Vector3(centerX + dx, 1.40f, 2.848f), 180f, kind);
-            }
-            WaterTap = Place(-spacing, DrinkKind.Water, "ВОДА");
-            Place(0, DrinkKind.LightAle, "СВЕТЛЫЙ ЭЛЬ");
-            Place(spacing, DrinkKind.DarkAle, "ТЁМНЫЙ ЭЛЬ");
-            WaterPitcher.Create(t, new Vector3(-2.86f, .90f, 2.49f));
-            TavernMug.Create(t, new Vector3(-2.555f, .90f, 2.49f));
-        }
-
         static void StationLabel(Transform parent, Vector3 worldCenter, string title)
         {
             var sign = parent.InverseTransformPoint(worldCenter);
-            // Задняя грань входит на 1 мм в отбойник: табличка не висит в воздухе.
-            sign.y = 1.085f;
-            sign.z += .292f;
-            Prim.Cube("Табличка " + title, parent, sign, new Vector3(.33f, .086f, .018f),
+            sign.y = 1.20f;
+            sign.z += .27f;
+            Prim.Cube("Табличка " + title, parent, sign, new Vector3(.43f, .11f, .018f),
                 new Color(.07f, .065f, .055f), false);
             var text = Prim.Text(parent, sign - Vector3.forward * .013f, title, .046f,
                 new Color(1f, .94f, .78f));
@@ -288,19 +240,23 @@ namespace Podz
             var wood = new Color(.45f,.3f,.18f);
             // ---------- стол подготовки (север) ----------
             Prim.Cube("PrepCounter", t, new Vector3(-0.6f, 0.45f, 2.55f), new Vector3(5f, 0.9f, 0.6f), wood);
-            const float bx = KitchenPreparation.BoardX;
-            Prim.Cube("Board", t, new Vector3(bx, 0.915f, 2.55f), new Vector3(0.6f, 0.03f, 0.4f), new Color(0.8f, 0.65f, 0.45f));
-            var grill = Prim.Cube("Grill", t, new Vector3(KitchenPreparation.GrillX, 0.92f, 2.55f), new Vector3(0.5f, 0.04f, 0.45f), new Color(0.15f, 0.12f, 0.1f));
+            var sink = Prim.Cube("Sink", t, new Vector3(-2.3f, 0.915f, 2.55f), new Vector3(0.6f, 0.03f, 0.45f), new Color(0.3f, 0.55f, 0.9f));
+            Prim.SetEmission(sink.GetComponent<Renderer>(), new Color(0.1f, 0.25f, 0.5f));
+            Prim.Cube("Board", t, new Vector3(-0.9f, 0.915f, 2.55f), new Vector3(0.6f, 0.03f, 0.4f), new Color(0.8f, 0.65f, 0.45f));
+            var grill = Prim.Cube("Grill", t, new Vector3(0.6f, 0.92f, 2.55f), new Vector3(0.5f, 0.04f, 0.45f), new Color(0.15f, 0.12f, 0.1f));
             Prim.SetEmission(grill.GetComponent<Renderer>(), new Color(0.6f, 0.12f, 0.02f));
             // пункт 1 (баги): бортики и заполненная щель за столом — продукт не падает за стол
             Prim.Cube("Backsplash", t, new Vector3(-0.6f, 0.55f, 3.03f), new Vector3(5.0f, 1.1f, 0.36f), wood * 0.8f);
             Prim.Cube("RimFront", t, new Vector3(-0.6f, 0.93f, 2.265f), new Vector3(5.0f, 0.06f, 0.03f), wood * 1.25f);
             Prim.Cube("RimW", t, new Vector3(-3.085f, 0.96f, 2.55f), new Vector3(0.03f, 0.12f, 0.6f), wood * 1.25f);
             Prim.Cube("RimE", t, new Vector3(1.885f, 0.96f, 2.55f), new Vector3(0.03f, 0.12f, 0.6f), wood * 1.25f);
-            var bc = new Color(0.62f, 0.48f, 0.3f);
-            Prim.Cube("BoardRimN", t, new Vector3(bx, 0.94f, 2.765f), new Vector3(0.64f, 0.035f, 0.02f), bc);
-            Prim.Cube("BoardRimW", t, new Vector3(bx - 0.31f, 0.94f, 2.55f), new Vector3(0.02f, 0.035f, 0.44f), bc);
-            Prim.Cube("BoardRimE", t, new Vector3(bx + 0.31f, 0.94f, 2.55f), new Vector3(0.02f, 0.035f, 0.44f), bc);
+            foreach (var bx in new[] { -0.9f })
+            {
+                var bc = new Color(0.62f, 0.48f, 0.3f);
+                Prim.Cube("BoardRimN", t, new Vector3(bx, 0.94f, 2.765f), new Vector3(0.64f, 0.035f, 0.02f), bc);
+                Prim.Cube("BoardRimW", t, new Vector3(bx - 0.31f, 0.94f, 2.55f), new Vector3(0.02f, 0.035f, 0.44f), bc);
+                Prim.Cube("BoardRimE", t, new Vector3(bx + 0.31f, 0.94f, 2.55f), new Vector3(0.02f, 0.035f, 0.44f), bc);
+            }
             // невидимые стенки над бортиками по бокам и сзади (без рендера — не мешают смотреть на доску)
             InvisibleWall(t, new Vector3(-0.6f, 1.3f, 2.9f), new Vector3(5.0f, 0.6f, 0.1f));
             InvisibleWall(t, new Vector3(-3.12f, 1.15f, 2.55f), new Vector3(0.06f, 0.5f, 0.66f));
@@ -331,6 +287,7 @@ namespace Podz
                 _cauldrons[i].SetStage(stage);
                 _cauldrons[i].gameObject.SetActive(true);
             }
+            _hearthPanel.SetActive(false); // баг-лист, пункт 3: очаг теперь — каменная печь под каждым котлом с кнопкой «Огонь»
             // баг-лист, пункт 5: книга рецептов на стене — КАРТИНКАМИ: блюдо = продукты (значок подготовки) → котёл, цена монетой
             _recipeText.text = $"КНИГА РЕЦЕПТОВ (этап {stage})";
             for (int k = _bookRows.childCount - 1; k >= 0; k--) { var ch = _bookRows.GetChild(k); ch.SetParent(null); Destroy(ch.gameObject); }
@@ -347,10 +304,8 @@ namespace Podz
                 var nm = Prim.Text(row, new Vector3(-1.88f, 0.0f, -0.01f), r.Name, 0.06f, new Color(1f, 0.92f, 0.75f), TextAnchor.MiddleLeft);
                 Prim.FitWidth(nm, 0.95f);
                 float x = -0.8f;
-                PicIcons.WaterTap(row, new Vector3(x, .027f, -.012f), .11f);
-                PicIcons.Pitcher(row, new Vector3(x + .093f, -.018f, -.012f), .102f);
-                PicIcons.Cauldron(row, new Vector3(x + .214f, 0, -.012f), .108f);
-                x += .35f;
+                PicIcons.Cauldron(row, new Vector3(x, 0, -0.012f), 0.13f); PicIcons.Drop(row, new Vector3(x + 0.1f, 0.06f, -0.014f), 0.08f);
+                x += 0.22f;
                 foreach (var id in r.Items)
                 {
                     Prim.Text(row, new Vector3(x, 0, -0.01f), "+", 0.08f, new Color(1f, 0.85f, 0.4f));
@@ -379,8 +334,8 @@ namespace Podz
             if (gf == null) return;
             int stage = gf.TavernStage;
             ApplyStage(stage, gf.Save.dragonDefeated);
-            // Дрова горят и при подготовке, иначе шкала замирает сразу после Play.
-            if (gf.State != DayState.Credits && (DungeonManager.I == null || !DungeonManager.I.InDungeon)) Hearth.Tick(dt);
+            if (dt > 0 && gf.State == DayState.Open) Hearth.Tick(dt, stage >= 2);
+            if (_hearthText != null) _hearthText.text = $"Очаг: жар {Hearth.Heat}/3 {new string('▮', Hearth.Heat)}";
             foreach (var kv in _shopButtons) kv.Value.SetInteractable(!gf.TavernPreview && PlayerRig.I != null && !PlayerRig.I.Has(kv.Key));
             foreach (var kv in _floorButtons)
             {

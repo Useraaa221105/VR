@@ -1,83 +1,25 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Podz
 {
     public enum SoupState { Empty, Water, Cooking, Ready, Ruined, Burnt }
 
-    /// <summary>Число горящих поленьев и время выгорания у каждой печи свои.</summary>
+    /// <summary>Очаг: один на все котлы. Жар 0–3, сам падает на 1 каждые 25 с, полено +1 (этап 2+).</summary>
     public class Hearth
     {
-        public const int Capacity = 3;
-        public const float BurnTime = 180f;
-
-        struct Fire
+        public int Heat = 2;
+        float _t;
+        public void Tick(float dt, bool enabled)
         {
-            public int Logs;
-            public double Elapsed; // Не накапливаем ошибку float за тысячи кадров до смены уровня.
+            if (!enabled) { Heat = 2; return; }
+            _t += dt;
+            if (_t >= 25f) { _t = 0; Heat = Mathf.Max(0, Heat - 1); if (Heat <= 1) Hints.Show($"Жар падает ({Heat}) — подкинь полено", HintPri.Action); }
         }
-
-        // Два полена выдаются при создании кухни, а не при смене этапа или начале дня.
-        Fire _large = new Fire { Logs = 2 }, _small = new Fire { Logs = 2 };
-
-        ref Fire Stove(bool large)
-        {
-            if (large) return ref _large;
-            return ref _small;
-        }
-
-        public int Count(bool large) => Stove(large).Logs;
-        internal float SecondsUntilDrop(bool large)
-        {
-            ref var fire = ref Stove(large);
-            return fire.Logs == 0 ? 0 : Mathf.Clamp((float)(BurnTime - fire.Elapsed), 0, BurnTime);
-        }
-
-        internal bool Feed(bool large)
-        {
-            ref var fire = ref Stove(large);
-            if (fire.Logs >= Capacity) return false;
-            fire.Logs++;
-            fire.Elapsed = 0;
-            return true;
-        }
-
-        internal bool Dampen(bool large)
-        {
-            ref var fire = ref Stove(large);
-            if (fire.Logs == 0) return false;
-            fire.Logs--;
-            fire.Elapsed = 0;
-            return true;
-        }
-
-        public void Tick(float dt)
-        {
-            if (dt <= 0 || DTime.Paused) return;
-            Burn(ref _large, dt);
-            Burn(ref _small, dt);
-        }
-
-        static void Burn(ref Fire fire, float dt)
-        {
-            if (fire.Logs == 0) return;
-            fire.Elapsed += dt;
-            while (fire.Elapsed >= BurnTime && fire.Logs > 0)
-            {
-                fire.Elapsed -= BurnTime;
-                fire.Logs--;
-            }
-            if (fire.Logs == 0) fire.Elapsed = 0;
-        }
-
-        // Оба таймера и запасы копируются по значению для предпросмотра этапа.
-        public Hearth Copy() => (Hearth)MemberwiseClone();
-        public void Restore(Hearth snapshot)
-        {
-            if (snapshot == null) return;
-            _large = snapshot._large;
-            _small = snapshot._small;
-        }
+        public void AddLog() { Heat = Mathf.Min(3, Heat + 1); _t = 0; }
+        // Снимок лишь для временной проверки этапов; обычные сроки/правила очага не меняются.
+        public Hearth Copy() => new Hearth { Heat = Heat, _t = _t };
+        public void Restore(Hearth snapshot) { if (snapshot != null) { Heat = snapshot.Heat; _t = snapshot._t; } }
         public static float Mul(int h) => h <= 0 ? 0f : h == 1 ? 0.5f : h == 2 ? 1f : 1.5f;
     }
 
@@ -94,13 +36,7 @@ namespace Podz
         public int Portions { get; private set; }
         public bool Large { get; private set; }
         [SerializeField, Min(1)] int largePortions = 3, smallPortions = 1;
-        // Регулятор работает всегда. Точное совпадение жара с рецептом требуется с этапа 2.
-        public bool DraftUnlocked => _stage >= 2;
-        public int CurrentHeat => Kitchen.I != null ? Kitchen.I.Hearth.Count(Large) : 2;
-        public int DraftLevel => CurrentHeat;
-        public bool Draining { get; private set; }
-        Vector3 _soupHome, _floatersHome, _soupScale, _floatersScale;
-        Quaternion _floatersRotation;
+        [SerializeField] Pressable _waterButton, _fireButton, _serveButton, _drainButton;
         public int BatchPortions => Large ? largePortions : smallPortions;
         public Vector3 MouthPosition => transform.TransformPoint(new Vector3(0,1.2f,.05f));
         public float WorldRimY => transform.TransformPoint(new Vector3(0,RimY,0)).y;
@@ -123,7 +59,7 @@ namespace Podz
         {
             var assets = SavedDungeonAssets.Active;
             var prefab = large ? assets?.LargeCauldron : assets?.SmallCauldron;
-            if (prefab != null && prefab._soup != null && prefab._spiceButtons.Count == 4)
+            if (prefab != null && prefab._waterButton != null && prefab._soup != null)
             {
                 var saved = Instantiate(prefab, parent, false);
                 saved.transform.SetLocalPositionAndRotation(localPos, Quaternion.Euler(0, yaw, 0));
@@ -148,6 +84,10 @@ namespace Podz
 
         void BindSavedButtons()
         {
+            _waterButton.OnPress = AddWater;
+            _fireButton.OnPress = AddFire;
+            _serveButton.OnPress = Serve;
+            _drainButton.OnPress = Drain;
             Spice[] spices = { Spice.Salt, Spice.Pepper, Spice.Herbs, Spice.Fire };
             for (int i = 0; i < spices.Length; i++)
             {
@@ -178,14 +118,10 @@ namespace Podz
         public bool LabelShown => _label != null && _label.gameObject.activeSelf;
         public string LabelNow => _label != null ? _label.text : "";
         public string HeatTextNow => _heatText != null ? _heatText.text : "";
-        internal void HideLegacyHeatLabel()
-        {
-            if (_heatText != null) _heatText.gameObject.SetActive(false);
-        }
         public int IconsOk { get; private set; }
         public int IconsMissing { get; private set; }
         public const float RimY = 1.14f;
-        public bool StirNow => !Draining && _stirWindowUntil > 0 && CurrentHeat > 0;
+        public bool StirNow => _stirWindowUntil > 0;
         /// <summary>К3: сколько кругов половником нужно за одно окно «Мешай!» и сколько длится окно.</summary>
         public const int StirsNeeded = 2;
         public const float StirWindow = 5f, StirNagAfter = 2.5f;
@@ -225,6 +161,11 @@ namespace Podz
             {
                 float a = i * Mathf.PI * 2f / 10f;
                 Prim.Shape(PrimitiveType.Sphere, "HearthStone", t, new Vector3(Mathf.Sin(a) * 0.4f, 0.53f, 0.05f + Mathf.Cos(a) * 0.4f), new Vector3(0.17f, 0.1f, 0.15f), stone * (0.85f + 0.1f * (i % 3)), false);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                var log = Prim.Shape(PrimitiveType.Cylinder, "Log", t, new Vector3(0, 0.55f, 0.05f), new Vector3(0.08f, 0.24f, 0.08f), new Color(0.35f, 0.2f, 0.1f), false);
+                log.transform.localRotation = Quaternion.Euler(90, i * 60f, 0);
             }
             // открытый огонь между печью и казаном: языки пламени, размер = сила огня (1 маленький, 2 средний, 3 большой)
             _flames = new GameObject("Flames").transform; _flames.SetParent(t, false); _flames.localPosition = new Vector3(0, 0.56f, 0.05f);
@@ -300,7 +241,13 @@ namespace Podz
             panel.SetParent(t, false);
             panel.localPosition = new Vector3(0, 0, -0.52f);
             Prim.Cube("ButtonShelf", panel, new Vector3(0, 0.6f, 0.04f), new Vector3(0.98f, 0.04f, 0.16f), new Color(0.4f, 0.27f, 0.15f), false);
+            var bsz = new Vector3(0.3f, 0.13f, 0.04f);
+            var water = _waterButton = Pressable.Create("Вода", panel, new Vector3(-0.33f, 0.7f, 0), new Color(0.2f, 0.45f, 0.95f), AddWater, bsz, 0.045f);
+            var fireB = _fireButton = Pressable.Create("Огонь", panel, new Vector3(0f, 0.7f, 0), new Color(0.9f, 0.4f, 0.1f), AddFire, bsz, 0.045f);
+            var serve = _serveButton = Pressable.Create("Разлить", panel, new Vector3(0.33f, 0.7f, 0), new Color(0.25f, 0.65f, 0.3f), Serve, bsz, 0.045f);
+            BtnIcon(water, 0); BtnIcon(fireB, 1); BtnIcon(serve, 2);
             _heatText = Prim.Text(panel, new Vector3(0f, 0.81f, -0.035f), "", 0.04f, new Color(1f, 0.8f, 0.4f));
+            _drainButton = Pressable.Create("Слить", panel, new Vector3(0.33f, 0.47f, -0.02f), new Color(0.5f, 0.3f, 0.3f), Drain, new Vector3(0.2f, 0.08f, 0.03f), 0.03f);
             Spice[] sp = { Spice.Salt, Spice.Pepper, Spice.Herbs, Spice.Fire };
             for (int i = 0; i < sp.Length; i++)
             {
@@ -311,32 +258,48 @@ namespace Podz
             Reset(SoupState.Empty);
         }
 
-        // Стрелка показывает реальное количество топлива. Регулятор может
-        // только пригасить одну ступень, но не зажечь огонь из ничего.
-        public static int FireButtonPresses;
-        internal void LowerDraft()
+        /// <summary>Иконка на кнопке слева: 0 — капля воды, 1 — пламя, 2 — миска.</summary>
+        static void BtnIcon(Pressable p, int kind)
         {
-            if (DTime.Paused || !isActiveAndEnabled || Kitchen.I == null) return;
-            FireButtonPresses++;
-            if (!Kitchen.I.Hearth.Dampen(Large))
+            var root = p.transform.parent;
+            var lp = p.transform.localPosition + new Vector3(-0.1f, 0, -0.03f);
+            if (p.Label != null) { p.Label.transform.localPosition += new Vector3(0.035f, 0, 0); }
+            if (kind == 0)
             {
-                Hints.Show("Топка пуста. Возьми полено рядом с малой печью", HintPri.Action);
-                return;
+                var d = Prim.Shape(PrimitiveType.Sphere, "IcoDrop", root, lp + new Vector3(0, -0.01f, 0), new Vector3(0.06f, 0.06f, 0.02f), new Color(0.6f, 0.85f, 1f), false);
+                Prim.SetEmission(d.GetComponent<Renderer>(), new Color(0.2f, 0.5f, 1f));
+                var tip = Prim.Cube("IcoDropTip", root, lp + new Vector3(0, 0.025f, 0), new Vector3(0.03f, 0.03f, 0.02f), new Color(0.6f, 0.85f, 1f), false);
+                tip.transform.localRotation = Quaternion.Euler(0, 0, 45);
             }
-            Hints.Show(CurrentHeat == 0 ? "Топка погасла. Положи полено, чтобы продолжить" :
-                $"Тяга убавлена. Жар {CurrentHeat}/3", HintPri.Action);
+            else if (kind == 1)
+            {
+                var f = Prim.Shape(PrimitiveType.Sphere, "IcoFlame", root, lp, new Vector3(0.05f, 0.08f, 0.02f), new Color(1f, 0.85f, 0.2f), false);
+                Prim.SetEmission(f.GetComponent<Renderer>(), new Color(1f, 0.6f, 0.1f));
+                Prim.Shape(PrimitiveType.Sphere, "IcoFlame2", root, lp + new Vector3(0, -0.012f, -0.004f), new Vector3(0.03f, 0.045f, 0.02f), new Color(1f, 1f, 0.6f), false);
+            }
+            else
+            {
+                Prim.Shape(PrimitiveType.Sphere, "IcoBowl", root, lp + new Vector3(0, -0.005f, 0), new Vector3(0.08f, 0.045f, 0.02f), new Color(0.9f, 0.85f, 0.75f), false);
+                Prim.Cube("IcoBowlSoup", root, lp + new Vector3(0, 0.012f, -0.004f), new Vector3(0.07f, 0.012f, 0.02f), new Color(0.9f, 0.6f, 0.2f), false);
+            }
+        }
+
+        /// <summary>Кнопка «Огонь»: +1 к жару очага (этап 2+). На этапе 1 огонь держится сам (жар 2/3).</summary>
+        public static int FireButtonPresses;
+        void AddFire()
+        {
+            FireButtonPresses++;
+            var k = Kitchen.I;
+            if (k == null) return;
+            if (_stage < 2) { Hints.Good("Огонь горит: жар 2/3 — на 1-м этапе держится сам"); return; }
+            k.Hearth.AddLog();
+            Hints.Good($"Огонь сильнее! Жар {k.Hearth.Heat}/3");
         }
 
         public void SetStage(int stage)
         {
             _stage = stage;
-            foreach (var b in _spiceButtons)
-            {
-                b.SetActive(stage >= 3);
-                // Pressable создаёт текст рядом с кнопкой, а не внутри неё.
-                var label = b.GetComponent<Pressable>().Label;
-                if (label != null) label.gameObject.SetActive(stage >= 3);
-            }
+            foreach (var b in _spiceButtons) b.SetActive(stage >= 3);
         }
 
         void Reset(SoupState s)
@@ -354,85 +317,21 @@ namespace Podz
             Prim.SetColor(_soup, c, Color.black);
         }
 
-        internal bool CanAddWater()
+        void AddWater()
         {
-            if (Draining) { Hints.Show("Подожди окончания слива", HintPri.Action); return false; }
-            if (State == SoupState.Empty) return true;
-            var reason = State == SoupState.Water ? "Вода уже налита — клади продукты в котёл" : "Котёл занят — выбери пустой";
-            Hints.Show(reason, HintPri.Error);
-            KitchenCoach.Forbid(reason);
-            return false;
+            if (State == SoupState.Empty) { Reset(SoupState.Water); Sfx.Play(SfxId.Pour, transform.position, 0.6f); Hints.Good("Вода налита!"); }
+            else { Hints.Show("Вода уже есть — клади продукты (или «Слить»)", HintPri.Error); KitchenCoach.Forbid("Вода уже налита — клади продукты в котёл"); }
         }
 
-        internal bool TryAddWater()
+        void Drain()
         {
-            if (!CanAddWater()) return false;
-            Reset(SoupState.Water);
-            Sfx.Play(SfxId.Pour, transform.position, .6f);
-            Hints.Good(ControlHints.ForMode("Вода налита! Q — вернуть кувшин", "Вода налита! Отпусти Grip"));
-            return true;
-        }
-
-        // До закрытия общего крана сохраняем состояние и состав, но не даём
-        // готовить, разливать или занимать даже тот котёл, который уже пуст.
-        internal void BeginDrain()
-        {
-            if (Draining) return;
-            Draining = true;
-            _soupHome = _soup.transform.localPosition;
-            _soupScale = _soup.transform.localScale;
-            _floatersHome = _floaters.localPosition;
-            _floatersScale = _floaters.localScale;
-            _floatersRotation = _floaters.localRotation;
-            _soup.enabled = State != SoupState.Empty;
-            _steam.gameObject.SetActive(false);
-            _bubbles.gameObject.SetActive(false);
-            _stirRoot.gameObject.SetActive(false);
-            _icons.gameObject.SetActive(false);
-        }
-
-        internal void DrainTo(float amount)
-        {
-            if (!Draining || State == SoupState.Empty) return;
-            var drop = Vector3.down * (.30f * amount);
-            // Сначала уходит уровень, затем у дна сужается воронка.
-            float width = 1f - .96f * amount * amount;
-            _soup.transform.localPosition = _soupHome + drop;
-            _soup.transform.localScale = _soupScale * width;
-            _floaters.localPosition = _floatersHome + drop;
-            _floaters.localScale = _floatersScale * width;
-            _floaters.localRotation = Quaternion.AngleAxis(-145f * amount, Vector3.up) * _floatersRotation;
-        }
-
-        internal void EndDrain()
-        {
-            if (!Draining) return;
+            if (State == SoupState.Empty) return;
+            if (State == SoupState.Cooking || State == SoupState.Water) Hints.Show("Котёл слит, продукты потеряны", HintPri.Action);
             Reset(SoupState.Empty);
-            _soup.enabled = false;
-            _soup.transform.localPosition = _soupHome;
-            _soup.transform.localScale = _soupScale;
-            _floaters.SetLocalPositionAndRotation(_floatersHome, _floatersRotation);
-            _floaters.localScale = _floatersScale;
-            ClearFloaters();
-            Draining = false;
-        }
-
-        void ClearFloaters()
-        {
-            for (int i = _floaters.childCount - 1; i >= 0; i--)
-            {
-                var child = _floaters.GetChild(i);
-                child.gameObject.SetActive(false);
-                child.SetParent(null);
-                Destroy(child.gameObject);
-            }
-            _shownFloaters.Clear();
-            _starterFloaters = false;
         }
 
         void AddSpice(Spice s)
         {
-            if (Draining) return;
             if (State != SoupState.Cooking && State != SoupState.Water) { Hints.Show("Специи — во время варки", HintPri.Error); return; }
             _spices.TryGetValue(s, out var n);
             _spices[s] = n + 1;
@@ -442,9 +341,8 @@ namespace Podz
         public void OnIngredient(Ingredient ing)
         {
             if (ing == null || ing.IsHeld || ing.Despawning) return;
-            if (Draining) { Bounce(ing); Hints.Show("Идёт слив. Продукт на столе разлива", HintPri.Action); return; }
             if (ing.Spoiled) { Hints.Show($"{Items.Name(ing.Id)}: {(ing.Dropped ? "упал на пол" : "сгорел")} — в котёл нельзя! {TrashBin.Tip}", HintPri.Error, 4f); KitchenCoach.Forbid("В котёл нельзя: продукт упал/испорчен — в урну"); Bounce(ing); return; }
-            if (State == SoupState.Empty) { Hints.Show("Нужна вода: кувшин → левый кран «Вода» → котёл", HintPri.Error); KitchenCoach.Forbid("Сначала налей воду из кувшина"); Bounce(ing); return; }
+            if (State == SoupState.Empty) { Hints.Show("Сначала налей воду (кнопка «Вода»)", HintPri.Error); KitchenCoach.Forbid("Сначала налей воду — кнопка «Вода»"); Bounce(ing); return; }
             if (State != SoupState.Water) { Hints.Show("Котёл занят — слей или дождись готовности", HintPri.Error); Bounce(ing); return; }
             var id = ing.Id;
             bool ok = ing.Prepared;
@@ -503,14 +401,13 @@ namespace Podz
             State = SoupState.Ruined;
             DragonAdventure.Spoil(_contents.Count);
             SetContent(new Color(0.35f, 0.38f, 0.25f), 0.1f);
-            Hints.Show($"Суп испорчен: {why}. Рычаг на стене опустошит оба котла", HintPri.Error, 4f);
+            Hints.Show($"Суп испорчен: {why}. Нажми «Слить»", HintPri.Error, 4f);
         }
 
         /// <summary>Один круг половником (ПК: E по котлу с половником в руке).</summary>
         public void StirOnce()
         {
-            if (Draining || State != SoupState.Cooking) return;
-            if (CurrentHeat == 0) { Hints.Show("Огонь погас. Подложи полено", HintPri.Action); return; }
+            if (State != SoupState.Cooking) return;
             if (_stage < 2) { Hints.Show("В этом рецепте мешать не нужно — просто жди", HintPri.Action, 1.5f); return; }
             if (DTime.Now < _stirWindowUntil) { _stirs++; if (_stirs >= StirsNeeded) { _stirWindowUntil = 0; _stirAt = DTime.Now + 8f; Hints.Good($"Помешано {_stirs}/{StirsNeeded} — отлично!"); } else Hints.Show($"Помешано {_stirs}/{StirsNeeded}", HintPri.Action, 1f); }
             else Hints.Show("Сейчас мешать не нужно — жди сигнала «Мешать»", HintPri.Action, 1.5f);
@@ -520,20 +417,14 @@ namespace Podz
         {
             if (DungeonManager.I != null && DungeonManager.I.InDungeon) return;
             float dt = DTime.Delta;
-            int heat = CurrentHeat;
-            if (!Draining && dt > 0 && State == SoupState.Cooking && Recipe != null)
+            var kitchen = Kitchen.I;
+            int heat = kitchen != null && _stage >= 2 ? kitchen.Hearth.Heat : 2;
+            if (dt > 0 && State == SoupState.Cooking && Recipe != null)
             {
-                _progress += dt * Hearth.Mul(heat);
-                if (heat == 0)
+                _progress += dt * (_stage >= 2 ? Hearth.Mul(heat) : 1f);
+                if (_stage >= 2)
                 {
-                    // Пустая топка останавливает и варку, и отсчёт до помешивания.
-                    _stirAt += dt;
-                    if (_stirWindowUntil > 0) _stirWindowUntil += dt;
-                    _hasLastAngle = false;
-                }
-                else if (_stage >= 2)
-                {
-                    if (!_heatWarned && heat != Recipe.Heat && _progress > 2f) { _heatWarned = true; _errors++; Hints.Show($"Жар не тот: нужен {Recipes.HeatName(Recipe.Heat)} (−★)", HintPri.Error); }
+                    if (!_heatWarned && heat > 0 && heat != Recipe.Heat && _progress > 2f) { _heatWarned = true; _errors++; Hints.Show($"Жар не тот: нужен {Recipes.HeatName(Recipe.Heat)} (−★)", HintPri.Error); }
                     StirLogic(heat);
                 }
                 if (State == SoupState.Cooking && _progress >= Recipe.CookTime) Finish();
@@ -583,7 +474,8 @@ namespace Podz
             for (int i = 0; same && i < want; i++) if (_shownFloaters[i] != _contents[i]) same = false;
             if (!same)
             {
-                ClearFloaters();
+                for (int k = _floaters.childCount - 1; k >= 0; k--) { var ch = _floaters.GetChild(k); ch.SetParent(null); Destroy(ch.gameObject); }
+                _shownFloaters.Clear();
                 _starterFloaters = starter;
                 if (starter)
                 {
@@ -606,7 +498,7 @@ namespace Podz
                 ch.Rotate(0, (_starterFloaters ? 4f : 20f) * Time.deltaTime, 0, Space.Self);
             }
             // пар и пузыри: при воде на огне и при варке
-            bool hot = !Draining && hasLiquid && heat > 0 && State != SoupState.Ruined;
+            bool hot = hasLiquid && heat > 0 && State != SoupState.Ruined;
             if (_steam.gameObject.activeSelf != hot) _steam.gameObject.SetActive(hot);
             bool boil = hot && (State == SoupState.Cooking || State == SoupState.Water || State == SoupState.Ready);
             if (_bubbles.gameObject.activeSelf != boil) _bubbles.gameObject.SetActive(boil);
@@ -631,13 +523,13 @@ namespace Podz
             bool mine = LabelOwner() == this && !(DungeonManager.I != null && DungeonManager.I.InDungeon);
             if (_label.gameObject.activeSelf != mine) _label.gameObject.SetActive(mine);
             UpdateStirPanel(P, mine);
-            if (_icons.gameObject.activeSelf != (mine && !Draining)) _icons.gameObject.SetActive(mine && !Draining);
+            if (_icons.gameObject.activeSelf != mine) _icons.gameObject.SetActive(mine);
             if (!mine || P == null) return;
             Prim.FaceTo(_label.transform, P.HeadPos);
             Prim.FaceTo(_icons, P.HeadPos);
             _label.text = LabelText(heat);
             _label.characterSize = (State == SoupState.Ready ? .045f : .075f) * 10f / 64f;
-            if (!Draining) UpdateIcons();
+            UpdateIcons();
         }
 
         /// <summary>К3: «Мешать — E» крупно и полоска «Помешано N/2» над котлом, пока открыто окно «Мешай!» (не отключается клавишей H — это часть котла).</summary>
@@ -707,7 +599,7 @@ namespace Podz
                 if (_stirWindowUntil > 0 && DTime.Now > _stirWindowUntil)
                 {
                     _stirWindowUntil = 0; _stirAt = DTime.Now + 8f;
-                    if (heat >= 3) { State = SoupState.Burnt; DragonAdventure.Spoil(_contents.Count); SetContent(new Color(0.05f, 0.04f, 0.03f), 0f); Hints.Show("Пригорело! Рычаг на стене опустошит оба котла", HintPri.Error, 4f); return; }
+                    if (heat >= 3) { State = SoupState.Burnt; DragonAdventure.Spoil(_contents.Count); SetContent(new Color(0.05f, 0.04f, 0.03f), 0f); Hints.Show("Пригорело! Сильный жар без помешивания. «Слить»", HintPri.Error, 4f); return; }
                     _errors++;
                     Hints.Show("Не помешал (−★)", HintPri.Error);
                 }
@@ -731,56 +623,41 @@ namespace Podz
             Portions = BatchPortions; // объём котла, независимо от заказов: 3 / 1
             Sfx.Play(SfxId.Ding, transform.position, .6f);
             SetContent(Recipe.SoupColor, 0f);
-            Hints.Show($"Готово: {Recipe.Name} {new string('★', Stars)}{(_oversalted ? " (пересолено)" : "")} · {Guide.BowlHint()}", HintPri.Window, 4f);
+            Hints.Show($"Готово: {Recipe.Name} {new string('★', Stars)}{(_oversalted ? " (пересолено)" : "")} — «Разлить»", HintPri.Window, 4f);
         }
 
-        internal bool ReadyToScoop => isActiveAndEnabled && !Draining &&
-            State == SoupState.Ready && Portions > 0 && Recipe != null;
-
-        internal bool CanScoop()
+        void Serve()
         {
-            if (ReadyToScoop) return true;
-            var reason = Draining ? "Идёт слив обоих котлов" :
-                State == SoupState.Cooking ? "Суп ещё варится" : "Сначала свари суп";
-            Hints.Show(reason, HintPri.Action);
-            return false;
-        }
-
-        internal bool TryScoop(Bowl bowl)
-        {
-            if (DTime.Paused || bowl == null || !CanScoop() ||
-                !bowl.Fill(Recipe, Stars, _oversalted || _unwashed)) return false;
+            if (State != SoupState.Ready || Portions <= 0) { Hints.Show(State == SoupState.Cooking ? "Ещё варится" : "Нечего разливать", HintPri.Error); KitchenCoach.Forbid(State == SoupState.Cooking ? "Рано разливать — суп ещё варится" : "Нечего разливать — сначала свари суп"); return; }
+            var pos = _serveSpot != null ? _serveSpot.position : transform.position + Vector3.up;
+            // Стол разлива всего 0.5 × 0.5 м: второй ряд прежней сетки был уже за краем.
+            // Не тратим порцию и не создаём новую миску поверх оставленной.
+            foreach (var existing in Bowl.All)
+                if (existing != null && Vector3.Distance(existing.transform.position, pos) < .3f)
+                { Hints.Show("Забери миску со стола разлива — затем разлей следующую порцию", HintPri.Action); return; }
+            var bowl = Bowl.Spawn(Recipe, Stars, _oversalted || _unwashed, pos);
+            if (bowl == null) return;
+            Hints.Good("Суп разлит! Миску — на окно раздачи");
             Portions--;
-            if (Portions == 0) Reset(SoupState.Empty);
-            Sfx.Play(SfxId.Pour, MouthPosition, .6f);
-            InteractionFeedback.Emit(MouthPosition, bowl.Holder, true);
-            Hints.Good("Суп в миске! Поставь её под номером стола на окне раздачи");
-            return true;
+            if (Portions <= 0) Reset(SoupState.Empty);
         }
 
-        // И служебный вход идёт через обычное действие, без выдачи порции в обход миски.
-        public void ServePortion()
-        {
-            if (Bowl.Clean != null && Bowl.Clean.IsHeld) Bowl.Clean.BeginScoop(this);
-            else Hints.Show(Guide.BowlHint(), HintPri.Action);
-        }
+        public void ServePortion() => Serve();
 
         string LabelText(int heat)
         {
-            if (Draining) return "Идёт слив обоих котлов";
             string fire = $"  · жар {heat}/3";
             switch (State)
             {
-                case SoupState.Empty: return "Пусто · нужна вода" + fire;
+                case SoupState.Empty: return "Котёл пуст → «Вода»" + fire;
                 case SoupState.Water: return $"Вода · в котле {_contents.Count}" + fire;
                 case SoupState.Cooking:
-                    if (heat == 0) return "Варка на паузе · положи полено в топку";
                     string stir = !NeedsStir ? "\nМешать не нужно — жди" : _stirWindowUntil > 0 ? $"\nМЕШАЙ! {_stirs}/{StirsNeeded} ({_stirWindowUntil - DTime.Now:0} с)" : "\nМешать — по сигналу";
                     string sp = _stage >= 3 ? $"\nСпеции: {SpicesNow()}" : "";
                     return $"{Recipe.Name}: {Mathf.Clamp01(_progress / Recipe.CookTime) * 100:0}%{fire}{stir}{sp}";
                 case SoupState.Ready: return $"Готово: {Recipe.Name} {new string('★', Stars)} ×{Portions}";
-                case SoupState.Ruined: return "Испорчено · рычаг слива обоих котлов на стене";
-                default: return "Пригорело · рычаг слива обоих котлов на стене";
+                case SoupState.Ruined: return "Испорчено — «Слить»";
+                default: return "Пригорело — «Слить»";
             }
         }
 

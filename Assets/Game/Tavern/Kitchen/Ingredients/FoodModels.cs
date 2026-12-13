@@ -101,23 +101,6 @@ namespace Podz
         {
             var root = new GameObject("Pieces_" + id).transform;
             root.SetParent(parent, false);
-            if (id == ItemId.MushroomLegs)
-            {
-                // A warm skin around each pale cross-section. The original ingredient still
-                // owns the single collider and can be picked up as one portion.
-                float diameter = size * (pieces <= 3 ? .34f : .29f);
-                float thickness = size * (pieces <= 3 ? .16f : .09f);
-                for (int i = 0; i < pieces; ++i)
-                {
-                    float angle = (i + .25f) * 2f * Mathf.PI / pieces;
-                    var at = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.32f * size);
-                    var slice = Prim.Cyl("MushroomSlice", root, at + Vector3.up * (thickness * .5f),
-                        new Vector3(diameter, thickness, diameter), new Color(.70f, .50f, .30f));
-                    Prim.Cyl("CutFace", slice.transform, Vector3.up * (thickness * .5f),
-                        new Vector3(diameter * .81f, size * .014f, diameter * .81f), new Color(.99f, .90f, .70f));
-                }
-                return root;
-            }
             var c = Items.Get(id).Color;
             var rnd = new System.Random((int)id * 31 + pieces);
             for (int i = 0; i < pieces; i++)
@@ -141,7 +124,7 @@ namespace Podz
         public static string SourceText(ItemId id)
         {
             var k = Source(id);
-            if (k == null) return Fridge.Infinite(id) ? "кладовая (сколько угодно)" : "кладовая";
+            if (k == null) return "кладовая (сколько угодно)";
             var info = Bestiary.Get(k.Value);
             return $"{info.Name}, этаж {info.Floor}";
         }

@@ -113,7 +113,7 @@ namespace Podz
         public static bool HasIngredients(Recipe r)
         {
             var need = new Dictionary<ItemId, int>();
-            foreach (var i in r.Items) { if (Fridge.Infinite(i)) continue; need.TryGetValue(i, out var n); need[i] = n + 1; }
+            foreach (var i in r.Items) { if (!Items.Get(i).Monster) continue; need.TryGetValue(i, out var n); need[i] = n + 1; }
             foreach (var kv in need) if (Inventory.Fridge.Count(kv.Key) < kv.Value) return false;
             return true;
         }
@@ -124,7 +124,7 @@ namespace Podz
             foreach (var bowl in Bowl.All) if (bowl != null && bowl.Recipe == r && bowl.Courier == null && bowl.ServedTo == null) return "";
             foreach (var pot in Cauldron.All) if (pot != null && pot.Recipe == r && (pot.State == SoupState.Cooking || pot.State == SoupState.Ready)) return "";
             var need = new Dictionary<ItemId, int>();
-            foreach (var id in r.Items) if (!Fridge.Infinite(id)) { need.TryGetValue(id, out var n); need[id] = n + 1; }
+            foreach (var id in r.Items) if (Items.Get(id).Monster) { need.TryGetValue(id, out var n); need[id] = n + 1; }
             var missing = new List<string>();
             foreach (var kv in need)
             {

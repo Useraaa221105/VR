@@ -27,9 +27,9 @@ namespace Podz
         {
             { ItemId.SlimeJelly,   new ItemInfo { Name = "Желе слайма",       Color = new Color(0.3f, 0.95f, 0.4f), Prep = PrepKind.Knife,  Hits = 2, Monster = true, PrepText = "нарезать кубиками (2 реза ножом)" } },
             { ItemId.MushroomLegs, new ItemInfo { Name = "Ножки гриба",       Color = new Color(0.95f, 0.85f, 0.65f), Prep = PrepKind.Knife, Hits = 2, Monster = true, PrepText = "нарезать кольцами (2 реза ножом)" } },
-            { ItemId.MandrakeRoot, new ItemInfo { Name = "Корень мандрагоры", Color = new Color(0.8f, 0.6f, 0.35f), Prep = PrepKind.WashThenKnife, Hits = 3, Monster = true, PrepText = "1 с под краном «Вода», затем 3 реза" } },
+            { ItemId.MandrakeRoot, new ItemInfo { Name = "Корень мандрагоры", Color = new Color(0.8f, 0.6f, 0.35f), Prep = PrepKind.WashThenKnife, Hits = 3, Monster = true, PrepText = "помыть в мойке, затем 3 реза" } },
             { ItemId.BasiliskMeat, new ItemInfo { Name = "Мясо василиска",    Color = new Color(0.95f, 0.75f, 0.55f), Prep = PrepKind.Cleaver, Hits = 3, Monster = true, PrepText = "порубить тесаком (3 удара)" } },
-            { ItemId.ShellfishMeat,new ItemInfo { Name = "Мясо моллюсков",    Color = new Color(0.75f, 0.85f, 0.9f), Prep = PrepKind.WashOnly, Hits = 0, Monster = true, PrepText = "промыть 1 с под краном «Вода»" } },
+            { ItemId.ShellfishMeat,new ItemInfo { Name = "Мясо моллюсков",    Color = new Color(0.75f, 0.85f, 0.9f), Prep = PrepKind.WashOnly, Hits = 0, Monster = true, PrepText = "промыть в мойке" } },
             { ItemId.MimicMeat,    new ItemInfo { Name = "Мясо мимика",       Color = new Color(1f, 0.55f, 0.45f), Prep = PrepKind.Hammer, Hits = 2, Monster = true, PrepText = "расколоть панцирь (2 удара молотком)" } },
             { ItemId.DragonMeat,   new ItemInfo { Name = "Драконье мясо",     Color = new Color(0.85f, 0.15f, 0.1f), Prep = PrepKind.Grill, Hits = 0, Monster = true, PrepText = "обжарить на гриле (4 с)" } },
             { ItemId.Cabbage,      new ItemInfo { Name = "Капуста",           Color = new Color(0.55f, 0.85f, 0.4f), Prep = PrepKind.Knife, Hits = 3, PrepText = "нашинковать (3 реза)" } },

@@ -10,7 +10,6 @@ namespace Podz
         Vector3 _home;
         [SerializeField] Transform _carry;
         [SerializeField, Min(.01f)] float Speed = 2.5f, DeliveryTime = 3f;
-        CourierLook _look;
 
         public static Toby Create(Vector3 home)
         {
@@ -20,12 +19,9 @@ namespace Podz
                 var saved = Instantiate(prefab, home, Quaternion.identity);
                 saved._home = home;
                 SavedDungeonAssets.RestoreText(saved.gameObject);
-                saved.InstallLook();
                 return saved;
             }
-            var fallback = NewVisual(home);
-            fallback.InstallLook();
-            return fallback;
+            return NewVisual(home);
         }
 
 #if UNITY_EDITOR
@@ -42,119 +38,6 @@ namespace Podz
             t._carry = new GameObject("CarryPoint").transform;
             t._carry.SetParent(go.transform, false); t._carry.localPosition = new Vector3(0, .95f, .3f);
             return t;
-        }
-
-        // The former visual and metadata stay as fallback for the original prefab.
-        void InstallLook()
-        {
-            var model = Resources.Load<GameObject>("PodzVisitorArt/TobyCourier");
-            if (model == null) return;
-            var art = new GameObject("TobyModel").transform;
-            art.SetParent(transform, false);
-            var instance = Instantiate(model, art, false);
-            if (instance.GetComponentInChildren<MeshRenderer>(true) == null)
-            {
-                Destroy(art.gameObject);
-                return;
-            }
-
-            KitchenArt.PrepareModel(instance);
-            foreach (var part in new[] { "Body", "Head" })
-            {
-                var old = transform.Find(part);
-                if (old != null)
-                    foreach (var renderer in old.GetComponentsInChildren<MeshRenderer>(true))
-                        renderer.enabled = false;
-            }
-            _look = new CourierLook(transform, art, _carry);
-        }
-
-        void LateUpdate()
-        {
-            if (_look != null) _look.Step(DTime.Delta);
-        }
-
-        sealed class CourierLook
-        {
-            readonly Transform _owner, _art, _tray, _socket, _carry;
-            readonly Pivot _legL, _legR, _armL, _armR, _head;
-            Vector3 _last;
-            float _phase, _stride, _carryBlend, _breath;
-
-            readonly struct Pivot
-            {
-                readonly Transform _node;
-                readonly Quaternion _rest;
-                readonly Vector3 _side;
-
-                internal Pivot(Transform node, Transform owner)
-                {
-                    _node = node;
-                    _rest = node != null ? node.localRotation : Quaternion.identity;
-                    _side = node != null ? node.parent.InverseTransformDirection(owner.right) : Vector3.right;
-                }
-
-                internal void Pitch(float degrees)
-                {
-                    if (_node != null) _node.localRotation = Quaternion.AngleAxis(degrees, _side) * _rest;
-                }
-            }
-
-            static Transform Find(Transform root, string name)
-            {
-                if (root.name == name) return root;
-                foreach (Transform child in root)
-                {
-                    var found = Find(child, name);
-                    if (found != null) return found;
-                }
-                return null;
-            }
-
-            internal CourierLook(Transform owner, Transform art, Transform carry)
-            {
-                _owner = owner;
-                _art = art;
-                _carry = carry;
-                _last = owner.position;
-                _legL = new Pivot(Find(art, "LegL"), owner);
-                _legR = new Pivot(Find(art, "LegR"), owner);
-                _armL = new Pivot(Find(art, "ArmL"), owner);
-                _armR = new Pivot(Find(art, "ArmR"), owner);
-                _head = new Pivot(Find(art, "Head"), owner);
-                _tray = Find(art, "TrayPivot");
-                _socket = Find(art, "CarrySocket");
-                Step(0);
-            }
-
-            internal void Step(float dt)
-            {
-                Vector3 delta = _owner.position - _last;
-                _last = _owner.position;
-                delta.y = 0;
-                float distance = delta.magnitude;
-                if (distance > .40f) distance = 0; // a day reset is not a footstep
-                bool loaded = _carry.childCount != 0;
-                _carryBlend = Mathf.MoveTowards(_carryBlend, loaded ? 1f : 0f, dt * 13f);
-                if (_tray != null && _tray.gameObject.activeSelf != loaded) _tray.gameObject.SetActive(loaded);
-                _stride = Mathf.MoveTowards(_stride, distance > .001f ? 1f : 0f, dt * 8f);
-                _phase = Mathf.Repeat(_phase + distance * (Mathf.PI * 2f / .82f), Mathf.PI * 2f);
-                _breath = Mathf.Repeat(_breath + dt * 2.1f, Mathf.PI * 2f);
-
-                float swing = Mathf.Sin(_phase) * _stride;
-                _legL.Pitch(swing * 25f);
-                _legR.Pitch(-swing * 25f);
-                _armL.Pitch((52f - swing * 13f) * (1f - _carryBlend));
-                _armR.Pitch((52f + swing * 13f) * (1f - _carryBlend));
-                _head.Pitch(Mathf.Sin(_breath) * 1.6f - swing * 1.4f);
-                float bounce = (.5f - .5f * Mathf.Cos(_phase * 2f)) * _stride;
-                _art.localPosition = Vector3.up * (bounce * Mathf.Lerp(.022f, .009f, _carryBlend));
-
-                // A real Bowl keeps its original unit-scale parent, colliders and reservation.
-                // Use the authored socket only for position so the soup always stays level.
-                if (_socket != null && _carry.parent != null)
-                    _carry.localPosition = _carry.parent.InverseTransformPoint(_socket.position);
-            }
         }
 
         public bool Deliver(Guest g, Bowl b)

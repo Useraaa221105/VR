@@ -58,8 +58,6 @@ namespace Podz
             if (saved) SavedDungeonAssets.RestoreText(go);
             foreach (var label in go.GetComponentsInChildren<TextMesh>(true))
             {
-                if (label.text.StartsWith("КЛАДОВАЯ") && GameFlow.I?.Save?.finiteVegetables == true)
-                    label.text = "КЛАДОВАЯ — овощи";
                 if (label.text.StartsWith("Смотри на «Взять»"))
                     label.text = ControlHints.ForMode("Наведи прицел на «Взять»\nи нажми E.", "Наведи луч на «Взять»\nи нажми Trigger.");
                 if (label.text.StartsWith("Закрыть: Enter"))
@@ -90,14 +88,14 @@ namespace Podz
             var root = transform;
             Prim.Cube("Frame", root, new Vector3(0, 0, 0.03f), new Vector3(1.86f, 1.16f, 0.02f), new Color(0.45f, 0.75f, 0.9f), false);
             Prim.Cube("Panel", root, new Vector3(0, 0, 0.018f), new Vector3(1.82f, 1.12f, 0.02f), new Color(0.06f, 0.1f, 0.13f), false);
-            _header = T(root, 0, 0.54f, "ЛЕДНИК — продукты", 0.065f, new Color(0.7f, 0.95f, 1f), TextAnchor.UpperCenter);
+            _header = T(root, 0, 0.54f, "ЛЕДНИК — вся добыча", 0.065f, new Color(0.7f, 0.95f, 1f), TextAnchor.UpperCenter);
             _header.fontStyle = FontStyle.Bold;
             T(root, -0.86f, 0.455f, "ДОБЫЧА ИЗ ПОДЗЕМЕЛЬЯ", 0.032f, new Color(1f, 0.85f, 0.4f));
             T(root, 0.3f, 0.455f, "КЛАДОВАЯ (сколько угодно)", 0.032f, new Color(1f, 0.85f, 0.4f));
             for (int i = 0; i < Fridge.Order.Length; i++)
             {
                 var id = Fridge.Order[i];
-                bool veg = !Items.Get(id).Monster;
+                bool veg = Fridge.Infinite(id);
                 float x = veg ? 0.3f : -0.86f;
                 int row = veg ? i - 7 : i;
                 float y = 0.40f - row * (veg ? 0.13f : 0.128f);
@@ -105,7 +103,7 @@ namespace Podz
             }
             // подсказки
             T(root, 0.3f, -0.17f, "КАК ВЗЯТЬ:", 0.03f, new Color(0.5f, 1f, 0.6f));
-            T(root, 0.3f, -0.21f, "Смотри на «Взять» и жми E —\nпродукт окажется в руке\n(если в руке инструмент — на столе у доски).\nVR: поднеси руку к полке и сожми grip.\nЕсли запаса нет, взять продукт нельзя.", 0.025f, Color.white);
+            T(root, 0.3f, -0.21f, "Смотри на «Взять» и жми E —\nпродукт окажется в руке\n(если в руке инструмент — на столе у доски).\nVR: поднеси руку к полке и сожми grip.\nПустая ячейка подскажет, кого добыть.", 0.025f, Color.white);
             _close = Pressable.Create("Закрыть", root, new Vector3(0.6f, -0.49f, -0.01f), new Color(0.45f, 0.3f, 0.3f), Close, new Vector3(0.3f, 0.08f, 0.03f), 0.026f);
             _close.transform.localRotation = Quaternion.identity;
             T(root, 0, -0.52f, "Закрыть: Enter / Пробел / отойти (VR: A/X)", 0.024f, new Color(1, 1, 1, 0.6f), TextAnchor.UpperCenter);
@@ -140,32 +138,23 @@ namespace Podz
             _buttons.Add(b);
         }
 
-        int _total = -1;
-        void RefreshHeader()
-        {
-            int total = Inventory.Fridge.Total;
-            if (_total == total) return;
-            _total = total;
-            _header.text = $"ЛЕДНИК — продукты ({total} шт.)";
-        }
-
         void Bind()
         {
             _close.OnPress = Close;
-            RefreshHeader();
+            _header.text = $"ЛЕДНИК — вся добыча ({Inventory.Fridge.Total} шт.)";
             var text = new System.Text.StringBuilder().AppendLine(_header.text);
             for (int i = 0; i < Fridge.Order.Length; i++)
             {
                 var id = Fridge.Order[i];
                 var info = Items.Get(id);
                 int n = Fridge.Count(id);
-                bool infinite = Fridge.Infinite(id);
+                bool veg = Fridge.Infinite(id);
                 var button = _buttons[i];
                 var count = _countLabels[i];
                 _btns[id] = button;
                 _counts[id] = count;
                 button.OnPress = () => TakeRow(id);
-                if (!infinite)
+                if (!veg)
                 {
                     count.text = $"×{n}";
                     count.color = n > 0 ? new Color(0.55f, 1f, 0.6f) : new Color(1f, 0.45f, 0.4f);
@@ -178,9 +167,9 @@ namespace Podz
                     button.SetInteractable(n > 0);
                 }
                 var dishes = FoodModels.Dishes(id);
-                string source = !info.Monster ? "" : $"из: {FoodModels.SourceText(id)}";
+                string source = veg ? "" : $"из: {FoodModels.SourceText(id)}";
                 string dish = dishes.Count > 0 ? "блюда: " + string.Join(", ", dishes) : "";
-                text.AppendLine($"{info.Name} {(infinite ? "∞" : "×" + n)} | {source} | {dish} | {info.PrepText}");
+                text.AppendLine($"{info.Name} {(veg ? "∞" : "×" + n)} | {source} | {dish} | {info.PrepText}");
             }
             LastText = text.ToString();
         }
@@ -196,7 +185,6 @@ namespace Podz
         void Update()
         {
             foreach (var t in _spin) if (t != null) t.Rotate(0, 40f * Time.unscaledDeltaTime, 0, Space.Self);
-            RefreshHeader();
             foreach (var kv in _counts)
             {
                 if (Fridge.Infinite(kv.Key)) continue;

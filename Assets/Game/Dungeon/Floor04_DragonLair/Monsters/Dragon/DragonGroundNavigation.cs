@@ -202,3 +202,4 @@ namespace Podz
         public void Reset() { remaining=0;refresh=0;Mode="idle";Target=owner.position; }
     }
 }
+

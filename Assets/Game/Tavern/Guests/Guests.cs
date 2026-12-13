@@ -1,10 +1,10 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
 namespace Podz
 {
-    public enum GuestType { Miner, Elf, Knight, Critic, VIP, King, Orc, Goblin, Witch, Pirate, Bard, Scout }
+    public enum GuestType { Miner, Elf, Knight, Critic, VIP, King }
 
     /// <summary>
     /// Гости и Тоби. Гость: Вход → Заказ (2 с) → Ждёт (терпение) → Несут → Ест 5 с → Платит/Злой → Уходит → Destroy.
@@ -18,8 +18,6 @@ namespace Podz
         public bool KingSpawned;
         float _nextSpawn, _bowlSeenAt = -1;
         Toby _toby;
-        readonly GuestType[] _ordinary = { GuestType.Witch, GuestType.Pirate, GuestType.Miner, GuestType.Bard, GuestType.Elf, GuestType.Scout, GuestType.Orc, GuestType.Goblin };
-        int _ordinaryIndex;
         public string DeliveryStatus(Guest g) => _toby != null ? _toby.StatusFor(g) : "ждёт";
 
         void Awake() { I = this; }
@@ -71,9 +69,7 @@ namespace Podz
             {
                 Vector2 iv = Stage == 1 ? new Vector2(20, 25) : Stage == 2 ? new Vector2(14, 18) : new Vector2(12, 15);
                 _nextSpawn = DTime.Now + Random.Range(iv.x, iv.y);
-                var type = PickType();
-                if (TrySpawn(type) && type == _ordinary[_ordinaryIndex])
-                    _ordinaryIndex = (_ordinaryIndex + 1) % _ordinary.Length;
+                TrySpawn(PickType());
             }
             if (gf.State == DayState.Open && !KingSpawned && gf.Save.dragonDefeated && Stage >= 3 && VipServed >= 3)
             {
@@ -95,7 +91,7 @@ namespace Podz
             if (Stage >= 3 && gf.Save.dragonDefeated && r < 0.3f) return GuestType.VIP;
             if (Stage >= 3 && r < 0.45f) return GuestType.Critic;
             if (Stage >= 2 && r < 0.6f) return GuestType.Knight;
-            return _ordinary[_ordinaryIndex];
+            return Random.value < 0.5f ? GuestType.Miner : GuestType.Elf;
         }
 
         bool TrySpawn(GuestType type)
