@@ -108,6 +108,7 @@ namespace Podz
                         view.EdgeProbeNormals.Add(span.Out);
                         view.EdgeLength += Vector3.Distance(pa, pb);
 
+                        if(floor==1) { if(filter.name=="OrganicRockWalls" && IsLakeSection(_world.InverseTransformPoint(owner.position)+Vector3.forward*2f)) CaveRim(a,b,outward); continue; }
                         var tone = floor == 1 ? new Color(.125f, .196f, .154f) : floor == 2 ? new Color(.27f, .235f, .146f) :
                             floor == 3 ? new Color(.216f, .192f, .168f) : new Color(.195f, .136f, .108f);
                         var y = (a+b)*.5f;
@@ -175,6 +176,9 @@ namespace Podz
 
             internal void IntegrateTerrain(int floor)
             {
+                // The lake overlaps below the original playable shell; its own shelves replace
+                // the large disconnected foundations on the first floor only.
+                if(floor==1)return;
                 int saved = _surfaceStyle; _surfaceStyle = floor <= 2 ? 2 : 1;
                 var soil = floor == 1 ? new Color(.108f,.159f,.132f) : floor == 2 ? new Color(.181f,.217f,.119f) :
                     floor == 3 ? new Color(.183f,.163f,.146f) : new Color(.147f,.107f,.101f);

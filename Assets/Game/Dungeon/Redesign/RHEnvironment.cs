@@ -16,7 +16,7 @@ namespace Podz
             try {
                 var b=new Backdrop(world,host.transform,layout,floor,eye);
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
-                if(floor==1) Cave(b); else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
+                if(floor==1) FloodedCave(b); else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
                 b.IntegrateTerrain(floor); b.BuildNear(floor,view); b.Flush(view);
                 view.Level=floor; view.Switch(true);
                 return view;
@@ -54,6 +54,7 @@ namespace Podz
             sealed class Chunk {
                 internal List<Vector3> V=new List<Vector3>();
                 internal List<Color> C=new List<Color>();
+                internal List<Vector3> N=new List<Vector3>();
             }
             Chunk At(Vector3 point) {
                 var k=new Vector2Int(Mathf.FloorToInt(point.x/25),Mathf.FloorToInt(point.z/25));
@@ -61,11 +62,28 @@ namespace Podz
                 return c;
             }
             void Tri(Vector3 a,Vector3 b,Vector3 c,Color color) {
-                if(Vector3.Cross(b-a,c-a).sqrMagnitude<1e-10f)return;
+                var normal=Vector3.Cross(b-a,c-a);
+                if(normal.sqrMagnitude<1e-10f)return;
                 var o=At((a+b+c)/3);
                 if(_surfaceStyle==4) color *= .59f;
                 color.a = _surfaceStyle == 1 || _surfaceStyle == 4 ? .18f : _surfaceStyle == 2 ? .42f : _surfaceStyle == 3 ? .66f : 1f;
+                normal.Normalize();
                 o.V.Add(a);o.V.Add(b);o.V.Add(c);o.C.Add(color);o.C.Add(color);o.C.Add(color);
+                o.N.Add(normal);o.N.Add(normal);o.N.Add(normal);
+            }
+            internal void CaveTriangle(Vector3 a,Vector3 b,Vector3 c,Vector3 na,Vector3 nb,Vector3 nc,Color ca,Color cb,Color cc) {
+                var face=Vector3.Cross(b-a,c-a);
+                if(face.sqrMagnitude<1e-10f)return;
+                face.Normalize();
+                Vector3 Orient(Vector3 v)=>v.sqrMagnitude<.01f?face:(Vector3.Dot(v,face)<0?-v:v);
+                var o=At((a+b+c)/3);
+                o.V.Add(a);o.V.Add(b);o.V.Add(c);o.C.Add(ca);o.C.Add(cb);o.C.Add(cc);
+                o.N.Add(Orient(na));o.N.Add(Orient(nb));o.N.Add(Orient(nc));
+            }
+            internal void CaveWater(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color color,float role) {
+                color.a=role;
+                CaveTriangle(a,b,c,Vector3.zero,Vector3.zero,Vector3.zero,color,color,color);
+                CaveTriangle(a,c,d,Vector3.zero,Vector3.zero,Vector3.zero,color,color,color);
             }
             internal void Quad(Vector3 a,Vector3 c,Vector3 d,Vector3 e,Color color) { Tri(a,c,d,color);Tri(a,d,e,color); }
             internal void StrataBlock(Vector3 center,Vector3 size,Color color,float yaw) {
@@ -239,8 +257,15 @@ namespace Podz
                     bool pass=p.StartsWith("Corridor_")||p.StartsWith("FortressPassage_");
                     bool lair=p.StartsWith("DragonLair")||p.StartsWith("Lair")||p.StartsWith("Dungeon_L4")||p.StartsWith("Floor04");
                     bool keepFortRoom=room&&p.Contains("12x8") && (p.EndsWith("_7")||p.EndsWith("_C"));
+                    if(floor==1 && (name=="CaveStoneFloor"||name=="PassageFloor"||name=="PassageConnectedFloor"||
+                        name=="NaturalFracturedRock"||name=="IrregularShallowPool") &&
+                        RecastCaveStone(mf,name=="IrregularShallowPool"))
+                    {
+                        view.Hidden.Add(r);
+                        continue;
+                    }
                     bool wall=false,remove=false;
-                    if(floor==1) { wall=name=="OrganicRockWalls"||name=="NaturalPassageWallsAndRoof";remove=name=="ContinuousCaveVault"||(name=="AttachedNaturalRoot"&&r.bounds.min.y>_world.position.y+1.0f); }
+                    if(floor==1) { wall=name=="OrganicRockWalls"||name=="NaturalPassageWallsAndRoof"; remove=name=="ContinuousCaveVault"||SmallCaveProp(name); }
                     if(floor==2) { wall=name=="SolidMasonryWalls"||name=="PassageArchAndWalls";remove=name=="ClosedStoneBarrelVault"||name=="AncientVaultRibs"||name=="MergedAgedStoneCourses"; }
                     if(floor==3&&!keepFortRoom&&(room||pass)) { wall=name=="Wall"||name=="WallL"||name=="WallR";remove=name=="VaultStone"||name=="Ceiling"||name=="Lintel"; }
                     if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
@@ -252,14 +277,21 @@ namespace Podz
                            (floor==4&&(up.name=="CinderCrown_B1"||up.name.StartsWith("Своды большой пещеры")))) { remove=true;break; }
                     }
                     if(floor==4&&(mf.sharedMesh.name.StartsWith("DistantCliffs")||mf.sharedMesh.name=="Cavern"||mf.sharedMesh.name=="Скальные своды"||name=="Своды большой пещеры"||p=="Дальний уступ и сталактиты"))remove=true;
+                    if(floor==1 && name=="ContinuousCaveVault" && !IsLakeSection(_world.InverseTransformPoint(mf.transform.parent.position)+Vector3.forward*2f) && RecastCaveStone(mf,false)) { view.Hidden.Add(r); continue; }
                     if(wall){
-                        if(Naturalize(mf,floor,view)){view.Hidden.Add(r);walls++;}
+                        if(Naturalize(mf,floor,view)){
+                            if(floor==1 && (name=="NaturalPassageWallsAndRoof" ||
+                                !IsLakeSection(_world.InverseTransformPoint(mf.transform.parent.position)+Vector3.forward*2f)))
+                                if(!RecastCaveStone(mf,false)) { uncut++; continue; }
+                            view.Hidden.Add(r);walls++;
+                        }
                         else if(mf.sharedMesh.isReadable){int old=_surfaceStyle;_surfaceStyle=1;ReplaceBand(mf,floor);_surfaceStyle=old;view.Hidden.Add(r);fromCollider++;}
                         else uncut++;
                     }
                     else if(remove)view.Hidden.Add(r);
                 }
                 Debug.Log($"[Natural edges] floor={floor}, edges={view.EdgeProbePoints.Count}, meters={view.EdgeLength:0.0}, contourWalls={walls}, fallback={fromCollider}, unchanged={uncut}");
+                if(floor==1) CaveRoomAccents();
                 if(floor==4) {
                     var stone=new Color(.26f,.22f,.20f);var scorched=new Color(.16f,.14f,.14f);
                     for(int side=-1;side<=1;side+=2)
@@ -277,7 +309,7 @@ namespace Podz
                 foreach(var pair in _chunks) {
                     var ch=pair.Value;var mesh=new Mesh {name="Cavern cell "+pair.Key,indexFormat=ch.V.Count>=65536?IndexFormat.UInt32:IndexFormat.UInt16};
                     int[] ids=new int[ch.V.Count];for(int i=0;i<ids.Length;i++)ids[i]=i;
-                    mesh.SetVertices(ch.V);mesh.SetColors(ch.C);mesh.SetIndices(ids,MeshTopology.Triangles,0,true);mesh.RecalculateNormals();
+                    mesh.SetVertices(ch.V);mesh.SetColors(ch.C);mesh.SetNormals(ch.N);mesh.SetIndices(ids,MeshTopology.Triangles,0,true);
                     var node=new GameObject(mesh.name);node.transform.SetParent(_host,false);
                     node.AddComponent<MeshFilter>().sharedMesh=mesh;
                     var r=node.AddComponent<MeshRenderer>();r.sharedMaterial=_material;r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
@@ -307,7 +339,7 @@ namespace Podz
                 _camera=PlayerRig.I?.Cam; if(_camera==null)_camera=Camera.main;
                 _fogStart=RenderSettings.fogStartDistance;_fogEnd=RenderSettings.fogEndDistance;_fogColor=RenderSettings.fogColor;
                 RenderSettings.fogStartDistance=Level==4?28:20;RenderSettings.fogEndDistance=Level==4?188:175;
-                if(Level==1) RenderSettings.fogColor=new Color(.142f,.197f,.224f);
+                if(Level==1) RenderSettings.fogColor=new Color(.10f,.167f,.142f);
                 if(Level==2) RenderSettings.fogColor=new Color(.198f,.224f,.192f);
                 if(_camera!=null){_oldFar=Current!=null&&Current!=this&&Current._camera==_camera?Current._oldFar:_camera.farClipPlane;
                     _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=Color.Lerp(_oldBackground,RenderSettings.fogColor,Level<=2?.92f:.7f);}
