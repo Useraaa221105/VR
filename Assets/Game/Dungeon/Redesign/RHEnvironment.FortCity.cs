@@ -82,7 +82,7 @@ namespace Podz
                 light=city?new Color(.805f,.62f,.415f):new Color(.731f,.674f,.55f);
                 dark=city?new Color(.255f,.188f,.201f):new Color(.239f,.28f,.353f);
                 shale=city?new Color(.345f,.216f,.215f):new Color(.27f,.322f,.406f);
-                cloth=city?new Color(.52f,.121f,.055f):new Color(.73f,.114f,.094f);
+                cloth=city?new Color(.52f,.121f,.055f):new Color(.51f,.134f,.103f);
                 accent=new Color(.973f,.657f,.223f);
                 coal=new Color(.103f,.079f,.093f);
                 glow=new Color(1f,.345f,.078f);
@@ -100,7 +100,11 @@ namespace Podz
                 return new Facade{origin=o,right=q*Vector3.right,forward=q*Vector3.forward,heading=heading};
             }
             void Block(Facade f,float x,float y,float z,float w,float h,float d,Color color)
-                =>b.Block(f.P(x,y,z),V(w,h,d),color,f.heading);
+                            {
+                if(!burnt && (color==stone || color==dark || color==light || color==shale))
+                    b.StrataBlock(f.P(x,y,z),V(w,h,d),color,f.heading);
+                else b.Block(f.P(x,y,z),V(w,h,d),color,f.heading);
+            }
             void Quad(Facade f,float x,float y,float z,float w,float h,Color c)
             {
                 var p=f.P(x,y,z); var a=f.right*(w*.5f); var u=Y*(h*.5f);
@@ -197,6 +201,28 @@ namespace Podz
                 }
             }
 
+
+            void WardTower(Facade f,float x,float baseY,float z,float r,float h)
+            {
+                var foot=f.P(x,baseY,z);
+                var head=f.P(x,baseY+h,z);
+                b.Tube(foot,head,r*1.11f,r,stone,12);
+                b.Tube(head-Y*.65f,head+Y*.13f,r,r*1.17f,dark,12);
+                b.Tube(head+Y*.13f,head+Y*.54f,r*1.17f,r*1.18f,shale,12);
+                for(int i=0;i<12;i++){
+                    float a=i*Mathf.PI/6;
+                    var radial=f.right*Mathf.Sin(a)-f.forward*Mathf.Cos(a);
+                    var withYaw=f.heading-i*30f;
+                    if(i%3!=1)
+                        b.StrataBlock(head+radial*(r*1.02f)+Y*(1.04f+(i%3)*.09f),V(r*.33f,1.11f,r*.30f),stone,withYaw);
+                    if(i%2==0){
+                        var w=foot+Y*(h*.68f)+radial*(r*1.035f);
+                        b.Block(w,V(r*.11f,1.92f,.24f),iron,withYaw);
+                        b.StrataBlock(w+Y*1.04f,V(r*.19f,.22f,.31f),light*.60f,withYaw);
+                    }
+                }
+            }
+
             void Standard(Facade f,float x,float top,float z,float w,float h)
             {
                 var p=f.P(x,top,z);
@@ -287,16 +313,31 @@ namespace Podz
                 Block(f,-3,1,40,28,21,15,dark);
                 Block(f,-3,16,41,19,18,11,stone);
                 Block(f,-3,24.5f,41,20.5f,1.65f,12,light);
-                b.Prism(f.P(-3,28.5f,41),V(12,7,21),shale*.66f,90);
-                Spire(f,-10,7,36,3.35f,20,true);
-                Spire(f,5,7,36,3.5f,16,false);
-                Spire(f,-1,13,43,4.85f,20,false);
-                for(int k=-2;k<=2;k++)Quad(f,-3+k*2.13f,20,35.4f,.82f,4.68f,k==0?accent:iron);
+                Block(f,-3,25.92f,41,16.9f,1.25f,10.9f,shale);
+                for(int x=-3;x<=3;x++)Block(f,-3+x*2.31f,27.05f,35.78f,1.29f,1.29f,1.18f,stone);
+
+                // War-facing silhouette: plain paired drum towers and a stepped keep,
+                // with louvered sally-port openings behind the curtain instead of palace spires.
+                WardTower(f,-10,7,36,3.35f,20);
+                WardTower(f,5,7,36,3.5f,16);
+                WardTower(f,-1,13,43,4.85f,20);
+                for(int k=-2;k<=2;k++)Quad(f,-3+k*2.13f,20,35.4f,.82f,4.68f,k==0?shale:iron);
                 for(int side=-1;side<=1;side+=2)
                 {
                     Outpost(f,side*8,21,7.8f,side<0?14:17,side>0);
                     Block(f,side*18,1.5f,24,14,15,3.1f,stone);
                     Block(f,side*18,8.95f,24,14,.76f,4,light);
+                    // Staggered plinths and buttresses break the blank curtain into bays.
+                    for(int pier=0;pier<3;pier++)
+                    {
+                        float tx=side*(13.4f+pier*4.41f);
+                        Block(f,tx,-1.75f,21.82f,1.4f,13.67f,1.21f,stone);
+                        Block(f,tx,-6.7f,21.57f,1.95f,2.82f,1.56f,shale);
+                        Block(f,tx,5.04f,21.78f,1.72f,.46f,1.4f,light*.76f);
+                        for(int course=0;course<5;course++)
+                            b.StrataBlock(f.P(tx+(course%2==0?.06f:-.08f),-5.18f+course*2.3f,21.1f),
+                                V(1.48f,.24f,.27f),Color.Lerp(stone,shale,.62f),f.heading);
+                    }
                     for(int j=0;j<6;j++)Block(f,side*(12+j*2.4f),9.85f,23,1.24f,1.16f,1.54f,stone);
                     Spire(f,side*25,-10,25,3.3f,20,false);
                     Standard(f,side*16.9f,8.91f,22.18f,2.85f,6.01f);
@@ -338,7 +379,7 @@ namespace Podz
                 {
                     float px=x+k*w*.195f;
                     Block(f,px,y-2.18f,z-5.52f,.48f,4.62f,.58f,light);
-                    if(k!=2)Quad(f,px+w*.098f,y-2.37f,z-4.07f,.92f,2.50f,k==0?accent:iron);
+                    if(k!=2)Quad(f,px+w*.098f,y-2.37f,z-4.07f,.92f,2.50f,k==0?shale:iron);
                 }
                 if(!b.Model("wall",f.P(x,y-4.59f,z-5.83f),V(.74f,1.4f,w+.5f),f.heading+90,stone))
                     Block(f,x,y-3.96f,z-5.83f,w+1,1.32f,.6f,stone);

@@ -68,6 +68,9 @@ namespace Podz
                 o.V.Add(a);o.V.Add(b);o.V.Add(c);o.C.Add(color);o.C.Add(color);o.C.Add(color);
             }
             internal void Quad(Vector3 a,Vector3 c,Vector3 d,Vector3 e,Color color) { Tri(a,c,d,color);Tri(a,d,e,color); }
+            internal void StrataBlock(Vector3 center,Vector3 size,Color color,float yaw) {
+                int old=_surfaceStyle; _surfaceStyle=1; Block(center,size,color,yaw); _surfaceStyle=old;
+            }
             internal void StrataQuad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color color) {
                 int old=_surfaceStyle; _surfaceStyle=1; Quad(a,b,c,d,color); _surfaceStyle=old;
             }
