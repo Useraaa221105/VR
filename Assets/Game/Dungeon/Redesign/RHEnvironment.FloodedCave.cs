@@ -6,7 +6,7 @@ namespace Podz
     {
         // Upper Caves composition, authored around the north shore of the existing flooded passage.
         // All coordinates below are relative to that vista. Nothing here modifies collision or navigation.
-        static void FloodedCave(Backdrop b)
+        static void FloodedCave(Backdrop b,RedesignView view)
         {
             var shore = b.Rooms.Length > 4 ? b.Rooms[4] : b.Rooms[0];
             float ox = shore.center.x, oz = shore.max.z;
@@ -63,7 +63,7 @@ namespace Podz
             {
                 Vector3 Stream(float u,float t)
                 {
-                    float s = u-.5f;
+                    float s = u-.5f; if(b.HasReferencePilot) { float curl = Mathf.Sin(u*16.0f + t*8.0f); return P(x+s*width*(.70f+1.04f*Mathf.Pow(t,4.0f))+.24f*curl*t,Mathf.Lerp(height,lake,t),z+3.45f-4.3f*t-2.1f*t*t*t+.49f*Mathf.Sin(u*12f)*(.42f+.58f*t)); }
                     return P(x+s*width*(.76f+.42f*t)+.43f*t,Mathf.Lerp(height,lake,t),
                         z - 5.9f*t-1.9f*t*t + Mathf.Sin(u*11f+t*5f)*.24f);
                 }
@@ -93,6 +93,7 @@ namespace Podz
             }
 
             // Exactly two large biological colonies, both on sediment caught by submerged stone.
+            if(b.HasReferencePilot) { b.DressReferenceGrotto(view); return; }
             b.FungalShelf(P(-15,-.46f,13.6f),1.48f,true);
             b.FungalShelf(P(20.8f,.02f,9.6f),1.27f,true);
             b.FungalShelf(P(-5.9f,.29f,27.2f),.90f,false);

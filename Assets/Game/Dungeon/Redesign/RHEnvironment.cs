@@ -16,7 +16,7 @@ namespace Podz
             try {
                 var b=new Backdrop(world,host.transform,layout,floor,eye);
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
-                if(floor==1) FloodedCave(b); else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
+                if(floor==1) { b.PrepareGrotto(); FloodedCave(b,view); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
                 b.IntegrateTerrain(floor); b.BuildNear(floor,view); b.Flush(view);
                 view.Level=floor; view.Switch(true);
                 return view;
@@ -312,7 +312,7 @@ namespace Podz
                     mesh.SetVertices(ch.V);mesh.SetColors(ch.C);mesh.SetNormals(ch.N);mesh.SetIndices(ids,MeshTopology.Triangles,0,true);
                     var node=new GameObject(mesh.name);node.transform.SetParent(_host,false);
                     node.AddComponent<MeshFilter>().sharedMesh=mesh;
-                    var r=node.AddComponent<MeshRenderer>();r.sharedMaterial=_material;r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
+                    var r=node.AddComponent<MeshRenderer>();r.sharedMaterial=_material;BindReferenceGrotto(r);r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
                     view.Meshes.Add(mesh);view.Triangles+=ids.Length/3;
                 }
                 Debug.Log("[Redesign] "+view.Hidden.Count+" base surfaces replaced, "+view.Meshes.Count+" cells, "+view.Triangles+" tris; source colliders retained.");
@@ -322,6 +322,7 @@ namespace Podz
 
     internal sealed class RedesignView : MonoBehaviour {
         internal readonly List<Mesh> Meshes=new List<Mesh>();
+        internal readonly List<Material> OwnedMaterials=new List<Material>();
         internal readonly List<Renderer> Hidden=new List<Renderer>();
         internal readonly List<Vector3> EdgeProbePoints = new List<Vector3>();
         internal readonly List<Vector3> EdgeProbeNormals = new List<Vector3>();
@@ -351,6 +352,6 @@ namespace Podz
                 if(Current==this)Current=null;
             }
         }
-        void OnDestroy(){if(Current==this){if(_active&&_camera!=null){_camera.farClipPlane=_oldFar;_camera.backgroundColor=_oldBackground;}Current=null;}foreach(var m in Meshes)if(m!=null)Destroy(m);}
+        void OnDestroy(){if(Current==this){if(_active&&_camera!=null){_camera.farClipPlane=_oldFar;_camera.backgroundColor=_oldBackground;}Current=null;}foreach(var m in Meshes)if(m!=null)Destroy(m);foreach(var m in OwnedMaterials)if(m!=null)Destroy(m);}
     }
 }
