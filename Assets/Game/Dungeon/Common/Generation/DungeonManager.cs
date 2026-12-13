@@ -39,6 +39,59 @@ namespace Podz
         readonly Dictionary<MonsterKind, SpawnFootprint> _footprints = new Dictionary<MonsterKind, SpawnFootprint>();
         readonly RaycastHit[] _placementRays = new RaycastHit[32];
         readonly Collider[] _placementOverlaps = new Collider[32];
+        readonly List<SpawnAccess> _spawnAccess = new List<SpawnAccess>(3);
+
+        // Keepouts are spawn-only footprints: no new colliders and no changes to AI movement.
+        readonly struct SpawnAccess
+        {
+            readonly Vector3 _center;
+            readonly Quaternion _toLocal;
+            readonly Vector2 _half;
+
+            public SpawnAccess(Vector3 center, Quaternion rotation, float halfWidth, float halfDepth)
+            {
+                _center = center;
+                _toLocal = Quaternion.Inverse(rotation);
+                _half = new Vector2(halfWidth, halfDepth);
+            }
+
+            public bool Contains(Vector3 point, float margin)
+            {
+                var p = _toLocal * (point - _center);
+                return Mathf.Abs(p.x) < _half.x + margin && Mathf.Abs(p.z) < _half.y + margin;
+            }
+        }
+
+        void RegisterStairAccess(TransitionDoor door, Transform landing)
+        {
+            // From 1.8 m outside the doorway, through the entire central approach,
+            // beyond the top platform. The platform is 3.2 m wide and ends at local Z 1.9.
+            var front = door.transform.position - door.transform.forward * 1.8f;
+            var far = landing.TransformPoint(new Vector3(0f, 0f, 2.65f));
+            var delta = far - front;
+            delta.y = 0f;
+            _spawnAccess.Add(new SpawnAccess((front + far) * .5f, door.transform.rotation,
+                1.6f, delta.magnitude * .5f));
+        }
+
+        internal bool BlocksAccessSpawn(Vector3 point, float footprint)
+        {
+            foreach (var zone in _spawnAccess)
+                if (zone.Contains(point, footprint)) return true;
+            foreach (var portal in Portal.All)
+            {
+                if (portal == null || !portal.transform.IsChildOf(_root)) continue;
+                float reach = portal.ActivationRadius + .45f + footprint;
+                if (Horizontal(point - portal.transform.position).sqrMagnitude < reach * reach) return true;
+            }
+            // The authored boss exit exists as a marker before its portal is activated.
+            if (Level == 4 && Arena != null && Arena.VictoryPortal != null)
+            {
+                float reach = 1.35f + footprint;
+                if (Horizontal(point - Arena.VictoryPortal.position).sqrMagnitude < reach * reach) return true;
+            }
+            return false;
+        }
         readonly List<Monster> _mine = new List<Monster>();
         // ---- пункт 4: в каждой комнате ≥ 3 монстров, недостающие появляются через 10–15 с из дальнего угла ----
         public const int PerRoom = 3;            // сколько монстров держим в каждой комнате (кроме стартовой)
@@ -167,8 +220,7 @@ namespace Podz
             if (r == DeathReason.Captured && InDungeon && _root != null && m != null && UnityEngine.Random.value < (ForceElixirDrop ? 1f : Elixirs.DropChance))
             {
                 var pos = Level == 1 ? UpperCaves.SafeDrop(m.transform.position) : Level == 2 ? OvergrownRuins.SafeDrop(m.transform.position) : m.transform.position;
-                ElixirPickup.Create(_root, pos);
-                ElixirDrops++;
+                if (TrySpawnElixir(pos, out _)) ElixirDrops++;
             }
         }
         /// <summary>Пункт 5: сколько эликсиров разложено на этаже при входе; сколько выпало из монстров; автотест — выпадение всегда.</summary>
@@ -192,6 +244,7 @@ namespace Podz
             Level = level;
             DragonAdventure.I?.Visit(level);
             _refillOff = false; _refillDue.Clear(); _roomOf.Clear(); _nextRefillCheck = 0f;
+            _spawnAccess.Clear();
             ElixirDrops = 0;
             InDungeon = true;
             var b = GetBiome(level);
@@ -250,6 +303,7 @@ namespace Podz
                 Prim.Cube("Step_"+(step+1),landing,new Vector3(0,height*.5f,-1.6f+step*.6f),new Vector3(2.6f,height,.6f),new Color(.4f,.38f,.33f));
             }
             Prim.Cube("FlatUpperPlatform",landing,new Vector3(0,.3f,.9f),new Vector3(3.2f,.6f,2f),new Color(.4f,.38f,.33f));
+            RegisterStairAccess(door, landing);
             Portal.Create(_root,landing.TransformPoint(new Vector3(0,.6f,1.15f)),next==4?"В логово":"На −"+next,new Color(.48f,.6f,.85f),()=>UseFloorPortal(next),()=>CanEnter(next,true));
 
 
@@ -273,13 +327,13 @@ namespace Podz
             for (int i = 0; i < _layout.Rooms.Count; i++) if (i != _layout.Start) rooms.Add(i);
             ElixirsOnFloor = 0;
             int want = UnityEngine.Random.Range(2, 4);
-            for (int k = 0; k < want && rooms.Count > 0; k++)
+            while (ElixirsOnFloor < want && rooms.Count > 0)
             {
                 int pick = rooms[UnityEngine.Random.Range(0, rooms.Count)];
                 rooms.Remove(pick);
                 var rc = _layout.Rooms[pick].center;
-                ElixirPickup.Create(_root, new Vector3(rc.x + UnityEngine.Random.Range(-2.5f, 2.5f), Origin.y, rc.z + UnityEngine.Random.Range(-2.5f, 2.5f)));
-                ElixirsOnFloor++;
+                var preferred = new Vector3(rc.x + UnityEngine.Random.Range(-2.5f, 2.5f), Origin.y, rc.z + UnityEngine.Random.Range(-2.5f, 2.5f));
+                if (TrySpawnElixir(preferred, out _)) ElixirsOnFloor++;
             }
 
             // монстры (пункт 4): в каждой комнате, кроме стартовой, по 3; виды 60/40 между двумя монстрами этажа (+ «любимый» вид комнаты)
@@ -304,6 +358,7 @@ namespace Podz
             var landing=new GameObject("RuinsThreeStepsAndWallLanding").transform;landing.SetParent(_root,true);landing.position=RoomCenter(7)+_layout.TransitionForward*(_layout.Rooms[7].extents.z-2.1f);landing.rotation=door.transform.rotation;
             for(int step=0;step<3;step++){float h=.2f*(step+1);OvergrownRuins.Box("Step_"+(step+1),landing,new Vector3(0,h*.5f,-1.6f+step*.6f),new Vector3(2.6f,h,.6f),OvergrownRuins.Stone);}
             OvergrownRuins.Box("FlatWallLanding",landing,new Vector3(0,.3f,.9f),new Vector3(3.2f,.6f,2),OvergrownRuins.Stone);
+            RegisterStairAccess(door, landing);
             var down=landing.TransformPoint(new Vector3(0,.6f,1.15f));OvergrownRuins.Reserve(down);
             Portal.Create(_root,down,"На −3",new Color(.61f,.47f,.26f),()=>UseFloorPortal(3),()=>CanEnter(3,true));
             var wellPos=RoomCenter(6)+new Vector3(0,0,-1.8f);OvergrownRuins.Reserve(wellPos);
@@ -317,7 +372,14 @@ namespace Podz
             if(Physics.Raycast(collapsePos+Vector3.up,Vector3.up,out var roof,8,~0,QueryTriggerInteraction.Ignore))collapse.RuinsVisual(roof.point.y-collapsePos.y);
             var platePos=RoomCenter(2)+new Vector3(-6.4f,0,-1.8f);var darts=Hazard.Create(_root,platePos,"дротики",new Color(.62f,.51f,.30f),.8f,Dmg.TrapDarts);darts.RuinsVisual(0);
             if (!darts.UsesSavedVisual) OvergrownRuins.DartWallVisual(_root,RoomCenter(2)+new Vector3(-7.87f,0,-1.8f));
-            ElixirsOnFloor=UnityEngine.Random.Range(2,4);for(int k=0;k<ElixirsOnFloor;k++){var p=OvergrownRuins.Point(new[]{1,4,6}[k]);ElixirPickup.Create(_root,p);OvergrownRuins.Reserve(p);}
+            ElixirsOnFloor = 0;
+            int want = UnityEngine.Random.Range(2, 4);
+            for (int k = 0; k < want; k++)
+            {
+                var preferred = OvergrownRuins.Point(new[] { 1, 4, 6 }[k]);
+                if (TrySpawnElixir(preferred, out var placed)) { ElixirsOnFloor++; OvergrownRuins.Reserve(placed); }
+            }
+            FillUnplacedElixirs(want);
             Physics.SyncTransforms();for(int ri=1;ri<8;ri++)for(int k=0;k<PerRoom;k++)SpawnInRoom(b,ri,false);
             return _arrival;
         }
@@ -340,6 +402,7 @@ namespace Podz
             landing.SetParent(_root,true); landing.position=RoomCenter(7)+_layout.TransitionForward*(_layout.Rooms[7].extents.z-2.1f); landing.rotation=door.transform.rotation;
             for(int k=0;k<3;k++){float h=.2f*(k+1);UpperStone("Step_"+(k+1),landing,new Vector3(0,h*.5f,-1.6f+k*.6f),new Vector3(2.6f,h,.6f));}
             UpperStone("FlatUpperPlatform",landing,new Vector3(0,.3f,.9f),new Vector3(3.2f,.6f,2));
+            RegisterStairAccess(door, landing);
             var down=landing.TransformPoint(new Vector3(0,.6f,1.15f)); UpperCaves.Reserve(down);
             Portal.Create(_root,down,"На −2",new Color(.35f,.47f,.58f),()=>UseFloorPortal(2),()=>CanEnter(2,true));
             // Колодец — прежнее лечение, мох исключительно декоративный.
@@ -355,8 +418,14 @@ namespace Podz
             var trap=Hazard.Create(_root,hp,"сталактит",new Color(.48f,.62f,.65f),.9f,Dmg.TrapStalactite);
             if(Physics.Raycast(hp+Vector3.up,Vector3.up,out var roofHit,8,~0,QueryTriggerInteraction.Ignore))trap.UpperCaveStoneVisual(roofHit.point.y-hp.y);
             Hazard.Create(_root,RoomCenter(2)+new Vector3(-1.5f,0,2.4f),"споры",new Color(.5f,.58f,.3f),1,Dmg.TrapSpores,Status.Spores);
-            ElixirsOnFloor=UnityEngine.Random.Range(2,4);
-            for(int k=0;k<ElixirsOnFloor;k++){var p=UpperCaves.Point(new[]{1,2,4}[k]);ElixirPickup.Create(_root,p);UpperCaves.Reserve(p);}
+            ElixirsOnFloor = 0;
+            int want = UnityEngine.Random.Range(2, 4);
+            for (int k = 0; k < want; k++)
+            {
+                var preferred = UpperCaves.Point(new[] { 1, 2, 4 }[k]);
+                if (TrySpawnElixir(preferred, out var placed)) { ElixirsOnFloor++; UpperCaves.Reserve(placed); }
+            }
+            FillUnplacedElixirs(want);
             Physics.SyncTransforms();
             for(int ri=1;ri<8;ri++)for(int k=0;k<PerRoom;k++)SpawnInRoom(b,ri,false);
             UpperCaveWaterAudio.Install(_root);
@@ -429,14 +498,15 @@ namespace Podz
             if (!SavedDungeonAssets.TryBuildLair(_root)) DragonLair.Build(_root);
             Arena = _root.GetComponentInChildren<DragonArenaLayout>();
             HealPickup.Create(_root, c + new Vector3(-13, 0, -13), 30f, HealKind.Well);
-            ElixirPickup.Create(_root, c + new Vector3(-13, 0, -7));
-            ElixirPickup.Create(_root, c + new Vector3(13, 0, -7));
-            ElixirsOnFloor = 2;
+            _arrival = Arena != null && Arena.Entrance != null ? Arena.Entrance.position : c + new Vector3(0, 0, -14);
+            ElixirsOnFloor = 0;
+            if (TrySpawnElixir(c + new Vector3(-13, 0, -7), out _)) ElixirsOnFloor++;
+            if (TrySpawnElixir(c + new Vector3(13, 0, -7), out _)) ElixirsOnFloor++;
             // Return portal is created by OnDragonDefeated, not available before victory.
             var room = Arena != null ? Arena.Room : new Bounds(c + Vector3.up * 6, new Vector3(DragonLair.InteriorSize, 12, DragonLair.InteriorSize));
             Spawn(MonsterKind.Dragon, Arena != null ? Arena.GroundAt(0) : c + DragonLair.GroundPoints[0], room, 180);
             Physics.SyncTransforms();
-            return Arena != null && Arena.Entrance != null ? Arena.Entrance.position : c + new Vector3(0, 0, -14);
+            return _arrival;
         }
 
         // ======================= спавн =======================
@@ -599,7 +669,7 @@ namespace Podz
         {
             grounded = point;
             var f = Footprint(kind);
-            if (BlocksPortalStep(kind, point, point) ||
+            if (BlocksAccessSpawn(point, f.Radius) ||
                 Horizontal(point - _arrival).sqrMagnitude < (.85f + f.Radius) * (.85f + f.Radius) ||
                 !TryPlacementGround(point, out float y)) return false;
 
@@ -628,6 +698,113 @@ namespace Podz
                 if (c.transform.IsChildOf(_root) && !MonsterCache.TryGetMonster(c, out _)) return false;
             }
             return n < _placementOverlaps.Length;
+        }
+
+        const float ElixirFootprint = .42f;
+
+        bool IsElixirSite(Vector3 point)
+        {
+            if (BlocksAccessSpawn(point, ElixirFootprint) ||
+                Horizontal(point - _arrival).sqrMagnitude < 1.5f * 1.5f ||
+                !TryPlacementGround(point, out _)) return false;
+            foreach (var hazard in Hazard.All)
+            {
+                if (hazard == null || !hazard.transform.IsChildOf(_root)) continue;
+                float reach = hazard.Radius + .4f;
+                if (Horizontal(point - hazard.transform.position).sqrMagnitude < reach * reach) return false;
+            }
+            foreach (var other in ElixirPickup.All)
+            {
+                if (other == null || !other.transform.IsChildOf(_root)) continue;
+                if (Horizontal(point - other.transform.position).sqrMagnitude < .90f * .90f) return false;
+            }
+            int n = Physics.OverlapSphereNonAlloc(point + Vector3.up * .58f, ElixirFootprint,
+                _placementOverlaps, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (n == _placementOverlaps.Length) return false;
+            for (int i = 0; i < n; i++)
+                if (_placementOverlaps[i].transform.IsChildOf(_root) &&
+                    !MonsterCache.TryGetMonster(_placementOverlaps[i], out _)) return false;
+            return true;
+        }
+
+        bool ElixirInRoom(Vector3 at, Bounds bounds)
+        {
+            const float pad = .42f;
+            return at.x >= bounds.min.x + pad && at.x <= bounds.max.x - pad &&
+                at.z >= bounds.min.z + pad && at.z <= bounds.max.z - pad;
+        }
+
+        internal bool TryFindElixirSite(Vector3 preferred, out Vector3 placed)
+        {
+            // ElixirPickup.Create fixes its Y to the parent. Test that same floor height.
+            preferred.y = _root.position.y;
+            placed = preferred;
+            if (IsElixirSite(preferred)) return true;
+            var room = RoomIndexAt(preferred);
+            if (_layout == null)
+            {
+                var arena = Arena != null ? Arena.Room :
+                    new Bounds(_root.position, new Vector3(DragonLair.InteriorSize, 4f, DragonLair.InteriorSize));
+                return RelocateElixir(preferred, arena, out placed);
+            }
+            if (room >= 0) return RelocateElixir(preferred, _layout.Rooms[room], out placed);
+
+            // A capture in a corridor can relocate along the same connected strip.
+            // The direct swept path rejects a move across a wall or an unsupported gap.
+            return RelocateElixir(preferred, null, out placed);
+        }
+
+        bool RelocateElixir(Vector3 preferred, Bounds? bounds, out Vector3 placed)
+        {
+            const int directions = 16;
+            for (int ring = 1; ring <= 12; ring++)
+            for (int n = 0; n < directions; n++)
+            {
+                float angle = (n + (ring % 2) * .5f) * (2f * Mathf.PI / directions);
+                var candidate = preferred + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * (ring * .45f);
+                if (bounds.HasValue && !ElixirInRoom(candidate, bounds.Value)) continue;
+                if (!IsElixirSite(candidate) || !RoomRouteClear(preferred, candidate)) continue;
+                placed = candidate;
+                return true;
+            }
+            placed = preferred;
+            return false;
+        }
+
+        bool TrySpawnElixir(Vector3 preferred, out Vector3 placed)
+        {
+            Physics.SyncTransforms();
+            if (!TryFindElixirSite(preferred, out placed)) return false;
+            ElixirPickup.Create(_root, placed);
+            return true;
+        }
+
+        // An initial bottle has no previous path; if its authored room had no valid point,
+        // choose a separate reachable placement. Never do this for a captured monster's drop.
+        void FillUnplacedElixirs(int want)
+        {
+            if (ElixirsOnFloor >= want) return;
+            Physics.SyncTransforms();
+            for (int ri = 0; ri < _layout.Rooms.Count && ElixirsOnFloor < want; ri++)
+            {
+                if (ri == _layout.Start || ri == _layout.Stairs) continue;
+                var room = _layout.Rooms[ri];
+                bool found = false;
+                for (float x = room.min.x + 1.4f; x < room.max.x - 1.3f && !found; x += .85f)
+                for (float z = room.min.z + 1.4f; z < room.max.z - 1.3f; z += .85f)
+                {
+                    var point = new Vector3(x, Origin.y, z);
+                    if (Level == 1 && !UpperCaves.Free(point, ri) ||
+                        Level == 2 && !OvergrownRuins.Free(point, ri) ||
+                        !IsElixirSite(point) || !CanReachRoom(point, room)) continue;
+                    ElixirPickup.Create(_root, point);
+                    if (Level == 1) UpperCaves.Reserve(point);
+                    if (Level == 2) OvergrownRuins.Reserve(point);
+                    ElixirsOnFloor++;
+                    found = true;
+                    break;
+                }
+            }
         }
 
         bool RoomRouteClear(Vector3 from, Vector3 to)
