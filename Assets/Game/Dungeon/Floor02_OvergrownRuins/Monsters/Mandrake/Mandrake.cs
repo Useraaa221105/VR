@@ -13,6 +13,8 @@ namespace Podz
         [SerializeField, Min(0)] float holdTime = HoldTime;
         public const float WiltTime = 3f;  // через сколько завянет срезанный корень
         [SerializeField, Min(0)] float wiltTime = WiltTime;
+        public float HoldWindowSeconds => holdTime;
+        public float RootWindowSeconds => wiltTime;
 
         [Header("Мандрагора не ходит. Настройки реакции и крика")]
         [SerializeField, Min(0f), Tooltip("Радиус предупреждения при подходе стоя; не наносит урон.")] float standingAlertRange = 3f;

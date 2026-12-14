@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
@@ -42,7 +42,7 @@ namespace Podz
                 Steps = new[] {
                     "Присядь ({C}) — так гриб заметит тебя только с 2 м.",
                     "Подкрадись или гони его в угол: побегав, он устаёт.",
-                    "Гриб «Устал» (3 с; таймер — в добровольной помощи только в добровольной помощи) или «Загнан в угол» — накрой сачком СВЕРХУ{7pc}" },
+                    "Гриб «Устал» (3 с; таймер — в добровольной помощи) или «Загнан в угол» — накрой сачком СВЕРХУ{7pc}" },
                 Dont = new[] {
                     "Лопатка, тесак, молоток — гриб растечётся жижей.",
                     "Махать сачком, пока он бодрый, — выскользнет.",
@@ -53,17 +53,17 @@ namespace Podz
             { MonsterKind.Mandrake, new MonsterInfo { Name = "Мандрагора", Floor = "−2", FloorName = "Заросшие руины", Danger = 2, Tool = ToolType.Cleaver, NeedsHand = true, Loot = ItemId.MandrakeRoot,
                 Steps = new[] {
                     "Подходи тихо, присев ({C}): громкие шаги её будят.",
-                    "Удерживай листья одной рукой{1pc}. На срез есть 3 секунды.",
+                    "Удерживай листья одной рукой{1pc} и сразу срезай.",
                     "Другой рукой срежь основание листьев тесаком у земли: горизонтально, лезвием{2pc}.",
                     "Сразу вытяни корень рукой{3pc}" },
                 Dont = new[] {
                     "Выдёргивать, не срезав листья, — крик (−15 HP), корень испорчен.",
                     "Рубить её прямо в земле — испорчена.",
                     "Лопатка, сачок, молоток — одни щепки.",
-                    "Ждать после среза дольше 3 с — корень завянет." },
+                    "Медлить после среза — корень завянет." },
                 Threat = "Крик бьёт в радиусе 4 м: −8 HP (выдернул без среза — −15 HP).",
                 Dodge = "Проснулась и шевелит листьями — отойди дальше 4 м и подожди.",
-                Window = "3 с после захвата листьев, 10 с на корень после среза" } },
+                Window = FormatMandrakeWindow(Mandrake.HoldTime, Mandrake.WiltTime) } },
             { MonsterKind.Basilisk, new MonsterInfo { Name = "Василиск", Floor = "−2", FloorName = "Заросшие руины", Danger = 3, Tool = ToolType.Cleaver, NeedsHand = true, Loot = ItemId.BasiliskMeat,
                 Steps = new[] {
                     "Не смотри ему в глаза — держи взгляд на лапах.",
@@ -115,7 +115,22 @@ namespace Podz
                 Window = "5 с перегрева / 4 с после удара хвостом" } },
         };
 
-        public static MonsterInfo Get(MonsterKind k) => Info[k];
+        public static MonsterInfo Get(MonsterKind k)
+        {
+            var info = Info[k];
+            if (k == MonsterKind.Mandrake) info.Window = MandrakeWindow();
+            return info;
+        }
+
+        internal static string MandrakeWindow()
+        {
+            var prefab = DungeonManager.I?.SavedMonsters?.Get(MonsterKind.Mandrake) as Mandrake;
+            return FormatMandrakeWindow(prefab?.HoldWindowSeconds ?? Mandrake.HoldTime,
+                prefab?.RootWindowSeconds ?? Mandrake.WiltTime);
+        }
+
+        static string FormatMandrakeWindow(float hold, float wilt)
+            => $"{hold:0.##} с после захвата листьев, {wilt:0.##} с на корень после среза";
         public static MonsterInfo Presentation(MonsterKind kind)
         {
             var info = Get(kind);

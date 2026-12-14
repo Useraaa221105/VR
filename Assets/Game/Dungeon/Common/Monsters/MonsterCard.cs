@@ -29,7 +29,14 @@ namespace Podz
     {
         public const string DontGreen = "Не бей, пока зелёный — лут испортится";
 
-        public static string WindowText(MonsterKind k) => k == MonsterKind.Basilisk ? "5 секунд" : k == MonsterKind.Dragon ? "5 секунд (перегрев) / 4 секунды (хвост)" : "3 секунды";
+        public static string WindowText(MonsterKind k) => k switch
+        {
+            MonsterKind.Slime => $"{Slime.StunTime:0.##} с",
+            MonsterKind.Mandrake => Bestiary.MandrakeWindow(),
+            MonsterKind.Basilisk => "5 секунд",
+            MonsterKind.Dragon => "5 секунд (перегрев) / 4 секунды (хвост)",
+            _ => "3 секунды"
+        };
 
         public static CardData Get(MonsterKind k)
         {

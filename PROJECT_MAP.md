@@ -18,7 +18,7 @@
 
 ## Точки входа в актуальную версию
 
-- [Арена четвёртого этажа](Assets/Game/Dungeon/Floor04_DragonLair/Environment/BuriedKingdom/BuriedKingdom.prefab)
+- [Арена четвёртого этажа](Assets/Game/Dungeon/Floor04_DragonLair/Environment/CinderCrown_B1/BuriedKingdom_CinderCrown_B1.prefab)
 - [Фазы и атаки красного дракона](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/Dragon.cs)
 - [Панель финала и статистика](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonAdventure.cs)
 - [Текст истории и титров](Assets/Game/Resources/DragonEndingText.json)
@@ -610,7 +610,7 @@
 | Верхние пещеры | [Floor_1_Review.unity](Assets/_Project/Scenes/Original/Floor_1_Review.unity), [Floor_1.asset](Assets/_Project/Configs/Original/Floor_1.asset), [UpperCaves.cs](Assets/Game/Dungeon/Floor01_UpperCaves/Environment/UpperCaves.cs) | Фиксированная планировка, каталог `Caves` в RuntimeAssets. Слайм, гриб, споры, сталактит, зоны луж. |
 | Заросшие руины | [Floor_2_Review.unity](Assets/_Project/Scenes/Original/Floor_2_Review.unity), [Floor_2.asset](Assets/_Project/Configs/Original/Floor_2.asset), [OvergrownRuins.cs](Assets/Game/Dungeon/Floor02_OvergrownRuins/Environment/OvergrownRuins.cs) | Фиксированная планировка, каталог `Ruins`. Мандрагора, василиск, лозы, дротики, камнепад. |
 | Крепость | [Floor_3_Review.unity](Assets/_Project/Scenes/Original/Floor_3_Review.unity), [Floor_3.asset](Assets/_Project/Configs/Original/Floor_3.asset), [FloorGenerator.cs](Assets/Game/Dungeon/Common/Generation/FloorGenerator.cs), [FortressReference.cs](Assets/Game/Dungeon/Floor03_Fortress/Environment/FortressReference.cs) | Случайный связный план из 6–9 комнат. Для игры используются `Fortress Rooms`, `Fortress Passages`, `Fortress Decor` из RuntimeAssets. `Floor_3.asset` относится к обзорному экспорту. |
-| Логово дракона | [Floor_4_Review.unity](Assets/_Project/Scenes/Original/Floor_4_Review.unity), [Floor_4.asset](Assets/_Project/Configs/Original/Floor_4.asset), [DragonLair.cs](Assets/Game/Dungeon/Floor04_DragonLair/Environment/DragonLair.cs) | [RuntimeAssets](Assets/_Project/Configs/Original/RuntimeAssets.asset) → Lair → Floor_4 → [BuriedKingdom](Assets/Game/Dungeon/Floor04_DragonLair/Environment/BuriedKingdom/BuriedKingdom.prefab). Площадь 36 × 36 м, шесть домов, четыре укрытия и три насеста. Префаб дракона назначен отдельно в Saved Monsters. Возврат после победы задаётся в коде. |
+| Логово дракона | [Floor_4_Review.unity](Assets/_Project/Scenes/Original/Floor_4_Review.unity), [Floor_4.asset](Assets/_Project/Configs/Original/Floor_4.asset), [DragonLair.cs](Assets/Game/Dungeon/Floor04_DragonLair/Environment/DragonLair.cs) | [RuntimeAssets](Assets/_Project/Configs/Original/RuntimeAssets.asset) → Lair → Floor_4 → [BuriedKingdom](Assets/Game/Dungeon/Floor04_DragonLair/Environment/CinderCrown_B1/BuriedKingdom_CinderCrown_B1.prefab). Площадь 36 × 36 м, шесть домов, четыре укрытия и три насеста. Префаб дракона назначен отдельно в Saved Monsters. Возврат после победы задаётся в коде. |
 
 У [DungeonBlock.cs](Assets/Game/Dungeon/Common/Generation/DungeonBlock.cs) ищите `Footprint`, `Connections` и ключ исходного блока. Каталоги хранят ссылки на префабы. Изменить форму стены можно в Prefab Mode. Чтобы сдвинуть **всю комнату**, изменить связи или условия спуска, изучите исходный план и проверки генератора. Геометрия прохода и игровой план должны совпадать.
 

@@ -116,7 +116,7 @@ namespace Podz
         void Update()
         {
             var P = PlayerRig.I;
-            if (P == null) return;
+            if (P == null || P.Health == null || P.Health.IsDead || DragonAdventure.I?.DeathOpen == true) return;
             var d = P.Feet - transform.position; d.y = 0;
             if (d.magnitude < 1.1f && P.Health.HP < PlayerHealth.Max)
             {

@@ -128,21 +128,7 @@ namespace Podz.EditorTools
             var go=Prim.Cube(name,root,at,size,floor==1?Color.white:new Color(.4f,.38f,.33f));
             if(floor==1){var renderer=go.GetComponent<Renderer>();renderer.sharedMaterial=CavePrototype.Rock;renderer.SetPropertyBlock(null);}
         }
-        static void BuildWell(Transform root,int floor) {
-            var well=HealPickup.Create(root,Vector3.zero,floor<=2?25:30,HealKind.Well);
-            if(floor>2)return;
-            well.transform.Find("WellRing").GetComponent<Renderer>().enabled=false;
-            if(floor==2){well.transform.Find("Roof").GetComponent<Renderer>().enabled=false;foreach(var renderer in well.GetComponentsInChildren<Renderer>())if(renderer.name=="Post")renderer.enabled=false;}
-            int count=floor==1?12:14;
-            for(int j=0;j<count;j++) {
-                float a=j*Mathf.PI/(count*.5f);var at=new Vector3(Mathf.Cos(a)*(floor==1?.43f:.47f),floor==1?.35f:.34f,Mathf.Sin(a)*(floor==1?.43f:.47f));
-                GameObject stone;
-                if(floor==2)stone=OvergrownRuins.Box("OldWellStone",well.transform,at,new Vector3(.22f,.68f,.20f),OvergrownRuins.Stone);
-                else {stone=Prim.Cube("WellStone",well.transform,at,new Vector3(.24f,.65f,.19f),Color.white);stone.GetComponent<Renderer>().sharedMaterial=CavePrototype.Rock;stone.GetComponent<Renderer>().SetPropertyBlock(null);}
-                stone.transform.localRotation=Quaternion.Euler(0,-a*Mathf.Rad2Deg,0);
-            }
-            var water=well.transform.Find("Water");water.localPosition=new Vector3(0,floor==1?.24f:.35f,0);
-            water.GetComponent<Renderer>().sharedMaterial=floor==1?UpperCaves.Water:OvergrownRuins.Water;water.GetComponent<Renderer>().SetPropertyBlock(null);
-        }
+        static void BuildWell(Transform root,int floor) =>
+            HealPickup.Create(root,Vector3.zero,floor<=2?25:30,HealKind.Well,floor);
     }
 }
