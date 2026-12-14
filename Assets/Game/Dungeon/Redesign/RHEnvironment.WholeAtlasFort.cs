@@ -36,7 +36,7 @@ namespace Podz
                         // Shelf behind the flame reads as attached masonry,
                         // not a detached point or a second functional trap.
                         GrottoModel("floor_tile_small_broken_A",P(x,y-.22f,z),new Vector3(.43f,.22f,.49f),0,gold*.76f,AtlasStone);
-                        FarEmbers(P(x,y-.015f,z),Vector3.forward,Vector3.right,flame);
+                        AtlasBrazier(P(x,y,z),Mathf.Clamp(flame*1.72f,.30f,.64f));
                     }
                     // The stone ribs grow from the capitals already in this room.
                     // Continuous barrel masonry joins them without changing any solid.

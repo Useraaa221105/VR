@@ -27,19 +27,21 @@ namespace Podz
                     Stone("floor_tile_small_broken_A",new Vector3(x,spring-.18f,z),new Vector3(1.27f,.34f,1.23f));
                     var torch=new Vector3(s*4.49f,0,z-1.11f);
                     Stone("pillar",torch-new Vector3(0,.05f,0),new Vector3(.68f,.89f,.70f));
-                    Tube(torch+Vector3.up*.63f,torch+Vector3.up*.97f,.18f,.38f,iron,14);
-                    Tube(torch+Vector3.up*.96f,torch+Vector3.up*1.03f,.39f,.39f,soot,14);
+                    Tube(torch+Vector3.up*.63f,torch+Vector3.up*.87f,.18f,.32f,iron,12);
+                    // Open iron brazier: fuel is below the hoop so the visible flame
+                    // rises through the basket instead of out of a solid metal lid.
+                    for(int j=0;j<12;j++){
+                        float rimAngle=j*Mathf.PI/6, nextAngle=(j+1)*Mathf.PI/6;
+                        var u=new Vector3(Mathf.Cos(rimAngle),0,Mathf.Sin(rimAngle));
+                        var v=new Vector3(Mathf.Cos(nextAngle),0,Mathf.Sin(nextAngle));
+                        Tube(torch+u*.36f+Vector3.up*1.03f,torch+v*.36f+Vector3.up*1.03f,.027f,.027f,soot,4);
+                        if(j%2==0)Tube(torch+u*.28f+Vector3.up*.84f,torch+u*.36f+Vector3.up*1.03f,.022f,.023f,iron,4);
+                    }
                     FarEmbers(torch+Vector3.up*.93f,Vector3.back,Vector3.right,.34f);
                     for(int i=0;i<5;i++){
                         float hz=z-1.4f-i*.61f;
                         var tread=new Vector3(s*(5.08f+i*.055f),-.09f,hz);
                         StrataBlock(tread+Vector3.up*.26f,new Vector3(.65f,.49f,.62f),stone,0f);
-                        if(i%2==0){
-                            var c=tread+new Vector3(-s*.34f,.23f,0);
-                            CaveWater(c-Vector3.forward*.18f,c+Vector3.forward*.18f,
-                                c+Vector3.forward*.125f+Vector3.up*.19f,c-Vector3.forward*.125f+Vector3.up*.19f,
-                                new Color(.92f,.27f,.047f),AtlasEmber);
-                        }
                     }
                     // Soot-streaked pennants tuck behind the stone on the street side.
                     var b=new Vector3(x+s*.38f,spring-.36f,z-.56f);
@@ -47,6 +49,16 @@ namespace Podz
                     Quad(a-Vector3.right*.29f,a+Vector3.right*.29f,b+Vector3.right*.26f,b-Vector3.right*.27f,red);
                     Quad(b-Vector3.right*.27f,b+Vector3.right*.26f,b+Vector3.right*.11f-Vector3.up*.47f,
                          b-Vector3.right*.21f-Vector3.up*.34f,red*.61f);
+                }
+                // One continuous barrel carries the two dressed faces, giving the
+                // stone thickness through the passage and bearing into the imposts.
+                Vector3 ArchLine(float a,float depth,float width,float height)
+                    => new Vector3(Mathf.Cos(a)*width,spring+Mathf.Sin(a)*height,z+depth);
+                for(int i=0;i<36;i++){
+                    float a=i*Mathf.PI/36,b=(i+1)*Mathf.PI/36;
+                    var shade=Color.Lerp(stone,soot,.25f+.09f*Mathf.Sin(i*2.7f));
+                    CaveWater(ArchLine(a,-.52f,span-.21f,rise-.22f),ArchLine(a,.52f,span-.21f,rise-.22f),
+                        ArchLine(b,.52f,span-.21f,rise-.22f),ArchLine(b,-.52f,span-.21f,rise-.22f),shade,AtlasStone);
                 }
                 // Visible, rounded double masonry ring; spring on both true piers.
                 for(int ring=0;ring<2;ring++)
@@ -77,6 +89,10 @@ namespace Podz
                         float yaw=-s*17f;
                         StrataBlock(new Vector3(x,(y-7)*.5f,zp+.4f),new Vector3(3.88f,y+7,2.4f),soot,yaw);
                         Stone("wall_doorway_sides",new Vector3(x,y-.07f,zp),new Vector3(4.01f,h,1.20f),yaw,0,.24f+i*.10f);
+                        // Parapet cap spreads the weight across pier heads;
+                        // warm windows are recessed behind the forward arch lip.
+                        Stone("floor_tile_small_broken_A",new Vector3(x,y+h-.14f,zp),
+                            new Vector3(3.84f,.30f,1.58f),yaw,0,.16f);
                         if((i+tier)%3!=1)
                             FarEmbers(new Vector3(x,y+.10f,zp+.26f),Vector3.back,Vector3.right,
                                 .45f+((i+s+2)%3)*.10f);

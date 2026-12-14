@@ -71,7 +71,7 @@ namespace Podz
                         var bracket=P(x-side*.22f,2.0f,z-.11f);
                         GrottoModel("floor_tile_small_broken_A",bracket-Vector3.up*.12f,new Vector3(.34f,.18f,.39f),0,
                             new Color(.52f,.37f,.16f),AtlasStone);
-                        FarEmbers(bracket+Vector3.up*.12f,Vector3.right,-Vector3.forward,.21f);
+                        AtlasBrazier(bracket+Vector3.up*.065f,.33f);
                     }
                 }
             }

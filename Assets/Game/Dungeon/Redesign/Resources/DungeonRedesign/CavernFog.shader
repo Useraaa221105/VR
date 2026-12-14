@@ -195,12 +195,12 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
           half3 c=lerp(half3(.024h,.101h,.089h),half3(.61h,.88h,.74h),lace*.45h+impact*.42h);
           c+=half3(.14h,.29h,.23h)*smoothstep(.67h,.96h,streams)*.55h;
           if(_CompositionStudy>.5){
-             half ribbons=GrottoNoise(float2(u*23.5+t*.19+sin((y+t*2.2)*1.5)*.68,y*.42+t*5.8));
+             half ribbons=GrottoNoise(float2(u*9.8+t*.19+sin((y+t*2.2)*1.5)*.68,y*.42+t*5.8));
              half air=GrottoNoise(float2(u*7.3,y*.53+t*5.7));
              half veil=smoothstep(.36h,.80h,ribbons*.71h+air*.48h);
              half foam=impact*smoothstep(.25h,.73h,air*.61h+ribbons*.48h);
              half fracture=GrottoNoise(float2(u*8.3+air*.73,y*.81+t*4.22));
-             c=half3(.012h,.045h,.063h)+half3(.30h,.61h,.75h)*veil*veil*(.33h+.67h*fracture)
+             c=half3(.012h,.045h,.063h)+half3(.22h,.44h,.47h)*veil*veil*(.33h+.67h*fracture)
                  +half3(.46h,.66h,.64h)*foam;
              c*=lerp(.70h,1.0h,1-smoothstep(-.8h,9.9h,y));
           }
@@ -235,6 +235,10 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
                   + reflection*ripple*ripple*ice*.34h + glow*ripple*ripple*amber*.42h
                   + glint*ripple*(.03h+.12h*reflection)*ice
                   + contact*smoothstep(.32h,.73h,wakeBands)*half3(.25h,.49h,.49h);
+          }
+          if(role>.740h && role<.749h){
+              half aerated=smoothstep(.22h,.68h,GrottoNoise(q*float2(7.5,10.6)+float2(t*.3,t*.68)));
+              c=lerp(c,half3(.37h,.63h,.57h),smoothstep(.0h,.33h,i.color.b)*aerated*.79h);
           }
           if(_OpenFirstFloor>.5)c+=amber*CaveLanternPower(i.world,wn)*(.15h+.33h*reflected+fresnel*.14h);
           return half4(GrottoHaze(c,p,eye),1);
@@ -366,7 +370,13 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
           half3 wn=normalize(half3(waves.x*.09h,1,waves.y*.08h));
           half fresnel=pow(1-saturate(dot(v,wn)),4);
           half spark=pow(saturate(dot(reflect(-v,wn),overhead)),22);
-          c=i.color.rgb*.44h+cold*(fresnel*.22h+spark*.39h*grain)+warm*grain*(a*.38h+d*.15h);
+          half3 pigment=i.color.rgb;
+          if(role>.641h&&role<.652h)pigment.b=.33h;
+          c=pigment*.44h+cold*(fresnel*.22h+spark*.39h*grain)+warm*grain*(a*.38h+d*.15h);
+          if(role>.641h&&role<.652h){
+              half froth=smoothstep(.18h,.71h,GrottoNoise(q*float2(10.3,15.2)+float2(t*1.12,-t*.36)));
+              c=lerp(c,half3(.44h,.62h,.47h),froth*smoothstep(.0h,.24h,i.color.b)*.67h);
+          }
        }
        else
        {

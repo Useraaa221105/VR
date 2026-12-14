@@ -22,7 +22,7 @@ namespace Podz
                 if(floor==2) b.DressRuinsViaduct();
                 if(floor==3) b.PolishFortress();
                 if(floor==4) b.DressPolishedCity();
-                if(floor==2) b.DressReferenceRuins();
+                if(floor==2) { b.DressReferenceRuins(); b.ConnectRuinsColonnade(); }
                 if(floor==3) b.DressReferenceKnightHall();
                 if(floor==4) b.DressReferenceCity();
                 if(floor==1) b.DressWholeAtlasCave();
@@ -276,6 +276,7 @@ namespace Podz
                            Naturalize(mf,floor,view)) walls++;
                         continue;
                     }
+                    if(floor==2&&RebuildRuinArch(mf)){view.Hidden.Add(r);continue;}
                     if(AtlasOriginal(mf,r,floor,view))continue;
                     bool room=p.StartsWith("Room_")||p.StartsWith("FortressRoom_");
                     bool pass=p.StartsWith("Corridor_")||p.StartsWith("FortressPassage_");

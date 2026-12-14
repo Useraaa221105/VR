@@ -65,6 +65,17 @@ namespace Podz
                 Water(16.92f,1.35f,2.08f,20.06f,5.82f);
                 void Spill(float source,float sink,float top,float bottom,float z,float width)
                 {
+                    float tip=width*.53f;
+                    var foam=new Color(.22f,.46f,.32f,.647f);
+                    var quiet=new Color(.22f,.46f,0,.647f);
+                    var impact=P(sink-.08f,bottom+.012f,z);
+                    for(int i=0;i<16;i++){
+                        Vector3 Rim(int j){
+                            float angle=j*Mathf.PI*2/16;
+                            return impact+new Vector3(.43f*Mathf.Cos(angle),0,tip*Mathf.Sin(angle));
+                        }
+                        CaveTriangle(impact,Rim(i+1),Rim(i),Vector3.up,Vector3.up,Vector3.up,foam,quiet,quiet);
+                    }
                     for(int k=0;k<8;k++){
                         float f=(k-3.5f)/8f;
                         float at=z+f*width;
@@ -72,7 +83,7 @@ namespace Podz
                         var s=P(source,top+.036f*Mathf.Sin(k*3.4f),at);
                         var m=P(Mathf.Lerp(source,sink,.57f),Mathf.Lerp(top,bottom,.27f),at+.03f*(k%2));
                         var e=P(sink,bottom+.025f,at+.18f*f);
-                        var tone=Color.Lerp(basin,new Color(.63f,.78f,.62f),.34f+(k%3)*.10f);
+                        var tone=Color.Lerp(basin,new Color(.47f,.66f,.55f),.25f+(k%3)*.13f);
                         WaterQuad(s-Vector3.forward*w,m-Vector3.forward*w,m+Vector3.forward*w,s+Vector3.forward*w,tone);
                         WaterQuad(m-Vector3.forward*w,e-Vector3.forward*w,e+Vector3.forward*w,m+Vector3.forward*w,tone*.93f);
                     }

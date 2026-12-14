@@ -84,12 +84,24 @@ namespace Podz
                         Mathf.Clamp01(.35f + .26f*Mathf.Sin(u*47f)+t*.38f));
                     b.CaveWater(Stream(u,t),Stream(u,w),Stream(v,w),Stream(v,t),c,.78f);
                 }
-                // Soft landing ripples use a radial fade via the existing water material, not white cubes.
+                // A short visible feed connects the curtain to the aquifer shelf.
+                for(int i=0;i<14;i++){
+                    var a=Stream(i/14f,0); var q=Stream((i+1)/14f,0);
+                    var upstream=new Vector3(0,.028f,1.52f);
+                    b.CaveWater(a,a+upstream,q+upstream,q,new Color(.12f,.33f,.31f),.73f);
+                }
+                // Encode opacity per vertex on a single water-coloured landing fan.
                 var at=Stream(.5f,1f);
-                for(int i=0;i<24;i++){
-                    float a=i*Mathf.PI*2/24, z1=(i+1)*Mathf.PI*2/24;
-                    Vector3 Rim(float angle,float r)=>at+new Vector3(Mathf.Cos(angle)*width*r,.016f,Mathf.Sin(angle)*width*r*.45f);
-                    b.CaveWater(Rim(a,.27f),Rim(z1,.27f),Rim(z1,.64f),Rim(a,.64f),new Color(.26f,.51f,.43f),.73f);
+                at+=new Vector3(0,.014f,-width*.30f);
+                for(int i=0;i<20;i++){
+                    Vector3 Edge(int j){
+                        float a=j*Mathf.PI*2/20;
+                        float r=.80f+.092f*Mathf.Sin(a*7);
+                        return at+new Vector3(Mathf.Cos(a)*width*r,0,Mathf.Sin(a)*width*r*.59f);
+                    }
+                    var core=new Color(.23f,.51f,.42f,.745f);
+                    var rim=new Color(.23f,.51f,0,.745f);
+                    b.CaveTriangle(at,Edge(i+1),Edge(i),Vector3.up,Vector3.up,Vector3.up,core,rim,rim);
                 }
             }
             if(b.CompositionStudy){
