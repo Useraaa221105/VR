@@ -19,12 +19,16 @@ namespace Podz
                 b.SetAtlas(floor);
                 if(floor==1) { b.PrepareGrotto(); FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
                 b.AtlasDistrict(floor);
-                if(floor==2) b.DressPolishedRuins();
+                if(floor==2) b.DressRuinsViaduct();
                 if(floor==3) b.PolishFortress();
                 if(floor==4) b.DressPolishedCity();
                 if(floor==2) b.DressReferenceRuins();
                 if(floor==3) b.DressReferenceKnightHall();
                 if(floor==4) b.DressReferenceCity();
+                if(floor==1) b.DressWholeAtlasCave();
+                if(floor==2) b.DressWholeAtlasRuins();
+                if(floor==3) b.DressWholeAtlasFortress();
+                if(floor==4) b.DressWholeCity();
                 if(floor>=2) b.AddAtlasAccentLights(floor);
                 b.BuildAtlasShafts(floor,view);
                 b.IntegrateTerrain(floor); b.BuildNear(floor,view);
@@ -290,6 +294,7 @@ namespace Podz
                         remove=name=="ClosedStoneBarrelVault"||name=="AncientVaultRibs"||name=="MergedAgedStoneCourses"||
                             ((name=="ClimbingVine"||name=="VineLeaves")&&(p.StartsWith("RuinsRoom_")||p.StartsWith("F2_Room_")||p.StartsWith("Room_")));
                     }
+                    if(floor==3&&name=="StoneVaultRib"&&mf.GetComponent<Collider>()==null) { view.Hidden.Add(r);continue; }
                     if(floor==3&&!keepFortRoom&&(room||pass)) { wall=name=="Wall"||name=="WallL"||name=="WallR";remove=name=="VaultStone"||name=="Ceiling"||name=="Lintel"; }
                     if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
                         wall=name=="WallN"||name=="WallS"||name=="WallW"||name=="WallE"; } if(floor==4 && (p=="Пещера и ограждение"||p=="Заброшенная улица"||p=="Своды большой пещеры")){ wall=name=="Север"||name=="Боковая стена"||name=="Стена у входа"||name=="Граница улицы"||name=="Завал входного спуска"; remove=p=="Своды большой пещеры"||name=="Нависающий камень"; } if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
