@@ -17,7 +17,9 @@ namespace Podz
                 var b=new Backdrop(world,host.transform,layout,floor,eye);
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
                 b.SetAtlas(floor);
-                if(floor==1) { b.PrepareGrotto(); FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
+                if (floor==1) b.PrepareGrotto();
+                b.PrepareAuthoredProps();
+                if(floor==1) { FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
                 if(floor!=4 || !b.UsesAtlasKingdom) b.AtlasDistrict(floor);
                 if(floor==2) b.DressRuinsViaduct();
                 if(floor==3) b.PolishFortress();
@@ -34,6 +36,7 @@ namespace Podz
                 b.BuildAtlasShafts(floor,view);
                 b.IntegrateTerrain(floor); b.BuildNear(floor,view);
                 if(floor==1 && b.OpenFirstFloor) b.DressCamp(view);
+                b.AppendAuthoredProps();
                 b.Flush(view);
                 view.Level=floor; view.ClearCaveAir=floor>=2 || b.OpenFirstFloor; view.Switch(true);
                 return view;
@@ -83,7 +86,8 @@ namespace Podz
             }
             Chunk At(Vector3 point) {
                 var k=new Vector2Int(Mathf.FloorToInt(point.x/25),Mathf.FloorToInt(point.z/25));
-                if(!_chunks.TryGetValue(k,out var c)) _chunks[k]=c=new Chunk();
+                var active = _activeChunks ?? _chunks;
+                if(!active.TryGetValue(k,out var c)) active[k]=c=new Chunk();
                 return c;
             }
             void Tri(Vector3 a,Vector3 b,Vector3 c,Color color) {
@@ -94,6 +98,7 @@ namespace Podz
                 color.a = _surfaceStyle == 1 || _surfaceStyle == 4 ? .18f : _surfaceStyle == 2 ? .42f : _surfaceStyle == 3 ? .66f : 1f;
                 normal.Normalize();
                 o.V.Add(a);o.V.Add(b);o.V.Add(c);o.C.Add(color);o.C.Add(color);o.C.Add(color);
+                if (_oneProp!=null) RecordProp(a,b,c,normal,normal,normal,color,color,color);
                 o.N.Add(normal);o.N.Add(normal);o.N.Add(normal);
             }
             internal void CaveTriangle(Vector3 a,Vector3 b,Vector3 c,Vector3 na,Vector3 nb,Vector3 nc,Color ca,Color cb,Color cc) {
@@ -103,7 +108,15 @@ namespace Podz
                 Vector3 Orient(Vector3 v)=>v.sqrMagnitude<.01f?face:(Vector3.Dot(v,face)<0?-v:v);
                 var o=At((a+b+c)/3);
                 o.V.Add(a);o.V.Add(b);o.V.Add(c);o.C.Add(ca);o.C.Add(cb);o.C.Add(cc);
-                o.N.Add(Orient(na));o.N.Add(Orient(nb));o.N.Add(Orient(nc));
+                var x=Orient(na);var y=Orient(nb);var z=Orient(nc);
+                o.N.Add(x);o.N.Add(y);o.N.Add(z);
+                if (_oneProp!=null) RecordProp(a,b,c,x,y,z,ca,cb,cc);
+            }
+            void RecordProp(Vector3 a,Vector3 b,Vector3 c,Vector3 x,Vector3 y,Vector3 z,Color ca,Color cb,Color cc)
+            {
+                _oneProp.V.Add(a);_oneProp.V.Add(b);_oneProp.V.Add(c);
+                _oneProp.N.Add(x);_oneProp.N.Add(y);_oneProp.N.Add(z);
+                _oneProp.C.Add(ca);_oneProp.C.Add(cb);_oneProp.C.Add(cc);
             }
             internal void CaveWater(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color color,float role) {
                 color.a=role;
@@ -177,6 +190,7 @@ namespace Podz
             internal bool Model(string id,Vector3 basePos,Vector3 size,float yaw,Color tint) {
                 if (!Models.TryGetValue(id,out var go)) Models[id]=go=Resources.Load<GameObject>("DungeonRedesign/Models/"+id);
                 if(go==null)return false;
+                if (_authoredProps!=null) return true;
                 var filters=go.GetComponentsInChildren<MeshFilter>(true);
                 var inv=go.transform.worldToLocalMatrix;var bounds=new Bounds();bool first=true;
                 foreach(var f in filters) {
@@ -190,6 +204,7 @@ namespace Podz
                 if(first||bounds.size.y<.001f)return false;
                 var denom=bounds.size;var p=Vector3.Scale(size,new Vector3(1/Mathf.Max(denom.x,.01f),1/denom.y,1/Mathf.Max(denom.z,.01f)));
                 var rot=Quaternion.Euler(0,yaw,0);var pivot=new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
+                BeginProp();
                 foreach(var f in filters) {
                     var m=f.sharedMesh;if(m==null||!m.isReadable)continue;
                     var mat=inv*f.transform.localToWorldMatrix;var vertices=m.vertices;
@@ -204,6 +219,7 @@ namespace Podz
                         }
                     }
                 }
+                EndProp(id,basePos);
                 return true;
             }
             void ReplaceBand(MeshFilter mf,int floor) {
@@ -346,14 +362,21 @@ namespace Podz
                 }
             }
             internal void Flush(RedesignView view) {
-                foreach(var pair in _chunks) {
-                    var ch=pair.Value;var mesh=new Mesh {name="Cavern cell "+pair.Key,indexFormat=ch.V.Count>=65536?IndexFormat.UInt32:IndexFormat.UInt16};
-                    int[] ids=new int[ch.V.Count];for(int i=0;i<ids.Length;i++)ids[i]=i;
-                    mesh.SetVertices(ch.V);mesh.SetColors(ch.C);mesh.SetNormals(ch.N);mesh.SetIndices(ids,MeshTopology.Triangles,0,true);
-                    var node=new GameObject(mesh.name);node.transform.SetParent(_host,false);
-                    node.AddComponent<MeshFilter>().sharedMesh=mesh;
-                    var r=node.AddComponent<MeshRenderer>();r.sharedMaterial=_material;BindAtlas(r);BindReferenceGrotto(r);r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
-                    view.Meshes.Add(mesh);view.Triangles+=ids.Length/3;
+                Emit(_chunks,_material,true);
+                foreach(var group in _materialChunks) Emit(group.Value,group.Key,false);
+                void Emit(Dictionary<Vector2Int,Chunk> cells, Material material, bool atlas)
+                {
+                    foreach(var pair in cells)
+                    {
+                        var ch=pair.Value;
+                        var mesh=CreateVisualMesh(ch,"Cavern cell "+pair.Key);
+                        var node=new GameObject(mesh.name);node.transform.SetParent(_host,false);
+                        node.AddComponent<MeshFilter>().sharedMesh=mesh;
+                        var r=node.AddComponent<MeshRenderer>();r.sharedMaterial=material;
+                        if(atlas){BindAtlas(r);BindReferenceGrotto(r);}
+                        r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
+                        view.Meshes.Add(mesh);view.Triangles+=ch.V.Count/3;
+                    }
                 }
                 Debug.Log("[Redesign] "+view.Hidden.Count+" base surfaces replaced, "+view.Meshes.Count+" cells, "+view.Triangles+" tris; source colliders retained.");
             }

@@ -180,6 +180,7 @@ namespace Podz
                 var key=PilotAssets+id;
                 if(!Models.TryGetValue(key,out var model)) Models[key]=model=Resources.Load<GameObject>(key);
                 if(model==null)return false;
+                if (_authoredProps!=null) return true;
                 var filters=model.GetComponentsInChildren<MeshFilter>(true);
                 var inv=model.transform.worldToLocalMatrix;
                 var bounds=new Bounds(); bool first=true;
@@ -203,6 +204,7 @@ namespace Podz
                 var rot=Quaternion.Euler(0,yaw,0);
                 var pivotPoint=bottom+Vector3.up*(size.y*.5f);
                 var outMatrix=Matrix4x4.Translate(pivotPoint)*Matrix4x4.Rotate(rot*Quaternion.Euler(0,0,roll))*Matrix4x4.Translate(Vector3.down*size.y*.5f)*Matrix4x4.Scale(scale)*Matrix4x4.Translate(-pivot);
+                BeginProp();
                 foreach(var filter in filters)
                 {
                     var mesh=filter.sharedMesh;
@@ -242,6 +244,7 @@ namespace Podz
                             hasNormals?n[c]:Vector3.zero,colors[a],colors[b],colors[c]);
                     }
                 }
+                EndProp(id,bottom);
                 return true;
             }
 
