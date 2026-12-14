@@ -18,10 +18,14 @@ namespace Podz
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
                 b.SetAtlas(floor);
                 if(floor==1) { b.PrepareGrotto(); FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
-                b.AtlasDistrict(floor); b.IntegrateTerrain(floor); b.BuildNear(floor,view);
+                b.AtlasDistrict(floor);
+                if(floor==2) b.DressPolishedRuins();
+                if(floor==3) b.PolishFortress();
+                if(floor==4) b.DressPolishedCity();
+                b.IntegrateTerrain(floor); b.BuildNear(floor,view);
                 if(floor==1 && b.OpenFirstFloor) b.DressCamp(view);
                 b.Flush(view);
-                view.Level=floor; view.ClearCaveAir=floor==1 && b.OpenFirstFloor; view.Switch(true);
+                view.Level=floor; view.ClearCaveAir=floor>=2 || b.OpenFirstFloor; view.Switch(true);
                 return view;
             }
             catch(Exception e) { Debug.LogError("[Redesign] reverting visuals: "+e); UnityEngine.Object.Destroy(host); return null; }
@@ -270,7 +274,10 @@ namespace Podz
                     }
                     bool wall=false,remove=false;
                     if(floor==1) { wall=name=="OrganicRockWalls"||name=="NaturalPassageWallsAndRoof"; remove=name=="ContinuousCaveVault"||SmallCaveProp(name); }
-                    if(floor==2) { wall=name=="SolidMasonryWalls"||name=="PassageArchAndWalls";remove=name=="ClosedStoneBarrelVault"||name=="AncientVaultRibs"||name=="MergedAgedStoneCourses"; }
+                    if(floor==2) { wall=name=="SolidMasonryWalls"||name=="PassageArchAndWalls";
+                        remove=name=="ClosedStoneBarrelVault"||name=="AncientVaultRibs"||name=="MergedAgedStoneCourses"||
+                            ((name=="ClimbingVine"||name=="VineLeaves")&&(p.StartsWith("RuinsRoom_")||p.StartsWith("F2_Room_")||p.StartsWith("Room_")));
+                    }
                     if(floor==3&&!keepFortRoom&&(room||pass)) { wall=name=="Wall"||name=="WallL"||name=="WallR";remove=name=="VaultStone"||name=="Ceiling"||name=="Lintel"; }
                     if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
                         wall=name=="WallN"||name=="WallS"||name=="WallW"||name=="WallE"; } if(floor==4 && (p=="Пещера и ограждение"||p=="Заброшенная улица"||p=="Своды большой пещеры")){ wall=name=="Север"||name=="Боковая стена"||name=="Стена у входа"||name=="Граница улицы"||name=="Завал входного спуска"; remove=p=="Своды большой пещеры"||name=="Нависающий камень"; } if(floor==4&&(lair||p.StartsWith("Block_4")||p.StartsWith("DungeonBlock_4"))) {
@@ -352,7 +359,12 @@ namespace Podz
                 if(ClearCaveAir) RenderSettings.fog=false;
                 if(Level==2) RenderSettings.fogColor=new Color(.198f,.224f,.192f);
                 if(_camera!=null){_oldFar=Current!=null&&Current!=this&&Current._camera==_camera?Current._oldFar:_camera.farClipPlane;
-                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=ClearCaveAir?new Color(.055f,.16f,.215f):Color.Lerp(_oldBackground,RenderSettings.fogColor,Level<=2?.92f:.7f);}
+                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=ClearCaveAir?(Level switch {
+                    1 => new Color(.055f,.16f,.215f),
+                    2 => new Color(.072f,.111f,.081f),
+                    3 => new Color(.053f,.082f,.145f),
+                    _ => new Color(.109f,.065f,.050f)
+                }):Color.Lerp(_oldBackground,RenderSettings.fogColor,Level<=2?.92f:.7f);}
                 Current=this;
             }
             else {

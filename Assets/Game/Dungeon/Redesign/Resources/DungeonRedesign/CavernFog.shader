@@ -349,7 +349,8 @@ Shader "Podz/Redesign Atmosphere" {
              float2 sun=float2((hall.x+hall.y*.49+1.6)*.29,(hall.z-1.25)*.22);
              half sunspot=exp2(-dot(sun,sun)*1.2)*(.39h+.61h*saturate(lifted.y));
              half weather=GrottoNoise(uv*1.9);
-             c+=body*half3(1.00h,.76h,.30h)*sunspot*(.32h+weather*.78h);
+             c+=body*half3(1.00h,.76h,.30h)*sunspot*(.50h+weather*.85h);
+             c+=body*half3(.28h,.20h,.065h)*sunspot*saturate(lifted.y);
           }
           if(f>2.5h && f<3.5h){
              half blue=exp2(-dot(hall*float3(.15,.10,.144),hall*float3(.15,.10,.144)));
@@ -385,7 +386,9 @@ Shader "Podz/Redesign Atmosphere" {
           half shaft=exp2(-dot(glade,glade)*1.45)*smoothstep(.8,6,hall.y);
           air+=half3(.16h,.124h,.055h)*shaft;
        }
-       return half4(_OpenFirstFloor>.5?c:lerp(c,air,cavern*(.56h+.22h*lightVeil)),1);
+       // Atlas floors retain localized atmospheric depth, not a flat screen of fog.
+       half depthBlend=(f>1.5h)?smoothstep(27,128,dist)*(.16h+.16h*lightVeil):cavern*(.56h+.22h*lightVeil);
+       return half4(_OpenFirstFloor>.5?c:lerp(c,air,depthBlend),1);
     }
 
     if(role < .135h || (role > .700h && role < .805h) || (role > .85h && role < .91h))
