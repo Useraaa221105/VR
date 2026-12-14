@@ -88,6 +88,7 @@ namespace Podz
 
 #if UNITY_EDITOR
         const string DesktopRestartKey = "Podz.CheatDesktopRestart";
+        const string MainScenePath = "Assets/Game/Scenes/Main.unity";
 
         [UnityEditor.MenuItem("Podz/Запустить Desktop с читами %#m", priority = 1)]
         static void StartDesktopCheats()
@@ -100,25 +101,69 @@ namespace Podz
                     FocusCheatGameView();
                     return;
                 }
-                if (UnityEditor.EditorUtility.DisplayDialog("Запустить Desktop с читами",
-                    "Сейчас открыт другой режим. Остановить его и запустить Main с отдельным тестовым профилем?",
-                    "Перезапустить с читами", "Остаться в игре"))
-                {
-                    UnityEditor.SessionState.SetBool(DesktopRestartKey, true);
-                    UnityEditor.EditorApplication.isPlaying = false;
-                }
+                ConfirmDesktopRestart();
                 return;
             }
-            if (UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().path != "Assets/Game/Scenes/Main.unity")
+            if (UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().path != MainScenePath)
             {
                 if (!UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-                UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Game/Scenes/Main.unity");
+                UnityEditor.SceneManagement.EditorSceneManager.OpenScene(MainScenePath);
             }
             UnityEditor.SessionState.SetBool("Podz.CheatDesktopOnce", true);
             UnityEditor.EditorApplication.playModeStateChanged -= ClearOneShot;
             UnityEditor.EditorApplication.playModeStateChanged += ClearOneShot;
             UnityEditor.EditorApplication.isPlaying = true;
         }
+
+        static void ConfirmDesktopRestart()
+        {
+            if (!UnityEditor.EditorApplication.isPlaying ||
+                UnityEditor.SessionState.GetBool(DesktopRestartKey, false)) return;
+            var rig = PlayerRig.I;
+            var restoreCapture = rig != null && rig.MouseCaptured;
+            if (restoreCapture) rig.Capture(false);
+            if (UnityEditor.EditorUtility.DisplayDialog("Запустить Desktop с читами",
+                "Сейчас идёт обычная игра или VR-режим. Перезапустить Main в отдельном тестовом профиле? Прогресс и сохранения обычной игры не переносятся в тестовый режим.",
+                "Запустить с читами", "Продолжить обычную игру"))
+            {
+                Debug.Log("[Test profile] Desktop restart confirmed");
+                UnityEditor.SessionState.SetBool(DesktopRestartKey, true);
+                UnityEditor.EditorApplication.isPlaying = false;
+            }
+            else if (restoreCapture && rig != null && !DTime.Paused && !HudPanel.ModalOpen)
+            {
+                rig.Capture(true);
+            }
+        }
+
+#if UNITY_EDITOR_WIN
+        bool _ordinaryCheatPromptQueued;
+
+        bool CanOfferDesktopCheats => !TestMode && !ControlHints.XR && Application.isFocused &&
+            GameFlow.I?.Save != null && PlayerRig.I != null &&
+            UnityEditor.EditorApplication.isPlaying &&
+            UnityEngine.SceneManagement.SceneManager.GetActiveScene().path == MainScenePath;
+
+        static bool GameViewHasFocus =>
+            UnityEditor.EditorWindow.focusedWindow?.GetType().FullName == "UnityEditor.GameView";
+
+        void OfferDesktopCheats()
+        {
+            if (_ordinaryCheatPromptQueued || !CanOfferDesktopCheats) return;
+            _ordinaryCheatPromptQueued = true;
+            UnityEditor.EditorApplication.delayCall += () =>
+            {
+                if (this == null) return;
+                try
+                {
+                    if (!CanOfferDesktopCheats) return;
+                    Debug.Log("[Test profile] М / Ь requested Desktop cheats from ordinary Game View");
+                    ConfirmDesktopRestart();
+                }
+                finally { _ordinaryCheatPromptQueued = false; }
+            };
+        }
+#endif
 
         [UnityEditor.InitializeOnLoadMethod]
         static void RegisterEditorCleanup()
@@ -360,27 +405,39 @@ namespace Podz
                 ? KeyCode.M : KeyCode.None;
         }
 
-        void MenuGuiKeys(Event input)
+        void MenuGuiKeys(Event input, bool ordinary = false)
         {
             if (input.type != EventType.KeyDown && input.type != EventType.KeyUp) return;
             if (input.alt || input.control || input.command) return;
             var key = DesktopMenuGuiKey(input.keyCode, input.character);
-            if (key == KeyCode.None) return;
+            if (key == KeyCode.None || (ordinary && key != KeyCode.M)) return;
             bool down = input.type == EventType.KeyDown;
             // A text event (including Russian Ь) can follow the physical M event.
             // It has no matching release of its own, so never latch it.
             if (key == KeyCode.M && input.keyCode != KeyCode.M)
             {
-                if (down && _desktopOpened && !_guiMHeld && !DIn.Held(Key.M)) MenuKey(key);
+                if (down && (ordinary || _desktopOpened) && !_guiMHeld && !DIn.Held(Key.M)) RouteDesktopMenuKey(key, ordinary);
                 input.Use();
                 return;
             }
             bool f1 = key == KeyCode.F1;
             bool held = f1 ? _guiF1Held : _guiMHeld;
             if (f1) _guiF1Held = down; else _guiMHeld = down;
-            if (down && !held && _desktopOpened) MenuKey(key);
+            if (down && !held && (ordinary || _desktopOpened)) RouteDesktopMenuKey(key, ordinary);
             input.Use();
         }
+
+        void RouteDesktopMenuKey(KeyCode key, bool ordinary)
+        {
+#if UNITY_EDITOR_WIN
+            if (ordinary) { OfferDesktopCheats(); return; }
+#endif
+            MenuKey(key);
+        }
+
+        static bool DesktopMenuModifierHeld =>
+            DIn.Held(Key.LeftCtrl) || DIn.Held(Key.RightCtrl) ||
+            DIn.Held(Key.LeftAlt) || DIn.Held(Key.RightAlt);
 
         void OnApplicationFocus(bool focused)
         {
@@ -463,6 +520,13 @@ namespace Podz
 
         void OnGUI()
         {
+#if UNITY_EDITOR_WIN
+            if (CanOfferDesktopCheats && GameViewHasFocus)
+            {
+                MenuGuiKeys(Event.current, ordinary: true);
+                return;
+            }
+#endif
             if (!DesktopReady) return;
             MenuGuiKeys(Event.current);
             var old = GUI.color;
@@ -513,6 +577,11 @@ namespace Podz
 
         void Update()
         {
+#if UNITY_EDITOR_WIN
+            if (CanOfferDesktopCheats && GameViewHasFocus && !DesktopMenuModifierHeld &&
+                Keyboard.current?.mKey.wasPressedThisFrame == true)
+                OfferDesktopCheats();
+#endif
             if (TestMode) PollVrMenu();
             if (!TestMode || ControlHints.XR)
             {
@@ -530,8 +599,7 @@ namespace Podz
                     if (AutomaticQa) StartCoroutine(CheatUiQa.Run(this));
                 }
                 else if (DIn.Down(Key.F1)) MenuKey(KeyCode.F1);
-                else if (DIn.Down(Key.M) && !DIn.Held(Key.LeftCtrl) && !DIn.Held(Key.RightCtrl) &&
-                         !DIn.Held(Key.LeftAlt) && !DIn.Held(Key.RightAlt)) MenuKey(KeyCode.M);
+                else if (DIn.Down(Key.M) && !DesktopMenuModifierHeld) MenuKey(KeyCode.M);
 
                 // Legacy headless QA uses virtual Input System devices which do not
                 // generate native IMGUI pointer events. Never poll this path in play.
