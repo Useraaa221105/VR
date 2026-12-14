@@ -563,15 +563,12 @@
     │               ├── UI/
     │               │   └── XR Device Simulator UI.prefab
     │               └── XR Device Simulator.prefab
-    ├── Scenes/
-    │   └── SampleScene.unity
     ├── Settings/
     │   ├── DefaultVolumeProfile.asset
     │   ├── Mobile_Renderer.asset
     │   ├── Mobile_RPAsset.asset
     │   ├── PC_Renderer.asset
     │   ├── PC_RPAsset.asset
-    │   ├── SampleSceneProfile.asset
     │   └── UniversalRenderPipelineGlobalSettings.asset
     ├── XR/
     │   ├── Loaders/
@@ -588,8 +585,6 @@
     │       │   ├── XRDeviceSimulatorSettings.asset
     │       │   └── XRInteractionRuntimeSettings.asset
     │       └── XRInteractionEditorSettings.asset
-    ├── Readme.asset
-    └── TutorialInfo/
 ```
 
 | Раздел | Назначение |
@@ -604,8 +599,7 @@
 | `Assets/_Project/Prefabs/Original` | Сохранённые предметы, кухня, гости, UI и варианты крепости. |
 | `Assets/_Project/Scenes/Original` | Обзорные сцены этажей. Их правки не меняют маршрут игрока в Main. |
 | `Assets/Resources`, `Assets/PodzGame/Resources` | Ресурсы, загружаемые по имени, включая звук, материал слайма, шейдеры текста и HUD. |
-| `Assets/Settings`, `Assets/XR`, `Assets/XRI` | Настройки URP, XR и XRI. `Assets/Samples` содержит образец XR Device Simulator. `Assets/TutorialInfo` относится к шаблону Unity. |
-| `Assets/Scenes` | Сцена-заготовка Unity. Игровая сцена в `Assets/Game/Scenes`. |
+| `Assets/Settings`, `Assets/XR`, `Assets/XRI` | Настройки URP, XR и XRI. `Assets/Samples` содержит образец XR Device Simulator. |
 
 ## Сцены, генерация и переходы
 
