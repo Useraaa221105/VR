@@ -126,9 +126,7 @@ namespace Podz
                 return false;
             }
 
-            var at = Firebox.WorldPosition(pot);
-            InteractionFeedback.Emit(at, Holder, true);
-            Sfx.Play(SfxId.Sizzle, at, .52f);
+            InteractionFeedback.Emit(Firebox.WorldPosition(pot), Holder, true);
             Hints.Good($"{(pot.Large ? "Большая" : "Малая")} печь: жар {pot.CurrentHeat}/3");
             ReturnHome();
             return true;
@@ -150,7 +148,7 @@ namespace Podz
         readonly Transform _opening;
         int _shown = -1;
         float _slide, _time;
-        public Vector3 Position => _opening.position;
+        public Transform Opening => _opening;
         public static Vector3 WorldPosition(Cauldron pot) => pot.transform.TransformPoint(Entrance);
 
         internal Firebox(Cauldron pot)

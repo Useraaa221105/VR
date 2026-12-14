@@ -185,6 +185,7 @@ namespace Podz
 
         void UpdateDesktopLook()
         {
+            if (TavernMerchantMenu.IsOpen) return;
             if (DIn.Down(Key.Escape)) Capture(false);
             else if (!MouseCaptured && (DIn.LMB || DIn.RMB)) Capture(true); // щелчок по игре — снова управляем мышью
             if (MouseCaptured && Health.MoveMultiplier > 0)

@@ -129,6 +129,22 @@ namespace Podz
             for (int i = _pending.Count - 1; i >= 0; i--) { Bridge(_pending[i]); _pending.RemoveAt(i); }
         }
 
+        internal static bool IsHovering(Pressable target)
+        {
+            if (!On || target == null) return false;
+            return Hovered(I.LeftInteractor) || Hovered(I.RightInteractor);
+
+            bool Hovered(NearFarInteractor interactor)
+            {
+                if (interactor == null) return false;
+                var hovered = interactor.interactablesHovered;
+                for (int i = 0; i < hovered.Count; i++)
+                    if (hovered[i] is Component component && component.GetComponent<Pressable>() == target)
+                        return true;
+                return false;
+            }
+        }
+
         public static void PressHovered(HandController hand)
         {
             if (!On) return;
@@ -139,7 +155,7 @@ namespace Podz
             {
                 var c = hovered[i] as Component;
                 var p = c != null ? c.GetComponent<Pressable>() : null;
-                if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p)) continue;
+                if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p) || !TavernMerchantMenu.AllowsPress(p)) continue;
                 XriPresses++;
                 p.Press();
                 return;

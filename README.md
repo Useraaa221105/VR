@@ -47,3 +47,6 @@ HunterAvatar виден на ПК по умолчанию. В VR доступн�
 ## Редактирование игры
 
 Начните с [карты проекта](PROJECT_MAP.md). В ней указаны активная сцена, префабы, компоненты, поля Inspector и параметры, которые задаются кодом.
+
+## Звуки таверны
+Смех Златозуба: отрывок из [SantaClaus_HoHoHo.wav](https://freesound.org/people/Bollenator/sounds/325180/) от Bollenator ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Запись обрезана и обработана для игры. [Атрибуция для сборок](Assets/StreamingAssets/TavernAudioCredits.txt).

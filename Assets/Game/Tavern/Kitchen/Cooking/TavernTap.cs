@@ -18,6 +18,7 @@ namespace Podz
 
         Transform _jet, _handle;
         Quaternion _closed;
+        KitchenLiquidSound _fillSound;
         LiquidVessel _client;
         int _rinseFrame = -1;
 
@@ -86,6 +87,7 @@ namespace Podz
             Interaction.OnPress = Activate;
             _jet = Prim.Glow(Prim.Cyl("TapStream", transform, Vector3.zero, Vector3.one, color), color * .32f).transform;
             _jet.gameObject.SetActive(false);
+            _fillSound = KitchenLiquidSound.Create(transform, "VesselFill", .83f);
         }
 
         void Activate()
@@ -132,11 +134,23 @@ namespace Podz
             return true;
         }
 
-        internal void Release(LiquidVessel vessel)
+        internal void Release(LiquidVessel vessel, bool completed = false)
         {
             if (_client != vessel) return;
+            // A long frame can finish a valid transfer before a stream frame renders.
+            if (completed && !IsFlowing) _fillSound?.PlayAt(RinsePoint);
+            if (!completed) _fillSound?.Stop();
             _client = null;
             Close();
+        }
+
+        internal void FillTo(Vector3 destination)
+        {
+            // FlowTo is also used by the water tap for washing ingredients;
+            // only a validated vessel fill starts this recording.
+            if (!IsFlowing)
+                _fillSound?.PlayAt(Outlet + Vector3.ClampMagnitude(destination - Outlet, .4f));
+            FlowTo(destination);
         }
 
         public bool TryRinse(Vector3 worldPoint)

@@ -48,11 +48,13 @@ namespace Podz
         }
 
         public void Remove(Guest g) { Guests.Remove(g); }
+        internal bool BlocksGuestStep(Guest g, Vector3 at) => _toby != null && _toby.BlocksGuest(g, at);
 
         /// <summary>Для автотеста: посадить гостя за стол с заданным заказом.</summary>
         public Guest DebugSpawn(GuestType type, int table, Recipe order)
         {
             var k = Kitchen.I;
+            _toby?.YieldSeat(table);
             var g = Guest.Create(type, table, k.GuestDoor, k.Seats[table], order, this);
             Guests.Add(g);
             return g;
@@ -108,6 +110,7 @@ namespace Podz
                 if (busy) continue;
                 var recipe = PickRecipe(type);
                 if (recipe == null) return false;
+                _toby?.YieldSeat(i);
                 var guest = Guest.Create(type, i, k.GuestDoor, k.Seats[i], recipe, this);
                 Guests.Add(guest);
                 return true;

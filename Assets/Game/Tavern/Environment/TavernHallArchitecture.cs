@@ -287,11 +287,14 @@ namespace Podz
             {
                 foreach (float z in new[] { -4.89f, 1.88f, 5.97f, 8.65f })
                 {
-                    if (y < Upper && Mathf.Abs(z - 5.97f) < .01f) continue; // Dedicated crest bay
+                    // Lower bays for the crest and the long counter; upper windows stay.
+                    if (y < Upper && (Mathf.Abs(z - 5.97f) < .01f || Mathf.Abs(z - 8.65f) < .01f)) continue;
                     Window(new Vector3(East, y, z), Vector3.forward, Vector3.left);
                 }
-                foreach (float x in new[] { 5.74f, 9.36f })
-                    Window(new Vector3(x, y, North), Vector3.right, Vector3.back);
+                // The full-width display owns this wall downstairs; keep the gallery windows.
+                if (y >= Upper)
+                    foreach (float x in new[] { 5.74f, 9.36f })
+                        Window(new Vector3(x, y, North), Vector3.right, Vector3.back);
             }
             // Frame the existing door rather than moving the guest spawn or placing a new wall.
             foreach (float z in new[] { -3.22f, -1.98f })

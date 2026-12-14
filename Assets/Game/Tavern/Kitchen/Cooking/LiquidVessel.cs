@@ -197,7 +197,7 @@ namespace Podz
             {
                 float fill = t / PourTime;
                 ShowContents(_tap.Kind, fill);
-                _tap.FlowTo(_surface.transform.position);
+                _tap.FillTo(_surface.transform.position);
                 return;
             }
             if (_filling)
@@ -205,7 +205,7 @@ namespace Podz
                 _filling = false;
                 Contents = _tap.Kind;
                 _latched = _tap;
-                _tap.Release(this);
+                _tap.Release(this, completed: true);
                 ShowContents(Contents, 1f);
                 InteractionFeedback.Emit(Opening, Holder, true);
                 Hints.Show(Description + ". " + ControlHints.ForMode("E по тому же крану — слить, по другому — заменить",

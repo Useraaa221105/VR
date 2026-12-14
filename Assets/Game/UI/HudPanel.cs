@@ -20,7 +20,7 @@ namespace Podz
         public const float PanelW = 0.62f;
         public const float HpFont = 0.046f;
         /// <summary>Открыт большой экран (карточка монстра, витрина ледника) — второстепенный HUD прячется.</summary>
-        public static bool ModalOpen => DebugOverlay.VrMenuOpen || BestiaryCard.Open || FridgeScreen.IsOpen || HuntIntro.Open || DungeonSettings.Open || BackpackView.Open || RecipeCardHud.Open || DragonAdventure.I?.DeathOpen == true;
+        public static bool ModalOpen => TavernMerchantMenu.IsOpen || DebugOverlay.VrMenuOpen || BestiaryCard.Open || FridgeScreen.IsOpen || HuntIntro.Open || DungeonSettings.Open || BackpackView.Open || RecipeCardHud.Open || DragonAdventure.I?.DeathOpen == true;
 
         /// <summary>Половина высоты/ширины видимой области на расстоянии Z (м).</summary>
         public static float HalfH => Mathf.Tan((PlayerRig.I != null && PlayerRig.I.Cam != null ? PlayerRig.I.Cam.fieldOfView : 60f) * 0.5f * Mathf.Deg2Rad) * Z;

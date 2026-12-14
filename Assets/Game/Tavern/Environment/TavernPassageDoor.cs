@@ -13,8 +13,7 @@ namespace Podz
         static readonly Vector3 Centre = new Vector3(Face, Bottom + Height * .5f, Near + Width * .5f);
         static readonly Vector3 Size = new Vector3(Depth, Height, Width);
         Transform _leaf;
-        Pressable _kitchen, _hall;
-        bool _obstructed, _xr;
+        bool _obstructed;
         internal float Open01 { get; private set; }
         internal bool WantsOpen { get; private set; }
 
@@ -39,8 +38,7 @@ namespace Podz
             var body = leaf.AddComponent<Rigidbody>();
             body.isKinematic = true;
             body.useGravity = false;
-            // DesktopInteract, direct hand touch and VrRig's XRI bridge all resolve
-            // a Pressable on this same collider. The complete leaf can be pressed.
+            // One moving target for desktop, direct hand touch and the XRI bridge.
             leaf.AddComponent<Pressable>().OnPress = Toggle;
             var prefab = Resources.Load<GameObject>(Model);
             if (prefab)
@@ -48,52 +46,31 @@ namespace Podz
                 var art = Instantiate(prefab, _leaf, false);
                 art.transform.localPosition = new Vector3(Face, Bottom, Near);
                 KitchenArt.PrepareModel(art);
+
+                // Match the two protruding grips in build_passage_door.py. A grazing ray
+                // or hand can reach either grip without widening the solid door in the jamb.
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var grip = leaf.AddComponent<BoxCollider>();
+                    grip.isTrigger = true;
+                    grip.center = new Vector3(Face + side * .096f, Bottom + 1.093f, Near + Width - .166f);
+                    grip.size = new Vector3(.100f, .29f, .055f);
+                }
             }
             else
             {
                 Prim.Cube("Fallback", _leaf, Centre, Size, new Color32(130, 79, 48, 255), false);
             }
-            // A fully folded door is out of sight from the kitchen. Leave a pull on
-            // each side of the north jamb, clear of both the reveal and the new stone.
-            _kitchen = Pull("KitchenSide", -1);
-            _hall = Pull("HallSide", 1);
-            Label();
-        }
-
-        Pressable Pull(string name, int side)
-        {
-            var mount = new GameObject(name).transform;
-            mount.SetParent(transform, false);
-            mount.SetLocalPositionAndRotation(new Vector3(4f + side * .12f, 1.2f, -1.266f),
-                Quaternion.Euler(0, -side * 90f, 0));
-            Prim.Cube("Oak", mount, Vector3.zero, new Vector3(.319f, .153f, .073f),
-                new Color32(87, 48, 30, 255), false);
-            Prim.Cube("Brass", mount, Vector3.back * .038f, new Vector3(.297f, .126f, .012f),
-                new Color32(198, 145, 75, 255), false);
-            var p = Pressable.Create("", mount, Vector3.back * .052f, new Color32(49, 72, 68, 255),
-                Toggle, new Vector3(.278f, .104f, .036f), .029f);
-            p.name = "Pull";
-            return p;
         }
 
         static bool Suspended => DTime.Paused || (Fader.I != null && Fader.I.Busy) ||
             (DungeonManager.I != null && DungeonManager.I.InDungeon);
-
-        void Label()
-        {
-            _xr = ControlHints.XR;
-            var text = WantsOpen ? ControlHints.ForMode("Закрыть (E)", "Закрыть")
-                                 : ControlHints.ForMode("Открыть (E)", "Открыть");
-            _kitchen.SetLabel(text);
-            _hall.SetLabel(text);
-        }
 
         void Toggle()
         {
             if (Suspended || !isActiveAndEnabled) return;
             WantsOpen = !WantsOpen;
             _obstructed = false;
-            Label();
         }
 
         void Update() => Step(DTime.Delta);
@@ -101,7 +78,6 @@ namespace Podz
         internal void Step(float dt)
         {
             if (dt <= 0 || Suspended) return;
-            if (_xr != ControlHints.XR) Label();
             float target = Mathf.MoveTowards(Open01, WantsOpen ? 1 : 0, dt / Seconds);
             if (target == Open01) return;
 
@@ -121,7 +97,7 @@ namespace Podz
                     _obstructed = true;
                     // A blocked close reverses, never retrying behind the player.
                     // An obstructed opening waits; pressing again can cancel it.
-                    if (!WantsOpen) { WantsOpen = true; Label(); }
+                    WantsOpen = true;
                     break;
                 }
                 _obstructed = false;

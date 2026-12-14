@@ -11,6 +11,9 @@ namespace Podz
         public const int Capacity = 3;
         public const float BurnTime = 180f;
 
+        // Только игровые изменения: большая ли печь, на сколько ступеней изменился жар.
+        internal event System.Action<bool, int> HeatChanged;
+
         struct Fire
         {
             public int Logs;
@@ -39,6 +42,7 @@ namespace Podz
             if (fire.Logs >= Capacity) return false;
             fire.Logs++;
             fire.Elapsed = 0;
+            HeatChanged?.Invoke(large, 1);
             return true;
         }
 
@@ -48,19 +52,22 @@ namespace Podz
             if (fire.Logs == 0) return false;
             fire.Logs--;
             fire.Elapsed = 0;
+            HeatChanged?.Invoke(large, -1);
             return true;
         }
 
         public void Tick(float dt)
         {
             if (dt <= 0 || DTime.Paused) return;
-            Burn(ref _large, dt);
-            Burn(ref _small, dt);
+            Burn(true, dt);
+            Burn(false, dt);
         }
 
-        static void Burn(ref Fire fire, float dt)
+        void Burn(bool large, float dt)
         {
+            ref var fire = ref Stove(large);
             if (fire.Logs == 0) return;
+            int before = fire.Logs;
             fire.Elapsed += dt;
             while (fire.Elapsed >= BurnTime && fire.Logs > 0)
             {
@@ -68,10 +75,11 @@ namespace Podz
                 fire.Logs--;
             }
             if (fire.Logs == 0) fire.Elapsed = 0;
+            if (fire.Logs != before) HeatChanged?.Invoke(large, fire.Logs - before);
         }
 
-        // Оба таймера и запасы копируются по значению для предпросмотра этапа.
-        public Hearth Copy() => (Hearth)MemberwiseClone();
+        // У снимка только запасы и таймеры, без слушателей. Восстановление не меняет топку вручную.
+        public Hearth Copy() => new Hearth { _large = this._large, _small = this._small };
         public void Restore(Hearth snapshot)
         {
             if (snapshot == null) return;
@@ -364,11 +372,11 @@ namespace Podz
             return false;
         }
 
-        internal bool TryAddWater()
+        internal bool TryAddWater(bool playDefaultSound = true)
         {
             if (!CanAddWater()) return false;
             Reset(SoupState.Water);
-            Sfx.Play(SfxId.Pour, transform.position, .6f);
+            if (playDefaultSound) Sfx.Play(SfxId.Pour, transform.position, .6f);
             Hints.Good(ControlHints.ForMode("Вода налита! Q — вернуть кувшин", "Вода налита! Отпусти Grip"));
             return true;
         }
