@@ -155,8 +155,28 @@ namespace Podz
 
             // Draw source FBX meshes with world-projected materials. Do not instantiate any asset scripts,
             // colliders or prefab components, and amortize the decorations into the existing mesh cells.
+
+            // Oversized ruin fronts are scenery, not a second doorway. Leave a
+            // sightline and the full width of the existing stair approach clear.
+            bool RuinFrontBlocksDoor(string id, Vector3 bottom, Vector3 size, float yaw)
+            {
+                if(_level!=2 || (id!="wall_cracked" && id!="wall_archedwindow_open" && id!="wall_doorway_sides"))return false;
+                if(!_descentDoor.HasValue || bottom.y>_descentDoor.Value.y+3.2f || bottom.y+size.y<_descentDoor.Value.y-.2f)return false;
+                var axis=Vector3.ProjectOnPlane(_descentDirection,Vector3.up).normalized;
+                if(axis.sqrMagnitude<.9f)return false;
+                var right=Vector3.Cross(Vector3.up,axis);
+                var shape=Quaternion.Euler(0,yaw,0);
+                var x=shape*Vector3.right;var z=shape*Vector3.forward;
+                float HalfOn(Vector3 v)=>.5f*(Mathf.Abs(Vector3.Dot(x,v))*size.x+Mathf.Abs(Vector3.Dot(z,v))*size.z);
+                var offset=bottom-_descentDoor.Value;
+                float front=Vector3.Dot(offset,axis);
+                return Mathf.Abs(Vector3.Dot(offset,right)) < 2.05f+HalfOn(right) &&
+                       front+HalfOn(axis) > -4.65f && front-HalfOn(axis) < 3.9f;
+            }
+
             bool GrottoModel(string id,Vector3 bottom,Vector3 size,float yaw,Color shade,float role,float roll=0)
             {
+                if(RuinFrontBlocksDoor(id,bottom,size,yaw))return false;
                 var key=PilotAssets+id;
                 if(!Models.TryGetValue(key,out var model)) Models[key]=model=Resources.Load<GameObject>(key);
                 if(model==null)return false;

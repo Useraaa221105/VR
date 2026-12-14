@@ -46,6 +46,9 @@ namespace Podz
             internal readonly Bounds[] Rooms;
             internal readonly System.Random Seed;
             readonly Transform _world,_host;
+            readonly int _level;
+            readonly Vector3? _descentDoor;
+            readonly Vector3 _descentDirection;
             readonly Material _material;
             int _surfaceStyle;
             readonly Dictionary<Vector2Int,Chunk> _chunks=new Dictionary<Vector2Int,Chunk>();
@@ -54,6 +57,11 @@ namespace Podz
             internal Backdrop(Transform root,Transform host,FloorLayout layout,int floor,Vector3 eye)
             {
                 _world=root;_host=host;Eye=root.InverseTransformPoint(eye);
+                _level=floor;
+                if(floor==2 && layout!=null && layout.TransitionForward.sqrMagnitude>.5f) {
+                    _descentDoor=root.InverseTransformPoint(layout.TransitionEntrance);
+                    _descentDirection=root.InverseTransformDirection(layout.TransitionForward);
+                }
                 Seed=new System.Random(82190+floor*291);
                 _material=Resources.Load<Material>("DungeonRedesign/Atmosphere");
                 Bounds all=new Bounds(Vector3.zero,new Vector3(36,0,36));

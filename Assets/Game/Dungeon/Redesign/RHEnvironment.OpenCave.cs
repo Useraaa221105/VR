@@ -184,7 +184,6 @@ namespace Podz
                 RockBase(1,1.2f,-4.25f,-.85f,12.1f,4.22f,7.2f,29,wet);
                 Arch(1,.4f,-.70f,-.06f,6.2f,4.65f);
                 RockBase(1,-5f,-5.95f,8.4f,13f,7.9f,13.25f,-12,wet);
-                GrottoModel("wall_cracked",P(1,-4.8f,1.03f,7.2f),new Vector3(6.07f,3.8f,1.55f),Yaw(1)-21,ancient,PilotMasonry);
                 Fungus(1,2.45f,-.36f,-2.15f,1.4f,1.60f,0,.46f);
                 // 2: the forest is the dominant landmark, not grass in the lane.
                 RockBase(2,.8f,-5.4f,2.4f,17.1f,6.25f,15.2f,35,wet);
