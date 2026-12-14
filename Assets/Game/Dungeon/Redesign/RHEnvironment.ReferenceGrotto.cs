@@ -195,6 +195,20 @@ namespace Podz
                         var w=p[j]=matrix.MultiplyPoint3x4(p[j]);
                         if(j<n.Length)n[j]=norm.MultiplyVector(n[j]).normalized;
                         var h=Mathf.Clamp01((w.y-bottom.y)/size.y);
+                        if(role==RuinGarden)
+                        {
+                            // Kenney's low-resolution kit uses a palette per face. Re-tint
+                            // in the existing batch instead of retaining extra materials.
+                            var pigment=shade;
+                            if(id=="tree_detailed") pigment=h<.38f?new Color(.32f,.16f,.067f):
+                                Color.Lerp(new Color(.12f,.235f,.043f),shade,Mathf.Clamp01((h-.39f)*1.64f));
+                            else if(id=="flower_yellowB") pigment=h<.64f?new Color(.20f,.34f,.052f):shade;
+                            else if(id=="stall-red")
+                                pigment=h<.65f?new Color(.34f,.18f,.085f):Color.Lerp(shade,new Color(.98f,.73f,.38f),.29f);
+                            else pigment=Color.Lerp(new Color(.095f,.20f,.057f),shade,h);
+                            pigment.a=role;colors[j]=pigment;
+                            continue;
+                        }
                         colors[j]=role==PilotFungus
                             ? new Color(shade.r,shade.g,h,role)
                             : new Color(shade.r,shade.g,shade.b,role);

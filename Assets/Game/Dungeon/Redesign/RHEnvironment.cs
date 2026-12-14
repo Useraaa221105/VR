@@ -18,10 +18,10 @@ namespace Podz
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
                 b.SetAtlas(floor);
                 if(floor==1) { b.PrepareGrotto(); FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
-                b.AtlasDistrict(floor);
+                if(floor!=4 || !b.UsesAtlasKingdom) b.AtlasDistrict(floor);
                 if(floor==2) b.DressRuinsViaduct();
                 if(floor==3) b.PolishFortress();
-                if(floor==4) b.DressPolishedCity();
+                if(floor==4 && !b.UsesAtlasKingdom) b.DressPolishedCity();
                 if(floor==2) { b.DressReferenceRuins(); b.ConnectRuinsColonnade(); }
                 if(floor==3) b.DressReferenceKnightHall();
                 if(floor==4) b.DressReferenceCity();
@@ -323,7 +323,7 @@ namespace Podz
                 }
                 Debug.Log($"[Natural edges] floor={floor}, edges={view.EdgeProbePoints.Count}, meters={view.EdgeLength:0.0}, contourWalls={walls}, fallback={fromCollider}, unchanged={uncut}");
                 if(floor==1) CaveRoomAccents();
-                if(floor==4) {
+                if(floor==4 && !UsesAtlasKingdom) {
                     var stone=new Color(.26f,.22f,.20f);var scorched=new Color(.16f,.14f,.14f);
                     for(int side=-1;side<=1;side+=2)
                     for(int q=0;q<7;q++) {

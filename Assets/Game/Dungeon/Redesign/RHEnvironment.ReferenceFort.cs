@@ -16,12 +16,9 @@ namespace Podz
                 if((hall.center-_atlasHall).sqrMagnitude>1.25f)return;
 
                 Vector3 P(float x,float y,float z)=>hall.center+new Vector3(x,y,z);
-                var stone=new Color(.40f,.48f,.59f);
-                var trim=new Color(.59f,.61f,.63f);
                 var silk=new Color(.274f,.043f,.078f);
                 var seam=new Color(.19f,.027f,.043f);
                 var gold=new Color(.55f,.34f,.134f);
-                var glow=new Color(1f,.54f,.15f);
                 const float textile=.907f;
                 void Face(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color tone,float role=textile)
                     =>CaveWater(a,b,c,d,tone,role);
@@ -47,33 +44,6 @@ namespace Podz
                 }
                 for(int i=-1;i<=1;i+=2)
                     Floor(0,i*(length/2-.055f),w*2,.055f,.021f,gold);
-
-                float radius=hall.extents.x-.57f;
-                float spring=4.48f;
-                for(int bay=0;bay<3;bay++){
-                    float z=(bay-1)*hall.extents.z*.52f;
-                    Vector3 Arc(float a,float z0,float offset=0)
-                        =>P(-(radius+offset)*Mathf.Cos(a),spring+(1.54f+offset)*Mathf.Sin(a),z0);
-                    for(int i=0;i<17;i++){
-                        float a=(i+.023f)*Mathf.PI/17,b=(i+.977f)*Mathf.PI/17;
-                        var tint=Color.Lerp(stone,trim,.44f+.19f*Mathf.Sin(i*2.7f+bay));
-                        Face(Arc(a,z-.22f),Arc(a,z+.22f),Arc(b,z+.22f),Arc(b,z-.22f),tint,AtlasStone);
-                        Face(Arc(a,z-.22f),Arc(b,z-.22f),Arc(b,z-.22f,.22f),Arc(a,z-.22f,.22f),tint,AtlasStone);
-                        Face(Arc(a,z+.22f,.22f),Arc(b,z+.22f,.22f),Arc(b,z+.22f),Arc(a,z+.22f),tint,AtlasStone);
-                    }
-                    foreach(int side in new[]{-1,1}){
-                        // Side piers and lamps occupy the wall-side strips;
-                        // there are no props on the aisle or portals.
-                        float x=side*radius;
-                        GrottoModel("pillar",P(x,.006f,z),new Vector3(.31f,spring,.48f),0,stone,AtlasStone);
-                        GrottoModel("floor_tile_small_broken_A",P(x,.08f,z),new Vector3(.57f,.21f,.66f),0,trim,AtlasStone);
-                        GrottoModel("floor_tile_small_broken_A",P(x,4.23f,z),new Vector3(.54f,.21f,.66f),0,trim,AtlasStone);
-                        var bracket=P(x-side*.22f,2.0f,z-.11f);
-                        GrottoModel("floor_tile_small_broken_A",bracket-Vector3.up*.12f,new Vector3(.34f,.18f,.39f),0,
-                            new Color(.52f,.37f,.16f),AtlasStone);
-                        AtlasBrazier(bracket+Vector3.up*.065f,.33f);
-                    }
-                }
             }
         }
     }

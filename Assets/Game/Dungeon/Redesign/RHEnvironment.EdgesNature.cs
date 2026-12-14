@@ -21,9 +21,9 @@ namespace Podz
             var up=Vector3.up;
             int motif=seed&0x7fffffff;
             int count=Mathf.Clamp(Mathf.CeilToInt(length/.82f),2,5);
-            var stone=Color.Lerp(tone,ruins?new Color(.303f,.281f,.213f):new Color(.107f,.146f,.135f),.79f);
-            var soil=ruins?new Color(.166f,.176f,.093f):new Color(.080f,.109f,.104f);
-            var growth=ruins?new Color(.215f,.309f,.084f):new Color(.164f,.276f,.126f);
+            var stone=Color.Lerp(tone,ruins?new Color(.61f,.54f,.40f):new Color(.107f,.146f,.135f),.79f);
+            var soil=ruins?new Color(.34f,.32f,.20f):new Color(.080f,.109f,.104f);
+            var growth=ruins?new Color(.27f,.36f,.094f):new Color(.164f,.276f,.126f);
             var tips=ruins?new Color(.424f,.490f,.172f):new Color(.266f,.413f,.174f);
             var wood=ruins?new Color(.205f,.138f,.072f):new Color(.183f,.119f,.064f);
 
@@ -33,13 +33,13 @@ namespace Podz
             {
                 float n=Mathf.Clamp01(Mathf.PerlinNoise(83.7f+p.x*.69f,23.9f+p.z*.77f));
                 float f=Mathf.Clamp01(Mathf.PerlinNoise(51.3f+p.x*1.39f,64.2f+p.z*1.65f));
-                float h=ruins?.70f+n*.38f+f*.14f:.44f+n*.75f+f*.18f;
+                float h=ruins?.39f+n*.51f+f*.13f:.44f+n*.75f+f*.18f;
                 float face=.17f+.123f*f+(ruins?0:.15f*n);
                 float shoulder=ruins?face+.026f:face+.06f+.12f*n;
                 float top=shoulder+(ruins?.043f:.10f+.27f*f);
                 return new NatureRib {
                     foot=p+outward*.073f-up*.12f,
-                    ledge=p+outward*face+up*(ruins?.235f+.14f*n:.115f+.23f*f),
+                    ledge=p+outward*face+up*(ruins?.14f+.13f*n:.115f+.23f*f),
                     lip=p+outward*shoulder+up*(h-(ruins?.07f+.09f*f:.095f+.23f*n)),
                     crown=p+outward*top+up*h,
                     back=p+outward*(top+.255f+.14f*n)+up*(h-(ruins?.06f*f:.22f*f)),
@@ -62,9 +62,9 @@ namespace Podz
                 float damp=Mathf.PerlinNoise(14.9f+here.crown.x*.51f,67.5f+here.crown.z*.57f);
                 var face=Color.Lerp(stone,soil,.14f+.27f*((motif%17+i*7)%11)/10f);
                 var cap=Color.Lerp(stone,growth,Mathf.Clamp01((damp-.27f)*2.8f));
-                if(ruins) b.Quad(last.foot,here.foot,here.ledge,last.ledge,Color.Lerp(soil,face,.4f));
+                if(ruins) b.CaveWater(last.foot,here.foot,here.ledge,last.ledge,Color.Lerp(soil,face,.74f),.816f);
                 else b.StrataQuad(last.foot,here.foot,here.ledge,last.ledge,Color.Lerp(soil,face,.24f));
-                if(ruins) b.StrataQuad(last.ledge,here.ledge,here.lip,last.lip,face*.88f);
+                if(ruins) b.CaveWater(last.ledge,here.ledge,here.lip,last.lip,face,.816f);
                 else
                 {
                     float x=2.5f+here.lip.x*.8f, depth=17.4f+here.lip.z*.75f;
@@ -86,7 +86,7 @@ namespace Podz
 
             // Stems grow from a mesh vertex, rather than a sampled height above it.
             // Two-sided tapered leaves cost one triangle apiece (Tri rejects empty halves).
-            if(ruins?motif%13==0:motif%3!=0)
+            if(!ruins && motif%3!=0)
             {
                 var tuft=anchor.crown-up*.045f;
                 int blades=ruins?8:5;
@@ -123,18 +123,10 @@ namespace Podz
             }
 
             if(length<1.38f)return;
-            // Short broken stretches, never a repeating fence. Both ends of the
-            // surviving rail meet a sunk post. Keep every post and rail in the run.
-            if(ruins&&motif%27==3)
-            {
-                var l=Vector3.Lerp(a,z,.20f)+outward*.39f;
-                var r=Vector3.Lerp(a,z,.76f)+outward*.43f;
-                var head=l+up*1.29f+along*.058f;
-                var stub=r+up*1.11f-along*.069f;
-                b.Tube(l-up*.07f,head,.068f,.046f,wood,4);
-                b.Tube(r-up*.07f,stub,.061f,.045f,wood,4);
-                b.Tube(head-up*.113f,stub-up*.085f,.051f,.038f,wood,4);
-            }
+            // No fence posts over the cistern or freestanding roots on the garden side.
+            // Root the flowers in the masonry, clear of the traversable face.
+            if(ruins && motif%5<=1)
+                b.RuinBlossom(anchor.crown + outward*.15f - up*.096f, .82f+(motif%11)*.012f, motif%173);
 
             // Reuse the imported Kenney meshes. The placement also fits their
             // rotated bounding radius, even on the shortest decorated spans.

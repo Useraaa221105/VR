@@ -44,6 +44,16 @@ namespace Podz
                 }
                 if(floor==2){
                     Vector3 P(float x,float y,float z)=>_atlasHall+new Vector3(x,y,z);
+                    // Slant each pair towards the same world-space breaks
+                    // in the canopy as the patterned light on the paving.
+                    for(int i=0;i<Rooms.Length;i++){
+                        if(i==6) continue;
+                        var foot=Rooms[i].center+new Vector3(1.33f,.08f,-.88f);
+                        var top=foot+new Vector3(-5.5f,10.75f,2.23f);
+                        Shaft(top,foot,.16f,.92f,new Color(1f,.79f,.40f,.072f));
+                        Shaft(top+new Vector3(.57f,.28f,.42f),foot+new Vector3(1.02f,0,.76f),
+                            .082f,.33f,new Color(1f,.87f,.57f,.056f));
+                    }
                     Shaft(P(-1.78f,5.87f,-.50f),P(1.35f,.04f,1.34f),.21f,.66f,new Color(1f,.79f,.43f,.095f));
                     Shaft(P(-1.10f,5.88f,.09f),P(2.06f,.04f,2.77f),.14f,.39f,new Color(.99f,.87f,.62f,.074f));
                     Shaft(P(-1.52f,5.84f,-1.24f),P(.81f,.08f,.48f),.088f,.32f,new Color(.86f,.91f,.59f,.059f));

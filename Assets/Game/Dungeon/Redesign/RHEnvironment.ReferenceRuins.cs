@@ -49,6 +49,9 @@ namespace Podz
                 // open channels and flowing water down towards the lower basin.
                 void Bank(float x,float y,float z,float width,float depth,int n){
                     CaveScan(P(x,y-4.25f,z),new Vector3(depth,4.30f,width),n*33,moss*.93f);
+                    // Close the exposed end of the suspended spillway, as seen
+                    // looking back from the nest, with a retained stone abutment.
+                    Stone("wall_cracked",x,y-4.17f,z-width*.45f,depth+.02f,4.20f,.89f,0,stone*.78f);
                     for(int j=-2;j<=2;j++)
                         Stone("floor_tile_small_broken_A",x,y-.33f,z+j*width*.17f,width*.26f,.36f,depth*.77f,
                             90+j*2,j%2==0?stone:edgeStone*.87f);
@@ -96,13 +99,12 @@ namespace Podz
                     Stone("floor_tile_small_broken_A",13.15f+j*.69f,.41f+j*.27f,z,
                         1.77f,.31f,1.44f,61,stone);
                 }
-                NatureTree(this,P(17.60f,.61f,5.78f),4.4f,stone*.61f,moss,green,238);
-                for(int i=0;i<5;i++){
-                    var foot=P(2.42f+(i%2)*.16f,.18f,-3.72f+i*.21f);
-                    NatureGrass(this,foot,.54f+i*.043f,green,280+i);
-                }
-                for(int i=0;i<5;i++)
-                    NatureGrass(this,P(19.15f+i*.43f,2.14f,6.12f+(i%2)*.29f),.65f,green,293+i);
+                GrottoModel("tree_detailed",P(17.6f,.49f,5.78f),new Vector3(4.35f,5.1f,4.62f),34,
+                    new Color(.48f,.63f,.14f),RuinGarden);
+                RuinBlossom(P(2.42f,.105f,-3.40f),1.25f,31);
+                RuinBlossom(P(2.60f,.105f,-2.58f),.78f,0);
+                RuinBlossom(P(19.41f,2.05f,6.12f),1.60f,17);
+                RuinBlossom(P(20.48f,2.05f,6.24f),.97f,76);
             }
         }
     }

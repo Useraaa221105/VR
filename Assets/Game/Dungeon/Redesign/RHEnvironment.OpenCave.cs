@@ -113,23 +113,40 @@ namespace Podz
                     GrottoModel(type==0?"fungus_inkcap":"fungus_bolete",P(i,x,y,z),
                         new Vector3(width,h,width*.91f),Yaw(i)+19*x,new Color(hue,.89f,0),PilotFungus);
                 }
+
                 void Arch(int i,float x,float y,float z,float width,float height,bool broken=false)
                 {
-                    // Re-cut the existing limestone tile kit into a round arch. The
-                    // dry flat foundation and height remain visibly connected.
+                    // A weathered arcade, with bonded footings, springers and an unbroken
+                    // barrel soffit. The stonework is built only beyond the authored rooms.
+                    const int blocks=19;
                     float rad=width*.5f, spring=height*.52f, rise=height*.39f;
-                    float yaw=Yaw(i), thickness=Mathf.Lerp(.65f,1.12f,width/9f);
-                    for(int s=-1;s<=1;s+=2)
-                        GrottoModel("pillar",P(i,x+s*rad,y,z),new Vector3(thickness*1.25f,spring,thickness*1.45f),
-                            yaw,ancient,PilotMasonry);
-                    const int blocks=13;
+                    float yaw=Yaw(i), band=Mathf.Lerp(.58f,1.02f,width/9f), depth=band*.94f;
+                    float front=-depth*.56f,back=depth*.70f;
+                    for(int side=-1;side<=1;side+=2){
+                        var baseAt=P(i,x+side*rad,y-.37f,z);
+                        GrottoModel("floor_tile_small_broken_A",baseAt,new Vector3(band*1.92f,.56f,band*2.1f),yaw,ancient*.86f,PilotMasonry);
+                        GrottoModel("pillar",P(i,x+side*rad,y-.07f,z),new Vector3(band*1.22f,spring+.07f,band*1.49f),yaw,ancient,PilotMasonry);
+                        GrottoModel("floor_tile_small_broken_A",P(i,x+side*rad,y+spring-.20f,z),new Vector3(band*1.63f,.39f,band*1.75f),yaw,stone*.88f,PilotMasonry);
+                    }
+                    Vector3 Rim(float a,float d,float t){
+                        float wav=.049f*Mathf.Sin(a*10.5f)+.067f*Mathf.Sin(a*4.3f);
+                        return P(i,x+Mathf.Cos(a)*(rad-band*.37f+t*band+wav),y+spring+
+                            Mathf.Sin(a)*(rise-band*.26f+t*band+wav),z+d);
+                    }
                     for(int n=0;n<blocks;n++){
-                        if(broken&&n>=7&&n<=9)continue;
-                        float a=(n+.5f)*Mathf.PI/blocks;
-                        var at=P(i,x+rad*Mathf.Cos(a),y+spring+rise*Mathf.Sin(a)-thickness*.32f,z);
-                        GrottoModel("floor_tile_small_broken_A",at,
-                            new Vector3(rad*.265f+.05f,thickness,thickness*1.48f),
-                            yaw,Color.Lerp(stone,ancient,.53f+.25f*Mathf.Sin(n*2)),PilotMasonry,a*Mathf.Rad2Deg-90);
+                        if(broken && n>=8 && n<=11)continue;
+                        float a=n*Mathf.PI/blocks,b=(n+1)*Mathf.PI/blocks;
+                        Color face=Color.Lerp(stone,ancient,.53f+.31f*Mathf.Sin(n*2.164f));
+                        CaveWater(Rim(a,front,0),Rim(a,back,0),Rim(b,back,0),Rim(b,front,0),ancient*.62f,PilotMasonry);
+                        CaveWater(Rim(a,front,1),Rim(b,front,1),Rim(b,back,1),Rim(a,back,1),ancient*.76f,PilotMasonry);
+                        foreach(int sign in new[]{-1,1}){
+                            float d=sign<0?front:back;
+                            CaveWater(Rim(a,d,0),Rim(b,d,0),Rim(b,d,1),Rim(a,d,1),ancient*.79f,PilotMasonry);
+                            float raised=d+sign*(n==9?.11f:.050f);
+                            float aa=a+.0033f,bb=b-.0033f;
+                            CaveWater(Rim(aa,raised,.055f),Rim(bb,raised,.055f),Rim(bb,raised,.94f),Rim(aa,raised,.94f),
+                                n==9?face*1.08f:face,PilotMasonry);
+                        }
                     }
                 }
                 // One layered bedrock basin supports the existing ledges. The
@@ -202,6 +219,27 @@ namespace Podz
                 RockBase(7,-6.9f,-5.55f,10.1f,18.8f,7.9f,14.7f,29,dark);
                 Arch(7,-6.4f,1.7f,10.55f,5.6f,5.9f,true);
                 Fungus(7,2.2f,-.42f,-2.15f,1.9f,1.87f,0,.28f);
+
+                // The walls of the grotto rise from the same rock below the water.
+                // Avoid isolated overhangs: each rib reaches down to a non-walkable bank.
+                var shoulder=new Color(.145f,.202f,.198f);
+                RockBase(0,-8.9f,-2.85f,4.2f,8.4f,18.2f,10.5f,26,shoulder);
+                RockBase(1,-8.0f,-3.92f,6.1f,8.6f,13.9f,10.2f,-32,shoulder);
+                RockBase(6,9.2f,-4.12f,11.3f,10.9f,14.1f,11.7f,47,shoulder);
+                RockBase(7,-10.7f,-3.0f,8.0f,11.2f,17.5f,14.8f,59,shoulder);
+                // A once-continuous aqueduct beyond the flooded passage. Its span is visible
+                // from several rooms, while the closer lake and waterfalls remain legible.
+                RockBase(4,-20f,-4.50f,37f,29f,4.65f,9.4f,-9,dark*.91f);
+                Arch(4,-25.4f,-1.62f,38.5f,9.1f,11.0f);
+                Arch(4,-15.8f,-1.62f,38.1f,8.1f,10.1f);
+                GrottoModel("wall_archedwindow_open",P(4,-24f,7.65f,39.3f),new Vector3(6.1f,3.45f,2.28f),Yaw(4)-5,ancient,PilotMasonry);
+                // Moisture follows horizontal ledges. Small fungi are grouped in catches
+                // of sediment; the large silhouetted forms stay on the far terrace.
+                Fungus(1,-6.1f,.64f,8.9f,1.44f,1.1f,0,.27f);
+                Fungus(1,-5.53f,.65f,9.2f,.85f,.65f,0,.32f);
+                Fungus(2,4.30f,-.20f,5.07f,.86f,.72f,0,.24f);
+                Fungus(2,4.96f,-.16f,4.67f,1.52f,1.27f,0,.35f);
+                Fungus(7,-6.65f,1.60f,10.12f,.65f,.70f,0,.26f);
                 // Secondary cascades split into braid and rejoin at the lake.
                 void Fall(int room,float x,float z,float head,float width)
                 {

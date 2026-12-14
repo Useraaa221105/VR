@@ -170,15 +170,32 @@ namespace Podz
                 var name=filter.name;
                 var parent=filter.transform.parent;
                 bool room=parent!=null&&(parent.name.StartsWith("Room_")||parent.name.StartsWith("FortressRoom_")||
-                    parent.name.StartsWith("Corridor_")||parent.name.StartsWith("FortressPassage_")||parent.name.StartsWith("F2_Room_"));
-                if(floor==2&&room&&(name=="BroadGroundLeaves"||name=="SmallOchreFlowers"||name=="IrregularMossPatch")&&
+                    parent.name.StartsWith("Corridor_")||parent.name.StartsWith("FortressPassage_")||parent.name.StartsWith("F2_Room_")||
+                    (floor==2&&parent.name.StartsWith("RuinsRoom_")));
+                if(floor==2&&room&&(name=="BroadGroundLeaves"||name=="SmallOchreFlowers"||name=="IrregularMossPatch"||
+                    name=="ThickAttachedTreeRoot"||name=="GroundRootBranch")&&
                     filter.GetComponent<Collider>()==null)
                 { view.Hidden.Add(render);return true; }
-                bool paving=floor==2&&(name=="BrokenPavingOverSoftEarth"||name=="EarthAndStoneFoundation");
+                // The old drain stems protrude through the new carved jambs.
+                // They belong to the doorway, never to an interactive snare.
+                if(floor==2&&parent!=null&&parent.name=="OldMasonryArch"&&
+                    (name=="ClimbingVine"||name=="VineLeaves")&&filter.GetComponent<Collider>()==null)
+                {view.Hidden.Add(render);return true;}
+                bool paving=floor==2&&(name=="BrokenPavingOverSoftEarth"||name=="EarthAndStoneFoundation"||name=="PassagePaving");
                 paving|=(floor==3&&room||floor==4)&&name=="Floor"&&filter.GetComponent<Collider>()!=null;
                 paving |= floor==4 && parent!=null && (parent.name=="Брусчатка площади"||parent.name=="Камень мостовой") && (name=="Limestone"||name=="BlueMortar");
+                if(floor==4 && UsesAtlasKingdom && parent!=null)
+                    paving |= (parent.name=="Центральная площадь 36 м" && name=="Основание") ||
+                              (parent.name=="Заброшенная улица" && name=="Дорога");
                 bool outerColumn=floor==4&&parent!=null&&(parent.name=="MassiveWallColumn"||parent.name=="Кольцевая башня с проломами") && filter.GetComponent<Collider>()==null;
                 outerColumn|=floor==2&&room&&name=="WeatheredStoneColumn"&&filter.GetComponent<Collider>()==null;
+                if(floor==4 && UsesAtlasKingdom && parent!=null && !paving &&
+                   (name=="Limestone" || name=="Basalt" || name=="BrokenStone" || name=="BlueMortar" ||
+                    name=="Slate" || name=="DustyMasonry" || name=="Ash") &&
+                   (parent.name=="Разбитая опора городской арки" || parent.name=="Руины башни насеста" ||
+                    parent.name=="Дома входной улицы" || parent.name=="Руины жилого квартала" ||
+                    parent.name=="Крыло дома и остатки мастерской") && filter.GetComponent<Collider>()==null)
+                    outerColumn=true;
                 if(!paving&&!outerColumn) return false;
                 var mesh=filter.sharedMesh;
                 if(mesh==null||!mesh.isReadable)return false;
@@ -188,10 +205,15 @@ namespace Podz
                 if(idx.Length<3)return false;
                 for(int i=0;i<p.Length;i++)p[i]=m.MultiplyPoint3x4(p[i]);
                 for(int i=0;i<n.Length;i++)n[i]=nmat.MultiplyVector(n[i]).normalized;
-                var ink=floor==2?new Color(.77f,.72f,.58f,AtlasPaving):floor==3?
+                var ink=floor==2?new Color(.80f,.73f,.62f,AtlasPaving):floor==3?
                     new Color(.49f,.57f,.68f,AtlasPaving):new Color(.76f,.56f,.44f,AtlasPaving);
                 if(outerColumn) ink=floor==2?new Color(.69f,.65f,.48f,AtlasStone):new Color(.53f,.46f,.44f,AtlasStone);
                 if(floor==4&&paving&&name=="BlueMortar")ink=new Color(.26f,.22f,.19f,AtlasPaving);
+                if(floor==4 && UsesAtlasKingdom && paving && (name=="Основание" || name=="Дорога"))
+                    ink=new Color(.16f,.128f,.133f,AtlasPaving);
+                if(floor==4 && UsesAtlasKingdom && outerColumn &&
+                   (name=="Basalt" || name=="BlueMortar" || name=="Ash"))
+                    ink=new Color(.276f,.224f,.214f,AtlasStone);
                 bool haveN=n.Length==p.Length;
                 for(int i=0;i+2<idx.Length;i+=3){
                     int a=idx[i],b=idx[i+1],c=idx[i+2];

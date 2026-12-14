@@ -108,6 +108,22 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
     // Only FloodedCave emits these codes. The other three floors keep their original shading paths.
     half role=i.color.a;
 
+    // The garden's imported foliage, petals and weathered canvas share the
+    // existing opaque batch. No alpha cards or new realtime lights per room.
+    if(_AtlasFloor>1.5 && _AtlasFloor<2.5 && role>.860h && role<.871h)
+    {
+       half light=saturate(dot(n,half3(-.43h,.86h,.26h)));
+       float2 ink=i.world.xz+float2(.39,.69)*i.world.y;
+       half detail=GrottoNoise(ink*3.6);
+       half veining=SAMPLE_TEXTURE2D(_GrottoRock,sampler_GrottoRock,ink*.94).r;
+       half3 shade=half3(.17h,.22h,.21h)+half3(.76h,.61h,.35h)*(.10h+light*.74h+detail*.28h);
+       half3 pigment=i.color.rgb;
+       half canopy=smoothstep(-.02h,.055h,pigment.g-pigment.r);
+       pigment*=lerp(half3(.79h,.68h,.52h),half3(.26h,.47h,.34h),canopy);
+       half lichen=.42h+detail*.32h+veining*1.32h;
+       return half4(pigment*shade*lichen,1);
+    }
+
     if(_AtlasFloor>2.5 && _AtlasFloor<3.5 && role>.904h && role<.910h)
     {
        float2 q=i.world.xz-_AtlasHall.xz;
@@ -131,7 +147,25 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
        half rift=exp2(-pow((az-.25)*2.34,2)-pow((q.y-29)*.050,2));
        half farRim=exp2(-pow((az+.53)*1.95,2)-pow((q.y-43)*.048,2));
        half3 shade=half3(.023h,.034h,.051h), rock=half3(.115h,.17h,.24h), bright=half3(.25h,.46h,.63h);
-       if(_AtlasFloor<2.5){shade=half3(.027h,.042h,.034h);rock=half3(.098h,.131h,.074h);bright=half3(.44h,.44h,.245h);}
+       if(_AtlasFloor<2.5){
+          // Warm breaches against a cool rock shelf. Use continuous coordinates
+          // around the vault rather than a green band with an atan2 seam.
+          float2 dir=q.xz*rsqrt(max(.1,dot(q.xz,q.xz)));
+          // A receding, mineral cliff face and oblique grotto opening. A
+          // second frequency breaks the old broad vertical bands at eye level.
+          float2 cliffUV=dir*24.9+float2(.091,-.082)*q.y;
+          half ledge=GrottoNoise(cliffUV*.39);
+          half chasm=GrottoNoise(cliffUV*1.87+folded*.8);
+          half crag=SAMPLE_TEXTURE2D(_GrottoRock,sampler_GrottoRock,cliffUV*.48).r;
+          half ridge=ledge*.39h+chasm*.16h+folded*.25h+crag*.32h;
+          half opening=smoothstep(.40h,.78h,ridge);
+          half horizon=smoothstep(-16,18,q.y+ledge*8.0);
+          half roof=1-smoothstep(34,64,q.y);
+          half rimLight=horizon*(.18h+opening*.78h)*roof;
+          half3 depth=lerp(half3(.013h,.026h,.041h),half3(.042h,.092h,.102h),horizon);
+          half3 mist=lerp(half3(.13h,.227h,.241h),half3(.75h,.55h,.23h),smoothstep(.67h,.95h,opening));
+          return half4(lerp(depth*(.48h+ridge*.95h),mist,rimLight)*(.64h+crag*.81h),1);
+       }
        else if(_AtlasFloor>3.5){shade=half3(.037h,.027h,.041h);rock=half3(.111h,.065h,.061h);bright=half3(.38h,.19h,.12h);}
        half3 output=lerp(shade,rock,ribs*.85h)+bright*(rift*.53h+farRim*.34h)*(.58h+strata*.42h);
        output*=.66h+.34h*mineral+.13h*strata;
@@ -187,7 +221,7 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
       }
       if(role>.75h)
       {
-          float u=abs(n.x)>abs(n.z)?p.z:p.x, y=p.y, t=_Time.y;
+          float u=.83*p.x+.56*p.z, y=p.y, t=_Time.y;
           half streams=GrottoNoise(float2(u*7.2,y*.35+t*4.8));
           half turbulence=GrottoNoise(float2(u*2.5-p.y*.09,y*.86+t*6.6));
           half lace=smoothstep(.48h,.86h,streams*turbulence+.23h);
@@ -195,12 +229,12 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
           half3 c=lerp(half3(.024h,.101h,.089h),half3(.61h,.88h,.74h),lace*.45h+impact*.42h);
           c+=half3(.14h,.29h,.23h)*smoothstep(.67h,.96h,streams)*.55h;
           if(_CompositionStudy>.5){
-             half ribbons=GrottoNoise(float2(u*9.8+t*.19+sin((y+t*2.2)*1.5)*.68,y*.42+t*5.8));
+             half ribbons=GrottoNoise(float2(u*17.7+t*.043+sin(y*.51+t*.45)*.12,y*.63+t*5.8));
              half air=GrottoNoise(float2(u*7.3,y*.53+t*5.7));
              half veil=smoothstep(.36h,.80h,ribbons*.71h+air*.48h);
              half foam=impact*smoothstep(.25h,.73h,air*.61h+ribbons*.48h);
              half fracture=GrottoNoise(float2(u*8.3+air*.73,y*.81+t*4.22));
-             c=half3(.012h,.045h,.063h)+half3(.22h,.44h,.47h)*veil*veil*(.33h+.67h*fracture)
+             c=half3(.058h,.151h,.173h)+half3(.18h,.34h,.39h)*veil*(.55h+.45h*fracture)
                  +half3(.46h,.66h,.64h)*foam;
              c*=lerp(.70h,1.0h,1-smoothstep(-.8h,9.9h,y));
           }
@@ -217,8 +251,8 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
           half2 wake=(q-(_CompositionStudy>.5?float2(8.2,20.12):float2(8.65,22.66)))*half2(.38h,.75h);
           half contact=1-smoothstep(.19h,1.55h,length(wake));
           half wakeBands=GrottoNoise(q*3.1+t*.95)*(sin(length(wake)*29-t*4.0)*.24h+.76h);
-          half3 shallows=half3(.011h,.066h,.035h);
-          half3 depth=half3(.004h,.028h,.023h);
+          half3 shallows=half3(.013h,.099h,.087h);
+          half3 depth=half3(.007h,.036h,.041h);
           half shore=1-smoothstep(.5,8.0,p.z);
           if(p.y>-.45)shore=.73h;
           half3 c=lerp(depth,shallows,shore)+fresnel*half3(.039h,.13h,.134h)
@@ -246,14 +280,14 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
       if(_OpenFirstFloor>.5 && role>.108h && role<.114h){
           // Only the distant stone vault: use large-scale silhouettes rather
           // than repeating a near-camera ground texture across the horizon.
-          half bed=GrottoNoise(p.xz*.031+p.y*.027);
+          half bed=GrottoNoise(p.xz*.050+float2(p.y*.089,-p.y*.056));
           half feather=GrottoNoise(p.xz*.092-p.y*.072);
           half dim=smoothstep(1,24,p.y);
           half sideGlow=saturate((.52h+.48h*normalize(p+float3(.001,.001,.001)).z));
           half reach=GrottoNoise(float2(atan2(p.x,p.z)*2.95,p.y*.037));
           half opening=smoothstep(.30h,.82h,reach*.63h+sideGlow*.32h)*smoothstep(-5,12,p.y);
           half strata=.56h + .44h*smoothstep(.22h,.72h,GrottoNoise(p.xz*.064+p.y*.19));
-          half3 farColor=lerp(half3(.008h,.023h,.040h),half3(.095h,.42h,.53h),opening*strata);
+          half3 farColor=lerp(half3(.009h,.024h,.032h),half3(.053h,.27h,.32h),opening*strata);
           farColor*=lerp(.80h,1.04h,dim)*(.68h+bed*.34h+feather*.29h);
           return half4(GrottoHaze(farColor,p,eye),1);
       }
@@ -402,14 +436,44 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
           half steep=.36h+.58h*saturate(dot(lifted,overhead));
           half wet=pow(saturate(dot(reflect(-v,lifted),overhead)),18);
           half3 materialLight=half3(.41h,.46h,.47h)+cold*(.26h+rake*.37h+b*1.05h)+warm*(a*1.18h+d*1.08h);
-          if(f>1.5h&&f<2.5h) materialLight=half3(.24h,.30h,.23h)+cold*(.21h+rake*.34h+b*.85h)+warm*(a*1.30h+d*.84h);
-          else if(f>2.5h&&f<3.5h) materialLight=half3(.235h,.29h,.40h)+cold*(.16h+rake*.44h+b*.79h)+warm*(a*1.32h+d*.80h);
+          if(f>1.5h&&f<2.5h) materialLight=half3(.21h,.245h,.29h)+cold*(.18h+rake*.28h+b*.71h)+warm*(a*1.19h+d*.74h);
+          else if(f>2.5h&&f<3.5h) materialLight=half3(.235h,.29h,.40h)+cold*(.16h+rake*.44h+b*.79h)+warm*(a*.88h+d*.53h);
           else if(f>3.5h) materialLight=half3(.255h,.230h,.263h)+cold*(.18h+rake*.45h+b*.62h)+warm*(a*1.25h+d*.74h);
           c=body*steep*materialLight+wet*lerp(.047h,.19h,paving)*(cold*.58h+warm*(a+d));
           if(f>1.5h && f<2.5h){
              float2 sun=float2((hall.x+hall.y*.49+1.6)*.29,(hall.z-1.25)*.22);
              half sunspot=exp2(-dot(sun,sun)*1.2)*(.39h+.61h*saturate(lifted.y));
              half weather=GrottoNoise(uv*1.9);
+             // The authored ruin grid has a 20 m pitch. Illuminate the edges
+             // of the paving and pick out the gaps between leaves on the walls.
+             float2 gardenUV=hall.xz+float2(.512,-.207)*hall.y;
+             float2 gardenCell=frac(gardenUV*.05+.5)*20-10;
+             float2 gap=(gardenCell-float2(1.33,-.88))*float2(.29,.345);
+             half beam=exp2(-dot(gap,gap));
+             half leaves=GrottoNoise(gardenUV*.83+GrottoNoise(gardenUV*.35)*.52);
+             half brokenLight=smoothstep(.33h,.69h,leaves*.85h+weather*.15h);
+             half facingSun=.20h+.80h*saturate(dot(lifted,half3(-.45h,.87h,.20h)));
+             half amber=(.14h+beam*.82h)*(.28h+brokenLight*1.37h)*facingSun;
+             // Cool pockets of moss collect in shaded paving, not grass
+             // silhouettes along the mandrake route.
+             half moss=smoothstep(.52h,.84h,leaves*.70h+weather*.30h)*(1-beam);
+             c=lerp(c,c*half3(.42h,.70h,.28h),moss*(.73h+.22h*paving));
+             c+=body*half3(1.00h,.73h,.29h)*amber;
+             // The entrance's eight-point sun is inlaid in its existing
+             // stones, not a raised disc, another portal, or a floating decal.
+             float2 court=hall.xz+float2(40,40);
+             float rr=dot(court,court);
+             if(paving>.5h && rr<6.1 && abs(hall.y)<.25){
+                float rad=sqrt(max(rr,.0001));
+                float2 d8=abs(court/rad);
+                float spoke=max(max(d8.x,d8.y),(d8.x+d8.y)*.707107);
+                half band=1-smoothstep(.021,.044,min(abs(rad-2.28),abs(rad-2.04)));
+                half star=1-smoothstep(.02,.056,abs(rad-(.47+1.42*pow(spoke,43.0))));
+                half brass=max(star,band)*(.47h+.51h*weather);
+                half rim=smoothstep(2.02,2.08,rad)*(1-smoothstep(2.26,2.32,rad));
+                c=lerp(c,c*half3(.29h,.53h,.55h),rim);
+                c=lerp(c,c*half3(1.31h,.88h,.25h)+half3(.22h,.109h,.019h),brass);
+             }
              c+=body*half3(1.00h,.76h,.30h)*sunspot*(.50h+weather*.85h);
              c+=body*half3(.28h,.20h,.065h)*sunspot*saturate(lifted.y);
              float along=(hall.x-1.27*hall.y+1.6)*.52;
@@ -427,10 +491,19 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
              half pools=exp2(-pow((abs(hall.x)-3.4)*.50,2)-pow(hall.y*.42,2));
              half torchSpots=saturate(sconce*.7h+pools*(.75h+.25h*cos(hall.z*1.13)));
              c+=body*(half3(.38h,.56h,.91h)*(blue*.30h+steelRake*.67h)
-                  +half3(1.0h,.47h,.15h)*torchSpots*.89h);
+                  +half3(1.0h,.47h,.15h)*torchSpots*.64h);
              c+=wet*half3(.33h,.41h,.54h)*steelRake*.15h*paving;
           }
           if(f>3.5h && paving>.5h){
+             // Worn pavement inlays on the existing court, not geometry or a trigger.
+             float courtRadius=length(location.xz);
+             float courtBand=min(abs(courtRadius-7.00),abs(courtRadius-7.44));
+             float lip=min(abs(courtRadius-3.76),abs(courtRadius-3.98));
+             half braid=1-smoothstep(.024,.075,min(courtBand,lip));
+             half engraved=1-smoothstep(.12,.19,abs(courtRadius-7.22));
+             half pigment=GrottoNoise(location.xz*1.06);
+             c*=1-engraved*.38h;
+             c+=half3(.20h,.096h,.028h)*braid*(.25h+pigment*.75h);
              // Restricted to the side of the arena; this is an ash-seam initially
              // painted on existing mesh, not a damage volume or a new floor gap.
              float edgeX=abs(hall.x);
@@ -448,6 +521,10 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
              half houseLights=exp2(-dot(flank,flank))*exp2(-abs(hall.y-1.3)*.10);
              half greyRim=saturate(dot(lifted,normalize(half3(-.27h,.67h,.53h))));
              c+=body*(half3(.34h,.28h,.415h)*greyRim*.45h+half3(.83h,.33h,.09h)*houseLights*.64h);
+             // Local reflected furnace light on the apse, below the surviving vault.
+             float2 forge=float2(location.x*.073,(location.z-27.1)*.085);
+             half bronzeLight=exp2(-dot(forge,forge)-abs(location.y-3.6)*.138);
+             c+=body*half3(.73h,.235h,.068h)*bronzeLight*(.28h+.61h*saturate(-lifted.z));
           }
        }
               half3 air=fog*(.49h+.66h*lightVeil);

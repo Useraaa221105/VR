@@ -41,6 +41,7 @@ namespace Podz
         {
             var m=new CrownMasonry(b,true);
             m.Vault();
+            if(b.UsesAtlasKingdom) return;
             // The old arrival street extends behind the arena from -18 to -25.
             // Keep the open avenue exactly in line with the player's entry view.
             var n=m.Front(new Vector3(0,0,18),0);

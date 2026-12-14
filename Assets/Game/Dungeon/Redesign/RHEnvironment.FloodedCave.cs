@@ -151,7 +151,16 @@ namespace Podz
 
             internal void CaveScan(Vector3 basePos,Vector3 size,float yaw,Color tone)
             {
-                const string key="cave_limestone_scan";
+                float reach=Mathf.Max(size.x,size.z)*.69f;
+                float nearest=float.MaxValue;
+                foreach(var room in Rooms){
+                    float dx=Mathf.Max(0,Mathf.Abs(room.center.x-basePos.x)-room.extents.x);
+                    float dz=Mathf.Max(0,Mathf.Abs(room.center.z-basePos.z)-room.extents.z);
+                    nearest=Mathf.Min(nearest,dx*dx+dz*dz);
+                }
+                float limit=reach+5.0f;
+                bool distance=OpenFirstFloor&&size.y>=2f&&(nearest>limit*limit||basePos.y>3.5f);
+                string key=distance?"cave_limestone_distance":"cave_limestone_scan";
                 if(!Models.TryGetValue(key,out var source))Models[key]=source=Resources.Load<GameObject>("DungeonRedesign/Models/"+key);
                 var filter=source==null?null:source.GetComponentInChildren<MeshFilter>(true);
                 var mesh=filter==null?null:filter.sharedMesh;
