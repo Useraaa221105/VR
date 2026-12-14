@@ -101,10 +101,6 @@ namespace Podz {
             if(level==1) for(int i=0;i<2;i++) {
                 var puddle=Prim.Cyl("ShallowPuddle",room,new Vector3(-w*.32f+i*.65f,.005f,d*.3f),new Vector3(1.2f,.008f,.7f),new Color(.15f,.22f,.22f));
             }
-            if(level>=2) {
-                var pillar=Prim.Shape(PrimitiveType.Cylinder,"Pillar",room,new Vector3(-w*.5f+.7f,1.4f,0),new Vector3(.65f,1.4f,.65f),Color.gray);
-                Prim.Cube("StonePillarBase",room,new Vector3(-w*.5f+.7f,.15f,0),new Vector3(.95f,.3f,.95f),Color.gray);
-            }
         }
     }
 

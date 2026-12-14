@@ -22,20 +22,15 @@ namespace Podz
         public const float Cell = 14f, RoomSize = 8f, WallH = 3.5f, Door = 2.4f, Thick = 0.3f;
         static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
 
-        // The authored west-wall pair sits on the passage centreline in rooms open to the west.
-        // Shift the complete pair only in such rooms; keep every renderer and solid collider.
-        static void ClearWestPassage(Transform room, int openings, float width)
+        // Old authored fortress rooms ship with a freestanding prop and a plinth.
+        // Disable both entire objects, so an invisible collider cannot block the route.
+        // Wall piers, doorway frames and the dragon arena's fire cover are independent.
+        static void RemoveLegacyRoomPosts(Transform room)
         {
-            if ((openings & (1 << 3)) == 0) return; // Dirs[3] = west.
-            var pillar = room.Find("Pillar");
-            var footing = room.Find("StonePillarBase");
-            if (pillar == null || footing == null) return;
-            var expectedX = -width * .5f + .7f;
-            bool Original(Vector3 p) => Mathf.Abs(p.x - expectedX) < .02f && Mathf.Abs(p.z) < .02f;
-            if (!Original(pillar.localPosition) || !Original(footing.localPosition)) return;
-            var offset = Vector3.back * 2f;
-            pillar.localPosition += offset;
-            footing.localPosition += offset;
+            var shaft = room.Find("Pillar");
+            var plinth = room.Find("StonePillarBase");
+            if (shaft != null) shaft.gameObject.SetActive(false);
+            if (plinth != null) plinth.gameObject.SetActive(false);
         }
 
         public static FloorLayout Build(Transform root, Vector3 origin, Biome b)
@@ -58,14 +53,13 @@ namespace Podz
                 {
                     var instance = Object.Instantiate(prefab, CellCenter(origin, c), Quaternion.identity, root);
                     instance.name = $"Room_{c.x}_{c.y}";
-                    ClearWestPassage(instance.transform, openings, size.x);
+                    RemoveLegacyRoomPosts(instance.transform);
                     continue;
                 }
                 var room = new GameObject($"Room_{c.x}_{c.y}").transform;
                 room.SetParent(root, false);
                 room.position = CellCenter(origin, c);
                 BuildRoom(room, b, links, c, L.Rooms[i].size.x, L.Rooms[i].size.z);
-                ClearWestPassage(room, openings, size.x);
             }
             foreach (var l in links)
             {
