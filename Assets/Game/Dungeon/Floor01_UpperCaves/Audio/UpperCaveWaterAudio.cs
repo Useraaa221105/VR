@@ -8,11 +8,24 @@ namespace Podz
         internal const string EmitterName = "Audio_UpperCaveWater";
         const string ResourcePath = "PodzDungeonAudio/UpperCaveWaterMono";
         const string PoolName = "IrregularShallowPool";
+        const string AuthoredRoomKey = "F1_Room_4_5_8x13_Ports12";
 
         internal static bool Install(Transform floorRoot)
         {
             if (floorRoot == null) return false;
             if (floorRoot.Find(EmitterName) != null) return true;
+
+            // This live room owns its sound. Missing/disabled is an intentional edit,
+            // not a request to restore a procedural source.
+            foreach (Transform room in floorRoot)
+            {
+                if (!room.TryGetComponent<DungeonBlock>(out var block) || block.SourceKey != AuthoredRoomKey)
+                    continue;
+                var authored = room.Find(EmitterName)?.GetComponent<AudioSource>();
+                if (authored == null || !authored.isActiveAndEnabled || authored.clip == null) return false;
+                if (!authored.isPlaying) Play(authored);
+                return true;
+            }
 
             Renderer water = null;
             float bestArea = 0f;
@@ -46,11 +59,17 @@ namespace Podz
             source.priority = 220;
             source.volume = .46f;
             source.bypassReverbZones = true; // the field recording already carries audible space
+            Play(source);
+            return true;
+        }
+
+        static void Play(AudioSource source)
+        {
             source.Play();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            Debug.Log($"[UpperCaveWater] installed at {node.transform.position:F2} ({clip.channels}ch, {clip.frequency}Hz).", node);
+            var clip = source.clip;
+            Debug.Log($"[UpperCaveWater] installed at {source.transform.position:F2} ({clip.channels}ch, {clip.frequency}Hz).", source.gameObject);
 #endif
-            return true;
         }
     }
 }

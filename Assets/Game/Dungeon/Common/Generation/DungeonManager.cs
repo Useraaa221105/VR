@@ -233,6 +233,9 @@ namespace Podz
         public void Enter(int level)
         {
             if (!CanEnter(level, true) || Fader.I.Busy) return;
+            // The help panel is anchored in the old room; do not carry its
+            // invisible pause across a successful floor transition.
+            HuntIntro.ForceClose();
             Fader.I.Run(() =>
             {
                 if (InDungeon) Teardown();

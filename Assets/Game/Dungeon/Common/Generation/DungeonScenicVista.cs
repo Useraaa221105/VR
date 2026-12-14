@@ -10,6 +10,8 @@ namespace Podz
     public sealed class DungeonScenicVista : MonoBehaviour
     {
         public const int RoomIndex = 4;
+        const string AuthoredRuinsRoom = "F2_Room_4_6_13x13_Ports6";
+        const string WindEmitterName = "Audio_RuinsHighArcadeWind";
         public const int ExtraRendererLimit = 3;
         public const int ExtraTriangleLimit = 1800;
         readonly List<Mesh> _meshes = new List<Mesh>(5);
@@ -35,7 +37,7 @@ namespace Podz
                 (bounds.size - new Vector3(cave ? 8 : 13, 4, 13)).sqrMagnitude > .0001f) return null;
             var floor = bounds.center - Vector3.up * 2;
             Transform room = null;
-            string saved = cave ? "F1_Room_4_5_8x13_Ports12" : "F2_Room_4_6_13x13_Ports6";
+            string saved = cave ? "F1_Room_4_5_8x13_Ports12" : AuthoredRuinsRoom;
             string fallback = cave ? "UpperCave_4_" : "RuinsRoom_4_";
             foreach (Transform child in world)
             {
@@ -79,7 +81,7 @@ namespace Podz
                     Destroy(host);
                     return null;
                 }
-                if (!cave) view.InstallRuinsWind();
+                if (!cave) view.InstallRuinsWind(room);
                 view.SetSceneryVisible(true);
                 return view;
             }
@@ -103,11 +105,19 @@ namespace Podz
 
         // A single quiet positional loop invites the player to notice the high ruined arcade.
         // Owns no physics and dies with this exact floor visit, like the view itself.
-        void InstallRuinsWind()
+        void InstallRuinsWind(Transform room)
         {
+            // Only start after the original scenic window has been built successfully.
+            if (room.TryGetComponent<DungeonBlock>(out var block) && block.SourceKey == AuthoredRuinsRoom)
+            {
+                var authored = room.Find(WindEmitterName)?.GetComponent<AudioSource>();
+                if (authored != null && authored.isActiveAndEnabled && authored.clip != null && !authored.isPlaying)
+                    authored.Play();
+                return;
+            }
             var clip = Resources.Load<AudioClip>("PodzDungeonAudio/RuinsArchWind");
             if (clip == null || clip.channels != 1) return;
-            var node = new GameObject("Audio_RuinsHighArcadeWind");
+            var node = new GameObject(WindEmitterName);
             node.transform.SetParent(transform, false);
             node.transform.localPosition = new Vector3(0f, 3.08f, 6.05f);
             var source = node.AddComponent<AudioSource>();
