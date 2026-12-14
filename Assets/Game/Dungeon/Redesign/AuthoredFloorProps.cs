@@ -15,6 +15,8 @@ namespace Podz
         }
 
 #if UNITY_EDITOR
+        public static GameObject BuildVaultPrefabSource(float width,float depth,bool hall)
+            => RHEnvironment.Backdrop.BuildVaultPrefabSource(width,depth,hall);
         void OnDestroy()
         {
             // Only the hidden Play Mode capture owns transient meshes. Assets are never destroyed.

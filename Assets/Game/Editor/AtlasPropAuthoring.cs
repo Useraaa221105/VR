@@ -33,7 +33,47 @@ namespace Podz.EditorTools
                 throw new InvalidOperationException("На этом этаже нет моделей для переноса.");
             var name = $"Floor_{floor:00}";
             var dir = Folder + "/" + name;
-            if (AssetDatabase.IsValidFolder(dir)) throw new InvalidOperationException("Этаж уже перенесён. Изменяй его сохранённый префаб, чтобы не затереть ручные правки.");
+            return SaveSource(source, dir, name, floor);
+        }
+
+        [MenuItem("Podz/Окружение/Подготовить модули сводов крепости")]
+        static void BakeVaultsMenu() => BakeVaults();
+
+        public static int BakeVaults()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Выключи Play Mode перед сохранением модулей крепости.");
+            int count = 0;
+            foreach (var size in new [] {new Vector2(8,8),new Vector2(12,8),new Vector2(8,11)})
+                foreach (var hall in new [] {false,true})
+                {
+                    var name = $"Vault_{size.x:00}x{size.y:00}_{(hall ? "Hall" : "Room")}";
+                    string dir = "Assets/Game/Dungeon/Locations/Resources/Locations/FortressVaults/" + name;
+                    if (AssetDatabase.IsValidFolder(dir)) continue; // never overwrite hand edits
+                    var preview = EditorSceneManager.NewPreviewScene();
+                    GameObject obj = null;
+                    try
+                    {
+                        obj = AuthoredFloorProps.BuildVaultPrefabSource(size.x,size.y,hall);
+                        SceneManager.MoveGameObjectToScene(obj,preview);
+                        SaveSource(obj.GetComponent<AuthoredFloorProps>(),dir,name,3);
+                        count++;
+                    }
+                    finally
+                    {
+                        if (obj != null)
+                            foreach (var filter in obj.GetComponentsInChildren<MeshFilter>(true))
+                                if (filter.sharedMesh != null && !EditorUtility.IsPersistent(filter.sharedMesh))
+                                    Object.DestroyImmediate(filter.sharedMesh);
+                        EditorSceneManager.ClosePreviewScene(preview);
+                    }
+                }
+            return count;
+        }
+
+        static GameObject SaveSource(AuthoredFloorProps source, string dir, string name, int floor)
+        {
+            if (AssetDatabase.IsValidFolder(dir)) throw new InvalidOperationException("Этот префаб уже существует; повторный перенос затрёт ручные правки.");
             DungeonPrefabCatalogEditor.Folder(dir);
             var preview = EditorSceneManager.NewPreviewScene();
             try

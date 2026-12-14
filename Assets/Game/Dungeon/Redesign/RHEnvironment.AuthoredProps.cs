@@ -117,7 +117,13 @@ namespace Podz
             internal void AppendAuthoredProps()
             {
                 if (_authoredProps == null) return;
-                var root = _authoredProps.transform;
+                _authoredCount=AppendPrefabMeshes(_authoredProps.transform,_authoredProps.PreviewMaterial,Vector3.zero);
+                Debug.Log($"[Atlas authored props] Floor {_level}: {_authoredCount} editable objects loaded");
+            }
+
+            int AppendPrefabMeshes(Transform root, Material previewMaterial, Vector3 translation)
+            {
+                int count=0;
                 var inverse = root.worldToLocalMatrix;
                 foreach (var filter in root.GetComponentsInChildren<MeshFilter>(false))
                 {
@@ -125,7 +131,7 @@ namespace Podz
                     if (mesh == null || !mesh.isReadable || !filter.TryGetComponent<MeshRenderer>(out var render) || !render.enabled)
                         continue;
                     var refs = render.sharedMaterials;
-                    var matrix = inverse * filter.transform.localToWorldMatrix;
+                    var matrix = Matrix4x4.Translate(translation) * inverse * filter.transform.localToWorldMatrix;
                     var normalMatrix = matrix.inverse.transpose;
                     var flip = matrix.determinant < 0f;
                     var vertices = mesh.vertices;
@@ -136,7 +142,7 @@ namespace Podz
                     for (int m = 0; m < mesh.subMeshCount; m++)
                     {
                         var material = m < refs.Length ? refs[m] : null;
-                        if (material != null && material != _material && material != _authoredProps.PreviewMaterial)
+                        if (material != null && material != _material && material != previewMaterial)
                         {
                             if (!_materialChunks.TryGetValue(material, out _activeChunks))
                                 _materialChunks[material] = _activeChunks = new Dictionary<Vector2Int, Chunk>();
@@ -153,10 +159,10 @@ namespace Podz
                                 ColorAt(a), ColorAt(b), ColorAt(c));
                         }
                     }
-                    _authoredCount++;
+                    count++;
                 }
                 _activeChunks = null;
-                Debug.Log($"[Atlas authored props] Floor {_level}: {_authoredCount} editable objects loaded");
+                return count;
             }
         }
     }

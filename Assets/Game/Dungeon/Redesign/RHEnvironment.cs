@@ -378,6 +378,7 @@ namespace Podz
                         view.Meshes.Add(mesh);view.Triangles+=ch.V.Count/3;
                     }
                 }
+                if(_authoredVaultCount>0) Debug.Log("[Fortress authored vault] Modules loaded: "+_authoredVaultCount);
                 Debug.Log("[Redesign] "+view.Hidden.Count+" base surfaces replaced, "+view.Meshes.Count+" cells, "+view.Triangles+" tris; source colliders retained.");
             }
         }

@@ -68,6 +68,7 @@ namespace Podz
 
             void FortVault(Bounds room,bool greatHall)
             {
+                if (TryAppendFortressVault(room,greatHall)) return;
                 float w=room.extents.x, d=room.extents.z;
                 float width=greatHall ? w-.20f : w-.27f;
                 float spring=greatHall ? 4.76f : 4.64f;
@@ -80,6 +81,7 @@ namespace Podz
                 for(int i=0;i<segments;i++)
                 {
                     float a=i*Mathf.PI/segments,b=(i+1)*Mathf.PI/segments;
+                    if (_bakingFortressVault) BeginProp();
                     var tone=FortAsh*(.73f+.09f*Mathf.Cos(i*2.5f));
                     if(!greatHall)
                         CaveWater(Arc(a,-d),Arc(a,d),Arc(b,d),Arc(b,-d),tone,AtlasStone);
@@ -99,6 +101,7 @@ namespace Podz
                             CaveWater(Arc(a,z),Arc(b,z),Arc(b,z,t),Arc(a,z,t),rib*.78f,AtlasStone);
                         }
                     }
+                    if (_bakingFortressVault) EndProp($"Vault arch segment {i+1:00}",Arc((a+b)*.5f,0));
                 }
             }
 
