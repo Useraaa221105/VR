@@ -87,13 +87,26 @@ namespace Podz
         }
 
 #if UNITY_EDITOR
-        [UnityEditor.MenuItem("Podz/Запустить Desktop с читами", priority = 1)]
+        const string DesktopRestartKey = "Podz.CheatDesktopRestart";
+
+        [UnityEditor.MenuItem("Podz/Запустить Desktop с читами %#m", priority = 1)]
         static void StartDesktopCheats()
         {
             if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode)
             {
-                if (UnityEditor.EditorApplication.isPlaying && DesktopEditorTest) FocusCheatGameView();
-                else Debug.Log("[Test profile] Stop Play before launching Desktop with cheats.");
+                if (!UnityEditor.EditorApplication.isPlaying) return;
+                if (DesktopEditorTest)
+                {
+                    FocusCheatGameView();
+                    return;
+                }
+                if (UnityEditor.EditorUtility.DisplayDialog("Запустить Desktop с читами",
+                    "Сейчас открыт другой режим. Остановить его и запустить Main с отдельным тестовым профилем?",
+                    "Перезапустить с читами", "Остаться в игре"))
+                {
+                    UnityEditor.SessionState.SetBool(DesktopRestartKey, true);
+                    UnityEditor.EditorApplication.isPlaying = false;
+                }
                 return;
             }
             if (UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().path != "Assets/Game/Scenes/Main.unity")
@@ -129,6 +142,11 @@ namespace Podz
             UnityEditor.EditorApplication.delayCall -= FocusCheatGameView;
             UnityEditor.SessionState.EraseBool("Podz.CheatDesktopRun");
             UnityEditor.SessionState.EraseBool("Podz.CheatDesktopOnce");
+            if (UnityEditor.SessionState.GetBool(DesktopRestartKey, false))
+            {
+                UnityEditor.SessionState.EraseBool(DesktopRestartKey);
+                UnityEditor.EditorApplication.delayCall += StartDesktopCheats;
+            }
         }
 
         const string EditorMenu = "Podz/Тестовый профиль (следующий Play)";
@@ -335,16 +353,32 @@ namespace Podz
             SetDesktopVisible(!Visible);
         }
 
+        static KeyCode DesktopMenuGuiKey(KeyCode physical, char character)
+        {
+            if (physical == KeyCode.F1 || physical == KeyCode.M) return physical;
+            return character == 'ь' || character == 'Ь' || character == 'm' || character == 'M'
+                ? KeyCode.M : KeyCode.None;
+        }
+
         void MenuGuiKeys(Event input)
         {
             if (input.type != EventType.KeyDown && input.type != EventType.KeyUp) return;
-            if (input.keyCode != KeyCode.F1 && input.keyCode != KeyCode.M) return;
             if (input.alt || input.control || input.command) return;
-            bool f1 = input.keyCode == KeyCode.F1;
-            bool held = f1 ? _guiF1Held : _guiMHeld;
+            var key = DesktopMenuGuiKey(input.keyCode, input.character);
+            if (key == KeyCode.None) return;
             bool down = input.type == EventType.KeyDown;
+            // A text event (including Russian Ь) can follow the physical M event.
+            // It has no matching release of its own, so never latch it.
+            if (key == KeyCode.M && input.keyCode != KeyCode.M)
+            {
+                if (down && _desktopOpened && !_guiMHeld && !DIn.Held(Key.M)) MenuKey(key);
+                input.Use();
+                return;
+            }
+            bool f1 = key == KeyCode.F1;
+            bool held = f1 ? _guiF1Held : _guiMHeld;
             if (f1) _guiF1Held = down; else _guiMHeld = down;
-            if (down && !held && _desktopOpened) MenuKey(input.keyCode);
+            if (down && !held && _desktopOpened) MenuKey(key);
             input.Use();
         }
 
@@ -439,7 +473,7 @@ namespace Podz
             {
                 if (!Visible)
                 {
-                    if (_desktopOpened && GUI.Button(LauncherRect, "Тестовое меню · M / F1") && !AutomaticQa)
+                    if (_desktopOpened && GUI.Button(LauncherRect, "Читы · M / Ь · F1") && !AutomaticQa)
                         SetDesktopVisible(true);
                     return;
                 }
@@ -467,7 +501,7 @@ namespace Podz
                 }
                 GUI.enabled = oldEnabled;
                 GUI.Label(new Rect(p.x + 12, p.yMax - 28, p.width - 24, 23),
-                    _kitchenToolsPage ? "Темп и правила кухни не изменены" : "M / F1 — меню · Esc освобождает курсор");
+                    _kitchenToolsPage ? "Темп и правила кухни не изменены" : "M / Ь или F1 — меню · Esc освобождает курсор");
             }
             finally
             {
@@ -496,7 +530,8 @@ namespace Podz
                     if (AutomaticQa) StartCoroutine(CheatUiQa.Run(this));
                 }
                 else if (DIn.Down(Key.F1)) MenuKey(KeyCode.F1);
-                else if (DIn.Down(Key.M)) MenuKey(KeyCode.M);
+                else if (DIn.Down(Key.M) && !DIn.Held(Key.LeftCtrl) && !DIn.Held(Key.RightCtrl) &&
+                         !DIn.Held(Key.LeftAlt) && !DIn.Held(Key.RightAlt)) MenuKey(KeyCode.M);
 
                 // Legacy headless QA uses virtual Input System devices which do not
                 // generate native IMGUI pointer events. Never poll this path in play.
