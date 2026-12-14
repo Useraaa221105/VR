@@ -10,6 +10,7 @@ Shader "Podz/Redesign Atmosphere" {
    [NoScaleOffset] _GrottoRock("Grotto mossy rock", 2D) = "gray" {}
    [HideInInspector] _GrottoShore("Grotto origin", Vector) = (0,0,0,0)
    [HideInInspector] _CompositionStudy("Atlas gallery study", Float) = 0
+   [HideInInspector] _OpenFirstFloor("Open cave panorama", Float) = 0
    [HideInInspector] _GrottoActive("Grotto use", Float) = 0
    [HideInInspector] _AtlasFloor("Atlas floor", Float) = 0
    [HideInInspector] _AtlasHall("Atlas interior origin", Vector) = (0,0,0,0)
@@ -41,7 +42,7 @@ Shader "Podz/Redesign Atmosphere" {
  TEXTURE2D(_GrottoFloorArm); SAMPLER(sampler_GrottoFloorArm);
  TEXTURE2D(_GrottoRock); SAMPLER(sampler_GrottoRock);
  float4 _GrottoShore;
- float _GrottoActive, _CompositionStudy;
+ float _GrottoActive, _CompositionStudy, _OpenFirstFloor;
  float _AtlasFloor; float4 _AtlasOrigin,_AtlasA,_AtlasB,_AtlasC,_AtlasHall;
  half3 GrottoHaze(half3 color, float3 p, float3 eye)
  {
@@ -55,6 +56,12 @@ Shader "Podz/Redesign Atmosphere" {
      if(_CompositionStudy>.5){
         half opening=exp2(-dot((p.xz-float2(-9,38))*float2(.038,.031),(p.xz-float2(-9,38))*float2(.038,.031)));
         mist=lerp(half3(.007h,.018h,.029h),half3(.082h,.40h,.52h),opening*smoothstep(-5,14,p.y)*.92h);
+        if(_OpenFirstFloor>.5){
+           float2 farDir=normalize(ray.xz+float2(.002,.001));
+           half edgeGlow=saturate(.50h+.29h*farDir.x+.17h*farDir.y);
+           half strata=smoothstep(-2,19,p.y)*(1-smoothstep(28,57,p.y));
+           mist+=half3(.017h,.10h,.144h)*edgeGlow*strata;
+        }
         return lerp(color,mist,back*(.24h+opening*.43h));
      }
      return lerp(color,mist,back*(.26h+shaft*.30h));
@@ -121,7 +128,7 @@ Shader "Podz/Redesign Atmosphere" {
       }
       if(role>.75h)
       {
-          float u=p.x, y=p.y, t=_Time.y;
+          float u=abs(n.x)>abs(n.z)?p.z:p.x, y=p.y, t=_Time.y;
           half streams=GrottoNoise(float2(u*7.2,y*.35+t*4.8));
           half turbulence=GrottoNoise(float2(u*2.5-p.y*.09,y*.86+t*6.6));
           half lace=smoothstep(.48h,.86h,streams*turbulence+.23h);
@@ -172,10 +179,22 @@ Shader "Podz/Redesign Atmosphere" {
           }
           return half4(GrottoHaze(c,p,eye),1);
       }
+      if(_OpenFirstFloor>.5 && role>.108h && role<.114h){
+          // Only the distant stone vault: use large-scale silhouettes rather
+          // than repeating a near-camera ground texture across the horizon.
+          half bed=GrottoNoise(p.xz*.031+p.y*.027);
+          half feather=GrottoNoise(p.xz*.092-p.y*.072);
+          half dim=smoothstep(1,24,p.y);
+          half sideGlow=saturate((.52h+.48h*normalize(p+float3(.001,.001,.001)).z));
+          half3 farColor=lerp(half3(.008h,.035h,.049h),half3(.059h,.24h,.32h),saturate(bed*.47h+feather*.13h+sideGlow*.31h));
+          farColor*=lerp(.76h,1.04h,dim)*(.59h+bed*.45h+feather*.33h);
+          return half4(GrottoHaze(farColor,p,eye),1);
+      }
       half masonry=step(.126h,role);
-      if(p.z>-10.20 || masonry>.5h)
+      if(_OpenFirstFloor>.5 || p.z>-10.20 || masonry>.5h)
       {
           half isFloor=step(.82h,abs(n.y))*(1-masonry)*step(-5.8,p.z)*step(p.z,1.0)*step(-.48,p.y)*step(p.y,.48);
+          if(_OpenFirstFloor>.5 && role>.116h && role<.124h)isFloor=1;
           float2 axis=abs(n.x)>abs(n.z)?float2(-p.z,p.y):p.xy;
           float2 uv=isFloor>.5h?p.xz*.68:axis*.42;
           half3 albedo;half3 normalTex;half3 arm;
@@ -222,6 +241,14 @@ Shader "Podz/Redesign Atmosphere" {
              half rim=saturate(dot(bumped,normalize(half3(.27h,.69h,.66h))));
              c=baseColor*(half3(.35h,.46h,.55h)*(.40h+rake*.77h)+ice*(basin*.81h+rim*.12h)
                   +amber*(lamp*(.49h+localFace*1.12h)+farLamp*.86h));
+             if(_OpenFirstFloor>.5){
+                float2 lightMaze=float2(p.x+2.4*sin(p.z*.23),p.z+.75*cos(p.x*.16));
+                half mistBounce=.43h+.27h*GrottoNoise(lightMaze*.10);
+                c+=baseColor*ice*mistBounce*(.24h+rim*.42h);
+                half distanceColor=smoothstep(15,53,length(eye-p))*(1-isFloor);
+                c=lerp(c,c*.54h+i.color.rgb*half3(.038h,.18h,.23h),distanceColor*.92h);
+                c+=wet*ice*(.05h+mistBounce*.17h);
+             }
              c+=wet*(ice*(.04h+basin*.21h)+amber*lamp*.15h);
           }
           if(masonry>.5h)c*=i.color.rgb;

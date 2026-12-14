@@ -17,7 +17,7 @@ namespace Podz
                 var b=new Backdrop(world,host.transform,layout,floor,eye);
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
                 b.SetAtlas(floor);
-                if(floor==1) { b.PrepareGrotto(); FloodedCave(b,view); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
+                if(floor==1) { b.PrepareGrotto(); FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
                 b.AtlasDistrict(floor); b.IntegrateTerrain(floor); b.BuildNear(floor,view); b.Flush(view);
                 view.Level=floor; view.Switch(true);
                 return view;
@@ -279,9 +279,11 @@ namespace Podz
                            (floor==4&&(up.name=="CinderCrown_B1"||up.name.StartsWith("Своды большой пещеры")))) { remove=true;break; }
                     }
                     if(floor==4&&(mf.sharedMesh.name.StartsWith("DistantCliffs")||mf.sharedMesh.name=="Cavern"||mf.sharedMesh.name=="Скальные своды"||name=="Своды большой пещеры"||p=="Дальний уступ и сталактиты"))remove=true;
+                    if(floor==1 && OpenFirstFloor && name=="ContinuousCaveVault") { view.Hidden.Add(r); continue; }
                     if(floor==1 && name=="ContinuousCaveVault" && !IsLakeSection(_world.InverseTransformPoint(mf.transform.parent.position)+Vector3.forward*2f) && RecastCaveStone(mf,false)) { view.Hidden.Add(r); continue; }
                     if(wall){
                         if(Naturalize(mf,floor,view)){
+                            if(floor==1 && OpenFirstFloor) { view.Hidden.Add(r);walls++;continue; }
                             if(floor==1 && (name=="NaturalPassageWallsAndRoof" ||
                                 !IsLakeSection(_world.InverseTransformPoint(mf.transform.parent.position)+Vector3.forward*2f)))
                                 if(!RecastCaveStone(mf,false)) { uncut++; continue; }

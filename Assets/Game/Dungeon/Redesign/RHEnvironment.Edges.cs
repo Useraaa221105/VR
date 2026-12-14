@@ -108,7 +108,7 @@ namespace Podz
                         view.EdgeProbeNormals.Add(span.Out);
                         view.EdgeLength += Vector3.Distance(pa, pb);
 
-                        if(floor==1) { if(filter.name=="OrganicRockWalls" && IsLakeSection(_world.InverseTransformPoint(owner.position)+Vector3.forward*2f)) CaveRim(a,b,outward); continue; }
+                        if(floor==1) { if(OpenFirstFloor) { CaveRim(a,b,outward);continue; } if(filter.name=="OrganicRockWalls" && IsLakeSection(_world.InverseTransformPoint(owner.position)+Vector3.forward*2f)) CaveRim(a,b,outward); continue; }
                         var tone = floor == 1 ? new Color(.125f, .196f, .154f) : floor == 2 ? new Color(.27f, .235f, .146f) :
                             floor == 3 ? new Color(.216f, .192f, .168f) : new Color(.195f, .136f, .108f);
                         var y = (a+b)*.5f;

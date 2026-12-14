@@ -104,7 +104,7 @@ namespace Podz
                 F("fungus_inkcap",5.62f,.78f,27.82f,1.57f,1.35f,33,.40f);
                 F("fungus_inkcap",6.04f,.77f,28.30f,.88f,.63f,3,.38f);
                 F("fungus_bolete",-15.8f,4.82f,38.0f,7.41f,8.47f,81,.36f);
-                F("fungus_bolete",-26.1f,5.2f,45.8f,9.01f,10.1f,-27,.40f);
+                F("fungus_bolete",-26.1f,2.5f,45.8f,9.01f,10.1f,-27,.40f);
             }
 
             internal bool PrepareGrotto()
@@ -146,6 +146,7 @@ namespace Podz
                 props.SetTexture("_GrottoFloorArm",_pilotFloorArm);
                 props.SetTexture("_GrottoRock",_pilotRock);
                 props.SetFloat("_GrottoActive",1);
+                props.SetFloat("_OpenFirstFloor",OpenFirstFloor?1:0);
                 props.SetFloat("_CompositionStudy",_compositionStudy?1:0);
                 renderer.SetPropertyBlock(props);
             }

@@ -24,12 +24,12 @@ namespace Podz
                 float d = v * Mathf.PI * .498f;
                 float ring = Mathf.Cos(d);
                 var shape = .94f + .077f*Mathf.Sin(a*3f+.2f) + .048f*Mathf.Cos(a*7f+d*2f);
-                var x = Mathf.Cos(a)*68f*ring*shape - v*7f;
-                var z = Mathf.Sin(a)*73f*ring*shape + 22f + v*5f;
+                var x = Mathf.Cos(a)*(b.OpenFirstFloor?103f:68f)*ring*shape - v*7f;
+                var z = Mathf.Sin(a)*(b.OpenFirstFloor?112f:73f)*ring*shape + (b.OpenFirstFloor?-20f:22f) + v*5f;
                 float fold = 2.7f*Mathf.Sin(a*4f+d*3f) + 1.2f*Mathf.Sin(a*11f-d*7f);
-                return P(x,-8f + Mathf.Sin(d)*49f + fold*ring,z);
+                return P(x,-9f + Mathf.Sin(d)*(b.OpenFirstFloor?75f:49f) + fold*ring,z);
             }
-            b.CaveSkin(Shell, 100, 38, q => Color.Lerp(basalt*.68f,vault,Mathf.InverseLerp(3f,29f,q.y)));
+            b.CaveSkin(Shell, 100, 38, q => Color.Lerp(basalt*.68f,vault,Mathf.InverseLerp(3f,29f,q.y)),b.OpenFirstFloor?.111f:.105f);
 
             // Submerged shelves and a continuous aquifer cliff behind the falls.
             // The overlapping masses descend below lake level and meet the roof silhouettes farther back.
@@ -67,7 +67,9 @@ namespace Podz
 
             }
             // The water starts beneath the walkable stone and reaches the interior cliff, not the edge of the map.
-            b.CaveWater(P(-64,lake,-48),P(-64,lake,92),P(64,lake,92),P(64,lake,-48),new Color(.054f,.223f,.179f),.73f);
+            float widthLake=b.OpenFirstFloor?114f:64f;
+            float south=b.OpenFirstFloor?-142f:-48f, north=b.OpenFirstFloor?128f:92f;
+            b.CaveWater(P(-widthLake,lake,south),P(-widthLake,lake,north),P(widthLake,lake,north),P(widthLake,lake,south),new Color(.054f,.223f,.179f),.73f);
             void Falls(float x,float z,float width,float height)
             {
                 Vector3 Stream(float u,float t)
@@ -100,7 +102,7 @@ namespace Podz
             }
 
             // Mineral formations are rooted in the vault at one seep zone, not scattered over empty space.
-            for(int k=0;k<7;k++){
+            for(int k=0;k<(b.OpenFirstFloor?0:7);k++){
                 float x=-31+k*3.4f, z=24 + Mathf.Sin(k*.61f)*4.8f;
                 var drip=P(x,36.5f+k%2*2.4f,z);
                 float len=9.5f + Mathf.Sin(k*1.7f)*3.5f;
@@ -117,7 +119,7 @@ namespace Podz
         internal sealed partial class Backdrop
         {
             // Analytic parametric patches calculate shared smooth normals at matching edges.
-            internal void CaveSkin(System.Func<float,float,Vector3> at,int cols,int rows,System.Func<Vector3,Color> tone)
+            internal void CaveSkin(System.Func<float,float,Vector3> at,int cols,int rows,System.Func<Vector3,Color> tone,float role=.105f)
             {
                 var p = new Vector3[cols+1,rows+1];
                 var n = new Vector3[cols+1,rows+1];
@@ -126,7 +128,7 @@ namespace Podz
                     float u=i/(float)cols,v=j/(float)rows;
                     var q=p[i,j]=at(u,v);
                     n[i,j]=Vector3.Cross(at(u+.001f,v)-at(u-.001f,v),at(u,v+.001f)-at(u,v-.001f)).normalized;
-                    c[i,j]=tone(q);c[i,j].a=.105f;
+                    c[i,j]=tone(q);c[i,j].a=role;
                 }
                 for(int i=0;i<cols;i++)for(int j=0;j<rows;j++){
                     CaveTriangle(p[i,j],p[i+1,j],p[i+1,j+1],n[i,j],n[i+1,j],n[i+1,j+1],c[i,j],c[i+1,j],c[i+1,j+1]);
@@ -225,11 +227,19 @@ namespace Podz
                 var shore=Rooms.Length>4?Rooms[4]:Rooms[0];
                 // The north rim of the flooded gallery is the reveal. Other routes remain inside a rock wall.
                 int columns=Mathf.Max(2,Mathf.CeilToInt(Vector3.Distance(a,d)*3.4f));
+                Vector3 roomCenter=shore.center;
+                float nearest=float.PositiveInfinity;
+                foreach(var room in Rooms) {
+                    var sq=(room.center-(a+d)*.5f).sqrMagnitude;
+                    if(sq<nearest){nearest=sq;roomCenter=room.center;}
+                }
                 Vector3 Rim(float u,float v)
                 {
                     var p=Vector3.LerpUnclamped(a,d,u);
                     var drift=new Vector3((p.x-shore.center.x)*.78f,0,p.z-shore.center.z).normalized;
-                    var flow=drift.sqrMagnitude>.5f?drift:outward;
+                    var delta=new Vector3(p.x-roomCenter.x,0,p.z-roomCenter.z);
+                    var radial=delta.sqrMagnitude>.01f?delta.normalized:outward;
+                    var flow=OpenFirstFloor?(Vector3.Dot(radial,outward)>.48f?radial:outward):(drift.sqrMagnitude>.5f?drift:outward);
                     p.y=0;
                     float bedding=Mathf.PerlinNoise(57+p.x*.32f,63+p.z*.38f);
                     float breaks=Mathf.PerlinNoise(29+p.x*1.4f,42+p.z*1.2f);
@@ -237,6 +247,7 @@ namespace Podz
                     float towardLake=Mathf.SmoothStep(0,1,Mathf.InverseLerp(shore.center.z+1.43f,shore.max.z-1.4f,p.z))*nearGallery;
                     var facet=Mathf.PerlinNoise(51+p.x*.91f,28+p.z*.74f);
                     float wallHeight=Mathf.Lerp(2.53f+1.39f*bedding+.63f*facet,.08f+.24f*bedding+.21f*facet,towardLake);
+                    if(OpenFirstFloor) wallHeight=Mathf.Lerp(.61f+.36f*bedding+.42f*facet,.20f+.14f*facet,towardLake);
                     float fold = Mathf.Sin(v*3.14f)*(.078f+.13f*breaks);
                     if(v<.36f){
                         float q=v/.36f;
@@ -279,6 +290,7 @@ namespace Podz
                 var p=mesh.vertices;var n=mesh.normals;
                 var room=f.transform.parent==null?Vector3.zero:_world.InverseTransformPoint(f.transform.parent.position);
                 bool weather=f.name=="OrganicRockWalls";
+                bool trail=OpenFirstFloor&&!weather&&(f.name=="CaveStoneFloor"||f.name=="PassageFloor"||f.name=="PassageConnectedFloor");
                 for(int i=0;i<p.Length;i++)
                 {
                     var q=m.MultiplyPoint3x4(p[i])+Vector3.up*.004f;
@@ -297,7 +309,7 @@ namespace Podz
                     if(water)return new Color(.099f,.279f,.241f,.73f);
                     var shade=Color.Lerp(new Color(.162f,.200f,.163f),new Color(.329f,.351f,.265f),
                         Mathf.PerlinNoise(q.x*.32f+44,q.z*.36f+35f));
-                    shade.a=.105f;return shade;
+                    shade.a=trail?.120f:.105f;return shade;
                 }
                 var indices=mesh.triangles;
                 for(int i=0;i+2<indices.Length;i+=3){
@@ -316,6 +328,7 @@ namespace Podz
                 var grove=Rooms[2];
                 var s=grove.center+new Vector3(grove.extents.x-1.28f,0,-grove.extents.z+1.23f);
                 // A small ochre shelf sits against the wall, outside the two through-axes.
+                if(!OpenFirstFloor) {
                 CaveScan(s+new Vector3(1.55f,-.31f,-1.21f),new Vector3(3.52f,3.52f,2.98f),34,
                     new Color(.39f,.32f,.17f));
                 CaveMass(s+new Vector3(.39f,-.54f,-.37f),new Vector3(1.73f,.65f,1.28f),
@@ -324,6 +337,7 @@ namespace Podz
                     new Color(.28f,.32f,.165f));
                 FungalShelf(s+Vector3.up*.07f,.95f,true);
                 FungalShelf(grove.center+new Vector3(-grove.extents.x+1.31f,0,grove.extents.z-1.34f),.63f,false);
+                }
                 // Dress the two existing physical cover barriers as narrow rock fins, not invisible walls.
                 foreach(var solid in _world.GetComponentsInChildren<BoxCollider>()){
                     if(solid.name!="RootCoverCollision" || !solid.enabled)continue;
