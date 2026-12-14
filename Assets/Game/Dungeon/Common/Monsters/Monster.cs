@@ -371,8 +371,63 @@ namespace Podz
             return TryMove(dir, dist);
         }
 
+        // AttackGate changes hit colliders into triggers while a creature is waiting.
+        // Keep its ground footprint independent of attack ownership. Slime attachment,
+        // falling and flight are intentional and the dragon has its own collision rules.
+        bool HasGroundBody => _registered && !Dead && isActiveAndEnabled && Kind != MonsterKind.Dragon &&
+            (Kind != MonsterKind.Slime || (State != "Прыжок" && State != "На лице" && State != "В руке" && State != "Падает"));
+
+        internal bool LimitBodyStep(Vector3 feet, float playerRadius, float playerHeight,
+            ref Vector3 step, bool shortenOnly)
+        {
+            if (!HasGroundBody) return false;
+            var toward = transform.position - feet;
+            if (toward.y >= playerHeight || toward.y + Height <= 0f) return false;
+            toward.y = 0f;
+            // The basilisk's brow projects beyond its chest. Do not use the full
+            // spawn footprint (includes the tail) or the player cannot reach the neck.
+            float keep = playerRadius + Radius * (Kind == MonsterKind.Basilisk ? 1.36f : 1f);
+            float squared = toward.sqrMagnitude;
+            if (squared < 1e-9f) return false; // allow escape from a coincident spawn
+            float projection = Vector3.Dot(toward, step);
+            if (projection <= 0f) return false; // backing out and sidesteps are free
+            float distance = Mathf.Sqrt(squared);
+            float allowed = Mathf.Max(0f, distance - keep) * distance;
+            if (projection <= allowed + 1e-7f) return false;
+            if (shortenOnly)
+            {
+                float ratio = allowed / projection;
+                step.x *= ratio;
+                step.z *= ratio;
+            }
+            else step -= toward * ((projection - allowed) / squared);
+            return true;
+        }
+
+        internal bool ObstructsTrackedHead(Vector3 eye)
+        {
+            if (!HasGroundBody || _cache == null || (eye - transform.position).sqrMagnitude > 12f) return false;
+            foreach (var c in _cache.Colliders)
+            {
+                if (c == null || !c.enabled || !c.isTrigger || !c.gameObject.activeInHierarchy) continue;
+                if ((c.ClosestPoint(eye) - eye).sqrMagnitude < .10f * .10f) return true;
+            }
+            return false;
+        }
+
         bool TryMove(Vector3 dir, float dist)
         {
+            // Monsters move through scripted transforms, so also check the inverse
+            // relative step when an enemy walks toward a stationary player.
+            if (P != null && P.CollisionCapsule != null && P.CollisionCapsule.enabled)
+            {
+                var inverse = -dir * dist;
+                if (LimitBodyStep(P.Feet, P.CollisionCapsule.radius, P.CollisionCapsule.height, ref inverse, true))
+                {
+                    _walkingSpeed = 0f;
+                    return false;
+                }
+            }
             if (Dungeon != null && Dungeon.BlocksPortalStep(Kind, transform.position, transform.position + dir * dist)) return false;
             var origin = transform.position + Vector3.up * Mathf.Min(0.3f, Height * 0.5f);
             int n = Physics.SphereCastNonAlloc(origin, Radius * 0.9f, dir, _hits, dist + 0.08f, ~0, QueryTriggerInteraction.Ignore);

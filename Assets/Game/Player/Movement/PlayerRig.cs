@@ -248,6 +248,26 @@ namespace Podz
             CheckRecovery();
         }
 
+        Vector3 LimitMonsterStep(Vector3 feet, Vector3 delta)
+        {
+            if (delta.x * delta.x + delta.z * delta.z < 1e-10f) return delta;
+            var monsters = MonsterRegistry.Alive;
+            float radius = _cc.radius, height = _cc.height;
+            // First preserve sliding around a single contact. If that introduced
+            // another contact, only shorten XZ; this cannot break an earlier limit.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool clipped = false;
+                for (int i = 0; i < monsters.Count; i++)
+                {
+                    var m = monsters[i];
+                    if (m != null && m.LimitBodyStep(feet, radius, height, ref delta, pass != 0)) clipped = true;
+                }
+                if (!clipped) break;
+            }
+            return delta;
+        }
+
         void MoveRoomScale()
         {
             var before = Feet;
@@ -255,7 +275,7 @@ namespace Podz
             delta.y = 0;
             if (delta.sqrMagnitude < .000001f) return;
             bool supported = _cc.isGrounded || (_vy <= 0f && FindFloor(before, .10f, out _));
-            _cc.Move(delta);
+            _cc.Move(LimitMonsterStep(before, delta));
             if (supported && !FindFloor(Feet, StepProbe, out _))
             {
                 _cc.transform.position = before;
@@ -274,7 +294,7 @@ namespace Podz
         void MoveOrigin(Vector3 delta)
         {
             var before = Feet;
-            var flags = _cc.Move(delta);
+            var flags = _cc.Move(LimitMonsterStep(before, delta));
             var after = Feet;
             var displacement = after - before;
             // A horizontal room-scale Move can step the child capsule up before this Move.
@@ -309,6 +329,11 @@ namespace Podz
                         Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                     for (int i = 0; i < count; i++)
                         if (IsWorldCollider(_overlaps[i])) { target = 1; break; }
+                    // A real headset may lean beyond the stopped body. Respect its
+                    // pose and use the same gradual obstruction fade as for walls.
+                    var monsters = MonsterRegistry.Alive;
+                    for (int i = 0; target < 1f && i < monsters.Count; i++)
+                        if (monsters[i] != null && monsters[i].ObstructsTrackedHead(HeadPos)) target = 1f;
                 }
             }
             _wallFade = Mathf.MoveTowards(_wallFade, target, Time.unscaledDeltaTime * (target > _wallFade ? 12f : 5f));

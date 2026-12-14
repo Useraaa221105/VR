@@ -41,7 +41,7 @@ namespace Podz
         readonly Collider[] _placementOverlaps = new Collider[32];
         readonly List<SpawnAccess> _spawnAccess = new List<SpawnAccess>(3);
 
-        // Keepouts are spawn-only footprints: no new colliders and no changes to AI movement.
+        // Shared spawn and approach keepouts; these do not add solid obstacles to the route.
         readonly struct SpawnAccess
         {
             readonly Vector3 _center;
@@ -629,6 +629,10 @@ namespace Podz
         {
             if (!InDungeon || Level < 1 || Level > 3 || _root == null || kind == MonsterKind.Dragon) return false;
             float radius = Footprint(kind).Radius;
+            // Keep the complete transition approach clear after spawn, including
+            // the door and stair landing outside the circular portal trigger.
+            foreach (var zone in _spawnAccess)
+                if (zone.Contains(to, radius) && !zone.Contains(from, radius)) return true;
             foreach (var portal in Portal.All)
             {
                 if (portal == null || !portal.transform.IsChildOf(_root)) continue;
