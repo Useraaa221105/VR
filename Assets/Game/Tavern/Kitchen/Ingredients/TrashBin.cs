@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Podz
 {
     /// <summary>
-    /// Урна у стола подготовки (баг-лист, пункт 2): упавший на пол, сгоревший или испорченный продукт берут E и выбрасывают сюда
+    /// Кухонная урна: упавший на пол, сгоревший или испорченный продукт берут E и выбрасывают сюда
     /// (ПК: смотришь на урну с продуктом в руке → E; VR: просто бросить в урну). Мясо монстра без ударов возвращается в ледник.
     /// </summary>
     public class TrashBin : MonoBehaviour
@@ -39,10 +39,6 @@ namespace Podz
             var trig = new GameObject("BinMouth"); trig.transform.SetParent(t, false); trig.transform.localPosition = new Vector3(0, 0.62f, 0);
             var bc = trig.AddComponent<BoxCollider>(); bc.isTrigger = true; bc.size = new Vector3(0.42f, 0.25f, 0.42f);
             trig.AddComponent<TrashMouth>().Owner = this;
-            // табличка-картинка: урна + продукт со стрелкой вниз
-            var sign = Prim.Text(t, new Vector3(0, 1.0f, 0), "УРНА\nупавшее — сюда", 0.06f, new Color(1f, 0.9f, 0.6f));
-            sign.fontStyle = FontStyle.Bold;
-            sign.gameObject.AddComponent<FaceViewer>();
         }
 
         /// <summary>Выбросить предмет (продукт или миску).</summary>

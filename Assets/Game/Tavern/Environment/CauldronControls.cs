@@ -17,10 +17,14 @@ namespace Podz
             public Pressable Control;
             public StoveHeatGauge Gauge;
             public Firebox Fire;
+            public AudioSource Rise, Dampen;
         }
 
         readonly Dictionary<Cauldron, Damper> _dampers = new Dictionary<Cauldron, Damper>();
         Transform _lever;
+        Hearth _hearth;
+        AudioSource _drainSound;
+        bool _soundsPaused;
         Firewood[] _wood;
         float _age;
 
@@ -28,7 +32,7 @@ namespace Podz
         public bool Draining { get; private set; }
         public Pressable DrainLever { get; private set; }
         public Vector3 DrainPosition => DrainLever.transform.position;
-        public Vector3 FirePosition(Cauldron pot) => _dampers[pot].Fire.Position;
+        public Vector3 FirePosition(Cauldron pot) => _dampers[pot].Fire.Opening.position;
         public Vector3 WoodPosition(Cauldron pot)
         {
             // Одна общая поленница, ближайшее свободное полено сверху.
@@ -50,6 +54,11 @@ namespace Podz
             controls._wood = Firewood.InstallRack(room);
             foreach (var pot in pots)
                 if (pot != null) controls.InstallDamper(pot);
+            if (Kitchen.I != null)
+            {
+                controls._hearth = Kitchen.I.Hearth;
+                controls._hearth.HeatChanged += controls.PlayHeatChange;
+            }
             return controls;
         }
 
@@ -102,8 +111,27 @@ namespace Podz
             return false;
         }
 
+        // Источники закреплены за узлами. Вторая печь не перемещает звук первой.
+        static AudioSource Effect(Transform emitter, string key, float volume = .8f)
+        {
+            var clip = Resources.Load<AudioClip>("PodzKitchenAudio/" + key);
+            if (clip == null) return null;
+            var source = emitter.gameObject.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.clip = clip;
+            source.spatialBlend = 1f;
+            source.rolloffMode = AudioRolloffMode.Linear;
+            source.minDistance = 1.5f;
+            source.maxDistance = 8f;
+            source.dopplerLevel = 0;
+            source.volume = volume;
+            return source;
+        }
+
         void InstallDrain()
         {
+            var manifold = Child(transform, "DrainManifold", new Vector3(0, .672f, .083f));
+            _drainSound = Effect(manifold, "CauldronDrain");
             _lever = Child(transform, "LeverPivot", LeverHinge);
             if (!LoadArt(transform, _lever, "Lever"))
             {
@@ -135,11 +163,39 @@ namespace Podz
             gauge.Draw(pot.CurrentHeat, BurnSeconds(pot));
             var control = Target(mount, "Регулятор тяги", Vector3.forward * .043f,
                 new Vector3(.66f, .23f, .05f), Vector3.zero, .041f, pot.LowerDraft);
-            _dampers.Add(pot, new Damper { Control = control, Gauge = gauge, Fire = new Firebox(pot) });
+            var fire = new Firebox(pot);
+            _dampers.Add(pot, new Damper
+            {
+                Control = control, Gauge = gauge, Fire = fire,
+                Rise = Effect(fire.Opening, "StoveIgnite"),
+                Dampen = Effect(fire.Opening, "StoveDampen", .58f)
+            });
         }
 
         static float BurnSeconds(Cauldron pot) =>
             Kitchen.I != null ? Kitchen.I.Hearth.SecondsUntilDrop(pot.Large) : Hearth.BurnTime;
+
+        void PlayHeatChange(bool large, int delta)
+        {
+            if (!isActiveAndEnabled || DTime.Paused || delta == 0) return;
+            foreach (var pair in _dampers)
+            {
+                var pot = pair.Key;
+                if (pot == null || pot.Large != large || !pot.isActiveAndEnabled) continue;
+                var damper = pair.Value;
+                var source = delta > 0 ? damper.Rise : damper.Dampen;
+                var previous = delta > 0 ? damper.Dampen : damper.Rise;
+                if (previous != null) previous.Stop();
+                if (source != null)
+                {
+                    // Чуть выше тон для каждого нового полена: различимы все три ступени.
+                    if (delta > 0) source.pitch = 1f + .06f * (pot.CurrentHeat - 1);
+                    source.Play();
+                }
+                else Sfx.Play(SfxId.Whoosh, damper.Fire.Opening.position, delta > 0 ? .5f : .25f);
+                return;
+            }
+        }
 
         public void DrainBoth()
         {
@@ -153,14 +209,35 @@ namespace Podz
                 wasFull |= pot.State != SoupState.Empty;
                 pot.BeginDrain();
             }
-            if (wasFull) Sfx.Play(SfxId.Pour, DrainPosition, .65f);
+            if (wasFull)
+            {
+                if (_drainSound != null) _drainSound.Play();
+                else Sfx.Play(SfxId.Pour, DrainPosition, .65f);
+            }
             Hints.Show(wasFull ? "Сливаем оба котла" : "Оба котла уже пусты", HintPri.Action, 1f);
         }
 
         void Update() => Step(DTime.Delta);
 
+        void SyncPause(AudioSource source)
+        {
+            if (source == null) return;
+            if (_soundsPaused) source.Pause();
+            else source.UnPause();
+        }
+
         public void Step(float dt)
         {
+            if (_soundsPaused != DTime.Paused)
+            {
+                _soundsPaused = DTime.Paused;
+                SyncPause(_drainSound);
+                foreach (var damper in _dampers.Values)
+                {
+                    SyncPause(damper.Rise);
+                    SyncPause(damper.Dampen);
+                }
+            }
             if (dt <= 0 || DTime.Paused) return;
             foreach (var pair in _dampers)
             {
@@ -191,6 +268,7 @@ namespace Podz
         void OnDisable() { if (Draining) FinishDrain(); }
         void OnDestroy()
         {
+            if (_hearth != null) _hearth.HeatChanged -= PlayHeatChange;
             foreach (var damper in _dampers.Values) damper.Gauge.Dispose();
             if (I == this) I = null;
         }

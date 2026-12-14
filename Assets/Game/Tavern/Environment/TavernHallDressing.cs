@@ -31,7 +31,7 @@ namespace Podz
             Torch(hall, 5.75f, 1.20f, -6.25f, 0, true);
             Torch(hall, 9.35f, 1.20f, -6.25f, 0, false);
             Torch(hall, 10.81f, 1.66f, 3.65f, -90, true);
-            Torch(hall, 7.0f, 1.55f, 9.45f, 180, true);
+            TavernMerchant.Build(hall);
             Crest(hall, new Vector3(11f, 0, 5.97f), -90, .8f);
 
             // The upstairs landing and the east connecting aisle remain unobstructed.

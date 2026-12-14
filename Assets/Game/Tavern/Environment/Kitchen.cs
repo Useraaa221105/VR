@@ -6,7 +6,7 @@ namespace Podz
 {
     /// <summary>
     /// Строит кухню и зал таверны: стол подготовки (краны, доска, гриль), панель ледника/кладовой,
-    /// котлы, очаг, окно раздачи с колокольчиком, талоны, зал со столами, лавку, табло дня и дверь в подвал.
+    /// котлы, очаг, окно раздачи с колокольчиком, талоны, зал со столами, табло дня и дверь в подвал.
     /// </summary>
     public class Kitchen : MonoBehaviour
     {
@@ -28,7 +28,6 @@ namespace Podz
         Transform _bookRows;
         public int BookRows => _bookRows != null ? _bookRows.childCount : 0;
         readonly Dictionary<ItemId, Pressable> _fridgeButtons = new Dictionary<ItemId, Pressable>();
-        readonly Dictionary<ToolType, Pressable> _shopButtons = new Dictionary<ToolType, Pressable>();
         readonly Dictionary<int, Pressable> _floorButtons = new Dictionary<int, Pressable>();
         Pressable _openBtn, _sleepBtn;
         static readonly string[] FloorNames = { "", "−1 Пещеры", "−2 Руины", "−3 Крепость", "Логово" };
@@ -139,9 +138,6 @@ namespace Podz
                 _board = KitchenPreparation.BoardArea;
                 _grill = KitchenPreparation.GrillArea;
             }
-            // пункт 2 (баги): урна у стола — упавший/испорченный продукт выбросить и взять новый из ледника
-            var wasteBin = TrashBin.Create(t, new Vector3(-3.55f, 0, 1.95f));
-            KitchenArt.Ground(wasteBin.transform, "KitchenWasteBin", Vector3.zero, "BinBody", "BinRim", "BinHole", "Hoop");
             var prepArt = worktop != null ? worktop.transform : t;
             KitchenArt.Facing(prepArt, "PrepCounter", new Vector3(-.6f, 0, 2.55f), 180f, "PrepCounter");
             KitchenArt.Ground(prepArt, "CuttingBoard", new Vector3(KitchenPreparation.BoardX, .9f, 2.55f), "Board");
@@ -188,13 +184,9 @@ namespace Podz
             foreach (var cc in _cauldrons) RecipeScreen.Create(t, cc, new Vector3(screenX, 2.42f, cc.transform.localPosition.z), -90f);
             StepMarker.Create(t);
             // ---------- окно раздачи (восток) ----------
-            Prim.Cube("WindowShelf", t, new Vector3(3.7f, 0.85f, 0), new Vector3(0.5f, 0.1f, 1.4f), wood * 1.2f);
+            var windowShelf = Prim.Cube("WindowShelf", t, new Vector3(3.7f, 0.85f, 0), new Vector3(0.5f, 0.1f, 1.4f), wood * 1.2f);
             _window = new Bounds(new Vector3(3.7f, 1.05f, 0), new Vector3(0.65f, 0.4f, 1.4f));
-            for (int slot = 0; slot < 4; slot++)
-            {
-                var label = Prim.Text(t, WindowSlot(slot) + new Vector3(-.22f, .12f, 0), $"Стол {slot + 1}", .032f, Color.white);
-                label.transform.localRotation = Quaternion.Euler(0, 90f, 0);
-            }
+            ServingShelfFinish.Build(windowShelf, this);
             var bell = Panel("Bell", new Vector3(3.58f, 1.635f, 1.045f), -90f);
             BellPos = ServiceBell.Build(bell);
             var tb = Panel("Tickets", new Vector3(3.9f - KitchenArt.BoardStandOff, 2.48f, 0), 90f);
@@ -212,8 +204,19 @@ namespace Podz
                 var tt = Panel("Table" + (i + 1), tables[i], 0);
                 Prim.Cube("Top", tt, new Vector3(0, 0.75f, 0), new Vector3(1f, 0.08f, 1f), wood * 1.1f, false);
                 Prim.Cube("Leg", tt, new Vector3(0, 0.37f, 0), new Vector3(0.15f, 0.74f, 0.15f), wood, false);
-                var lbl = Prim.Text(tt, new Vector3(0, 1.5f, 0), $"Стол {i + 1}", 0.1f, new Color(1, 1, 1, 0.7f));
-                lbl.transform.localRotation = Quaternion.Euler(0, 90, 0); // читается со стороны кухни (через окно раздачи)
+                // Двусторонняя резьба на ближнем к проходу краю. Центр свободен для миски Тоби.
+                var number = "TablePlaque" + (i + 1);
+                var plaque = Resources.Load<GameObject>("PodzHallArt/" + number);
+                if (plaque != null)
+                {
+                    float aisle = tables[i].z < 0 ? 1f : -1f;
+                    var holder = new GameObject(number).transform;
+                    holder.SetParent(tt, false);
+                    // Плоскость досок DiningTable на 0,75 мм ниже головок заклёпок.
+                    holder.SetLocalPositionAndRotation(new Vector3(0, .78925f, aisle * .315f),
+                        Quaternion.Euler(0, -90f + aisle * 32f, 0));
+                    KitchenArt.PrepareModel(Instantiate(plaque, holder, false));
+                }
                 KitchenArt.Ground(tt, "DiningTable", Vector3.zero, "Top", "Leg");
                 Tables.Add(tt);
                 var seat = tables[i] + new Vector3(.89f, 0, 0);
@@ -222,12 +225,9 @@ namespace Podz
             }
             Prim.Cube("GuestDoor", t, GuestDoor + new Vector3(0.6f, 1.1f, 0), new Vector3(0.1f, 2.2f, 1.1f), wood * 0.6f, false);
 
-            // ---------- юг: лавка, табло дня, подвал ----------
-            var shopPrefab = SavedDungeonAssets.Active?.Shop;
-            var shop = shopPrefab != null ? Instantiate(shopPrefab, t, false) : TavernShop.Build(t);
-            shop.transform.SetLocalPositionAndRotation(new Vector3(-2.3f, 0, -3.15f), Quaternion.Euler(0, 180f, 0));
-            if (shopPrefab != null) SavedDungeonAssets.RestoreText(shop.gameObject);
-            shop.Bind(_shopButtons, SavedDungeonAssets.Active);
+            // ---------- юг: урна, табло дня, подвал ----------
+            var wasteBin = TrashBin.Create(t, new Vector3(-2.3f, 0, -2.82f));
+            KitchenArt.Ground(wasteBin.transform, "KitchenWasteBin", Vector3.zero, "BinBody", "BinRim", "BinHole", "Hoop");
 
             var ctrl = Panel("DayBoard", new Vector3(0.6f, 0, -3.2f + KitchenArt.BoardStandOff), 180f);
             Prim.Cube("Board", ctrl, new Vector3(0, 1.55f, 0.03f), new Vector3(2.1f, 1.3f, 0.02f), new Color(0.2f, 0.15f, 0.1f), false);
@@ -381,7 +381,6 @@ namespace Podz
             ApplyStage(stage, gf.Save.dragonDefeated);
             // Дрова горят и при подготовке, иначе шкала замирает сразу после Play.
             if (gf.State != DayState.Credits && (DungeonManager.I == null || !DungeonManager.I.InDungeon)) Hearth.Tick(dt);
-            foreach (var kv in _shopButtons) kv.Value.SetInteractable(!gf.TavernPreview && PlayerRig.I != null && !PlayerRig.I.Has(kv.Key));
             foreach (var kv in _floorButtons)
             {
                 var req = DungeonManager.Requirement(kv.Key);

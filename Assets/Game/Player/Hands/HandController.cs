@@ -373,16 +373,16 @@ namespace Podz
 
         bool TryPressNear()
         {
-            if (!DebugOverlay.VrMenuOpen && Held is Firewood wood && wood.TryFeedNearby()) return true;
-            if (!DebugOverlay.VrMenuOpen && Held is Bowl clean && clean.IsEmpty && clean.TryScoopNearby()) return true;
+            if (!TavernMerchantMenu.IsOpen && !DebugOverlay.VrMenuOpen && Held is Firewood wood && wood.TryFeedNearby()) return true;
+            if (!TavernMerchantMenu.IsOpen && !DebugOverlay.VrMenuOpen && Held is Bowl clean && clean.IsEmpty && clean.TryScoopNearby()) return true;
             int n = Physics.OverlapSphereNonAlloc(transform.position, 0.1f, _cols, ~0, QueryTriggerInteraction.Collide);
             Pressable nearest = null;
             float best = float.PositiveInfinity;
             for (int i = 0; i < n; i++)
             {
                 var p = _cols[i].GetComponentInParent<Pressable>();
-                if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p)) continue;
-                if (!DebugOverlay.VrMenuOpen) { p.Press(); return true; }
+                if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p) || !TavernMerchantMenu.AllowsPress(p)) continue;
+                if (!DebugOverlay.VrMenuOpen && !TavernMerchantMenu.IsOpen) { p.Press(); return true; }
 
                 float distance = (_cols[i].ClosestPoint(transform.position) - transform.position).sqrMagnitude;
                 if (distance >= best) continue;
@@ -455,6 +455,7 @@ namespace Podz
         // ================= ПК-режим =================
         void DesktopUpdate()
         {
+            if (TavernMerchantMenu.IsOpen) return;
             var left = _rig.Left;
             // выбор инструментов
             // пункт 7: номера по месту, всегда с 1 (подземелье: 1–5 инструменты, 6 эликсир; кухня: 1 нож, 2 половник, 3 тесак, 4 молоток)

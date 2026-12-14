@@ -17,6 +17,7 @@ namespace Podz
         public bool IsPouring => _stream.gameObject.activeSelf;
 
         Transform _stream;
+        KitchenLiquidSound _pourSound;
         Cauldron _target;
         float _elapsed;
         readonly Transform[] _jet = new Transform[4];
@@ -26,6 +27,7 @@ namespace Podz
         {
             var p = new GameObject("WaterPitcher").AddComponent<WaterPitcher>();
             p.BuildStream();
+            p._pourSound = KitchenLiquidSound.Create(counter, "VesselPour", .86f);
             p.Build(counter, localHome, "WaterPitcher", new Vector3(0, .175f, -.01f), new Vector3(.233f, .35f, .34f));
             I = p;
             return p;
@@ -56,6 +58,7 @@ namespace Podz
         protected override void OnDestroy()
         {
             base.OnDestroy();
+            if (_pourSound != null) Destroy(_pourSound.gameObject);
             if (I == this) I = null;
         }
 
@@ -85,7 +88,11 @@ namespace Podz
         {
             _target = null;
             _elapsed = 0;
-            if (IsPouring) _stream.gameObject.SetActive(false);
+            if (IsPouring)
+            {
+                _stream.gameObject.SetActive(false);
+                _pourSound?.Stop();
+            }
         }
 
         void DesktopPour(float dt)
@@ -103,6 +110,12 @@ namespace Podz
             }
 
             float last = _elapsed - ReachTime;
+            if (last < PourTime && (Contents != DrinkKind.Water || !_target.CanAddWater()))
+            {
+                StopUse();
+                hand.SetPositionAndRotation(rest, upright);
+                return;
+            }
             _elapsed += dt;
             float t = _elapsed - ReachTime;
             float blend = t < 0 ? _elapsed / ReachTime : 1f - (t - PourTime) / ReturnTime;
@@ -145,6 +158,13 @@ namespace Podz
                 if (under != null && (!HasWater() || !under.CanAddWater())) _elapsed = PourTime;
             }
             if (under == null || _elapsed >= PourTime) return;
+            if (Contents != DrinkKind.Water || !under.CanAddWater())
+            {
+                StopUse();
+                _target = under; // latch the rejected target until the hand moves away
+                _elapsed = PourTime;
+                return;
+            }
             _elapsed += dt;
             if (_elapsed >= PourTime) FinishPour();
             else Flow(_elapsed);
@@ -152,15 +172,25 @@ namespace Podz
 
         void FinishPour()
         {
+            bool hadStream = IsPouring;
             _stream.gameObject.SetActive(false);
-            if (Contents != DrinkKind.Water || !_target.TryAddWater()) return;
+            if (Contents != DrinkKind.Water || !_target.TryAddWater(playDefaultSound: _pourSound == null))
+            {
+                _pourSound?.Stop();
+                return;
+            }
+            if (!hadStream) _pourSound?.PlayAt(_target.MouthPosition);
             Empty();
             InteractionFeedback.Emit(_target.MouthPosition, Holder, true);
         }
 
         void Flow(float time)
         {
-            if (!IsPouring) _stream.gameObject.SetActive(true);
+            if (!IsPouring)
+            {
+                _stream.gameObject.SetActive(true);
+                _pourSound?.PlayAt(_target.MouthPosition);
+            }
             var from = Spout;
             var center = _target.transform.TransformPoint(new Vector3(0, 1.085f, .05f));
             var to = Vector3.Lerp(from, center, .24f);

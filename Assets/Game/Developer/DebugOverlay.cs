@@ -139,7 +139,7 @@ namespace Podz
 #if UNITY_EDITOR_WIN
         bool _ordinaryCheatPromptQueued;
 
-        bool CanOfferDesktopCheats => !TestMode && !ControlHints.XR && Application.isFocused &&
+        bool CanOfferDesktopCheats => !TestMode && !ControlHints.XR && !TavernMerchantMenu.IsOpen && Application.isFocused &&
             GameFlow.I?.Save != null && PlayerRig.I != null &&
             UnityEditor.EditorApplication.isPlaying &&
             UnityEngine.SceneManagement.SceneManager.GetActiveScene().path == MainScenePath;
@@ -363,7 +363,7 @@ namespace Podz
                 p.y + 72 + row * h, (p.width - 30) * .5f, h - 4);
         }
 
-        bool DesktopReady => TestMode && !ControlHints.XR && GameFlow.I?.Save != null && PlayerRig.I != null;
+        bool DesktopReady => TestMode && !ControlHints.XR && !TavernMerchantMenu.IsOpen && GameFlow.I?.Save != null && PlayerRig.I != null;
         internal static bool ClaimsDesktopClick
         {
             get

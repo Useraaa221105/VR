@@ -186,6 +186,7 @@ def head():
               [p.lerp(ctr,.82)+Y*.004 for p in q]],['skin','skin','skin','blush'],True)
         arc([(s*.123,-.039,.981),(s*.142,-.036,1.012),(s*.152,-.016,1.021)],
             [.001,.003,.003,.003,.002,.0003],'skin',6,5,Z)
+    section('FaceSmile / grin')
     # Lifted smile with sculpted lip and a slim glimpse of teeth.
     p=[(-.046,.948),(-.034,.941),(-.017,.938),(.0,.936),(.020,.939),(.036,.944),(.046,.952)]
     q=[(-.046,.948),(-.034,.936),(-.017,.928),(.0,.926),(.020,.930),(.036,.939),(.046,.952)]
@@ -196,7 +197,7 @@ def head():
     for s in (-1,1):
         spot=face_at(.045*s,.950+.002*s,.001)
         ball(spot,(.0034,.002,.003),'freckle',7,3)
-    section('Head / smiling eyes')
+    section('FaceSmile / bright eyes')
     for s in (-1,1):
         def eye(dx,dz,d):
             return face_at(s*(.054+dx),1.012+dz+dx*.053,d)
@@ -217,6 +218,53 @@ def head():
         arc([eye(-.038,.036,.004),eye(-.017,.050,.006),
              eye(.013,.053,.005),eye(.038,.035,.003)],
             [.002,.005,.006,.0064,.006,.004,.002,.0005],'curl',8,7,Z,.70)
+
+
+def leisure_faces():
+    # The original cheeks and freckles are shared. Eyes, brow direction and mouth
+    # are posed together, with no black overlays left behind on the skin.
+    for read in (True,False):
+        section(('FaceRead' if read else 'FaceWarm')+' / eyes, brows and lips')
+        for s in (-1,1):
+            def eye(x,z,pad=.003):
+                return face_at(s*(.054+x),1.012+z+x*.035,pad)
+            if read:
+                # Half-lowered lid and a gaze directed at the lower inside edge.
+                outline=[(-.034,-.005),(-.025,.006),(-.012,.009),(.005,.010),
+                    (.018,.009),(.031,.005),(.036,-.005),(.024,-.011),
+                    (.006,-.016),(-.010,-.016),(-.026,-.013)]
+                rail([[eye(x*f,z*f,d) for x,z in outline] for f,d in
+                    ((.97,-.003),(1,.003),(.78,.006),(.44,.009))],'ivory')
+                dot=eye(-.006,-.006,.011)
+                ex=V((s*.91,.416,.043)).normalized()
+                face=ex.cross(Z).normalized()*s
+                ball(dot,(.010,.003,.009),'iris',12,4,(ex,-face,Z))
+                ball(dot+face*.003,(.006,.0025,.006),'ink',10,4,(ex,-face,Z))
+                ball(dot+face*.005+Z*.002+X*.003,.0022,'ivory',7,3)
+                cord([eye(x,z,.005) for x,z in outline[:7]],
+                    [.0004,.0013,.0020,.0024,.0031,.0020,.0005],'ink',6,Z)
+                arc([eye(-.035,.026,.005),eye(-.015,.032,.007),
+                       eye(.005,.047,.006),eye(.039,.046,.002)],
+                    [.002,.0048,.0055,.0058,.0053,.0031,.0015,.0005],'curl',8,7,Z,.64)
+                cord([eye(x,z,.003) for x,z in ((-.026,-.014),(-.010,-.018),(.013,-.018),(.032,-.012))],
+                    [.0005,.0009,.0008,.00025],'blush',5,Z)
+            else:
+                # An amber, comfortable squint; relaxed upper brows at the fire.
+                arc([eye(-.035,-.003,.002),eye(-.016,.009,.004),
+                     eye(.010,.013,.007),eye(.035,-.006,.002)],
+                    [.0006,.0014,.0024,.0024,.0024,.0015,.00045],'freckle',7,6,Z)
+                arc([eye(-.032,.026,.004),eye(-.010,.043,.004),
+                     eye(.016,.043,.005),eye(.034,.026,.002)],
+                    [.001,.0026,.004,.0045,.0037,.002,.0007],'copper',7,6,Z,.67)
+        if read:
+            lip=[face_at(x,z,d) for x,z,d in ((-.032,.938,.002),(-.018,.936,.004),
+                (-.006,.937,.0045),(.007,.937,.0045),(.021,.936,.004),(.035,.936,.001))]
+            cord(lip,[.0004,.00105,.0018,.0017,.0014,.0004],'ink',6,Z)
+            cord([p-Z*.003+Y*.001 for p in lip[1:-1]],
+                [.0003,.00145,.0016,.0004],'blush',5,Z)
+        else:
+            oval(face_at(0,.935,.004),.012,.006,.0029,'blush',X,Z,12)
+            ball(face_at(0,.935,.0045),(.010,.003,.0052),'ink',11,5)
 
 
 def hair():
@@ -391,10 +439,12 @@ def legs():
     for s in (-1,1):
         section(('LegL' if s>0 else 'LegR')+' / breeches and shoes')
         x=s*.074
-        shape([(.153,x,.0,.051,.060),(.212,x,.0,.056,.068),(.252,x,-.006,.060,.069),
+        shape([(.235,x,-.003,.047,.057),(.252,x,-.006,.060,.069),
                (.275,x,-.005,.065,.071),(.317,x,.001,.072,.080),(.386,x,.003,.075,.085),
-               (.433,x,.001,.069,.076),(.455,x,.002,.055,.061)],
-              ['night','night','night','night','night','night','night'],14)
+               (.433,x,.001,.069,.076),(.455,x,.002,.055,.061)],'night',14)
+        section(('ShinL' if s>0 else 'ShinR')+' / cuff and boot')
+        shape([(.153,x,.0,.051,.060),(.212,x,.0,.056,.068),(.245,x,-.006,.059,.067),
+               (.266,x,-.006,.060,.068),(.286,x,-.006,.050,.055)],'night',14)
         # Rolled cuff and a shaped leather shoe with a broad, curved welt.
         shape([(.192,x,.001,.063,.074),(.202,x,.001,.065,.076),(.228,x,.0,.064,.076),
                (.235,x,.0,.064,.075),(.244,x,.0,.061,.072)],['pine','green','stitch','pine'],14)
@@ -428,6 +478,7 @@ def arms():
         cord([o+d*t for t in (-.03,.20,.38,.66,.81,.92,1.07)],
              [.060,.068,.067,.058,.055,.052,.045],['ivory','ivory','cloth','ivory','ivory','cloth'],13,X)
         ball(e,(.050,.051,.050),'cloth',11,5)
+        section(('ForearmL' if s>0 else 'ForearmR')+' / folded forearm')
         d=w-e
         cord([e+d*t for t in (0,.10,.22,.27,.33,.41,.48,.53,.65,.86,1.00,1.06)],
              [.048,.051,.049,.055,.055,.054,.054,.044,.040,.033,.031,.030],
@@ -435,6 +486,7 @@ def arms():
         # A stitched wristband with a single bronze stud.
         cord([e+d*t for t in (.796,.82,.895,.908)],[.037,.038,.036,.035],['brass','leather','brass'],11,X)
         ball(e+d*.85+X*s*.035,.005,'gold',7,3)
+        section(('HandL' if s>0 else 'HandR')+' / palm and fingers')
         # Open palms reach the underside of the platter, fingers curl softly around it.
         q=V((s*.172,-.333,.883))
         cord([w-d*.07,w,q,q-Y*.023],[.030,.032,.041,.039],'skin',10,X,.66)
@@ -497,7 +549,20 @@ name='TobyCourier'
 socket=V((0,-.350,.950))
 pivots={'Body':(0,0,0),'Head':(0,-.005,.900),'TrayPivot':(0,-.350,.932),
     'ArmL':(.158,-.008,.807),'ArmR':(-.158,-.008,.807),
-    'LegL':(.074,.001,.433),'LegR':(-.074,.001,.433)}
+    'LegL':(.074,.001,.433),'LegR':(-.074,.001,.433),
+    'ShinL':(.074,-.006,.260),'ShinR':(-.074,-.006,.260),
+    'ForearmL':(.185,-.146,.685),'ForearmR':(-.185,-.146,.685),
+    'HandL':(.175,-.293,.859),'HandR':(-.175,-.293,.859),
+    'FaceSmile':(0,-.005,.900),'FaceRead':(0,-.005,.900),'FaceWarm':(0,-.005,.900)}
+parents={'ShinL':'LegL','ShinR':'LegR',
+    'ForearmL':'ArmL','ForearmR':'ArmR','HandL':'ForearmL','HandR':'ForearmR',
+    'FaceSmile':'Head','FaceRead':'Head','FaceWarm':'Head'}
+alternates={'FaceRead','FaceWarm'}
+def parent_parts(nodes):
+    for label,base in parents.items():
+        ob=nodes[label]
+        ob.parent=nodes[base]
+        ob.location=V(pivots[label])-V(pivots[base])
 def marker(label,position):
     o=bpy.data.objects.new(label,None)
     bpy.context.collection.objects.link(o)
@@ -507,12 +572,14 @@ def marker(label,position):
 def source():
     # In the source, retain separate clothing, facial features and accessory parts.
     nodes={key:marker(key,pos) for key,pos in pivots.items()}
+    parent_parts(nodes)
     for k in parts:
         key=k.split(' / ')[0]
         ob=pivot(mesh(k+' mesh',[k]),pivots[key])
         ob.parent=nodes[key];ob.location=(0,0,0)
+        if key in alternates:ob.hide_set(True);ob.hide_render=True
     grip=marker('CarrySocket',socket)
-    bpy.context.scene['courier_notes']='Serving pose. Hide TrayPivot and lower ArmL/R around X for idle.'
+    bpy.context.scene['courier_notes']='Serving pose. Hide the tray and lower ArmL/R for idle. FaceRead and FaceWarm replace FaceSmile. Arms and legs have forearm, wrist and shin joints for leisure poses.'
     for screen in bpy.data.screens:
         for area in screen.areas:
             if area.type=='VIEW_3D':
@@ -536,7 +603,7 @@ def read():
     return list(bpy.context.selected_objects)
 def export():
     reset()
-    body();legs();arms();head();hair();tray()
+    body();legs();arms();head();hair();tray();leisure_faces()
     source()
     bpy.ops.object.select_all(action='DESELECT')
     groups={label:[g for g in parts if g.startswith(label+' / ')] for label in pivots}
@@ -562,7 +629,7 @@ def export():
             assert o.type=='EMPTY' and (o.location-socket).length<.0001,o.location
             print('SOCKET',o.location,o.rotation_euler)
         else:
-            assert o.type=='MESH' and (o.location-V(pivots[o.name])).length<.0001
+            assert o.type=='MESH' and (o.matrix_world.translation-V(pivots[o.name])).length<.0001,(o.name,o.matrix_world.translation)
             assert all(len(f.vertices)==3 for f in o.data.polygons)
     print('VERIFIED',name,actual,[(o.name,len(o.data.polygons),len(o.data.materials)) for o in imported if o.type=='MESH'],flush=True)
     print('TOTAL',sum(len(o.data.polygons) for o in imported if o.type=='MESH'),'triangles',flush=True)
@@ -578,8 +645,11 @@ def preview():
     def place(group,offset,angle):
         q=Quaternion(Z,angle)
         for o in group:
+            if o.parent is not None:continue
             o.location=V(offset)+q@o.location
             o.rotation_euler=(q@o.rotation_euler.to_quaternion()).to_euler()
+    for o in idle+serving:
+        if o.name.startswith(('FaceRead','FaceWarm')):o.hide_render=True
     for o in idle:
         if o.name.startswith('TrayPivot'):o.hide_render=True
         if o.name.startswith('Arm'):o.rotation_euler.x+=52*pi/180
@@ -616,5 +686,91 @@ def preview():
         l.data.energy=energy;l.data.color=color;l.data.size=d
     s.render.filepath=str(here/(name+'.png'))
     bpy.ops.render.render(write_still=True)
+def storybook():
+    # Handbound book: every drawing is geometry, so no font or image is bundled.
+    reset()
+    section('Cover / indigo stamped leather')
+    def slab(x0,x1,y0,y1,z0,z1,c):
+        r=.004
+        loop=[(x0+r,y0),(x1-r,y0),(x1,y0+r),(x1,y1-r),
+              (x1-r,y1),(x0+r,y1),(x0,y1-r),(x0,y0+r)]
+        rail([[(x,y,z) for x,y in loop] for z in (z0,z1)],c,False)
+    slab(-.158,.158,-.113,.108,-.023,-.009,'wine')
+    cord([(0,-.106,-.009),(0,-.095,-.009),(0,.086,-.009),(0,.105,-.009)],
+          [.012,.016,.016,.011],'leather',12,X)
+    for s in (-1,1):
+        for t in (-1,1):
+            x,z=.151*s,.094*t
+            cord([(x,-z,-.013),((.123)*s,-z,-.023),(x,-.069*t,-.021)],
+                 [.0032,.0032,.0037],'gold',6,Z)
+    def page(x,y,t=0):
+        h=.009+.013*sin(pi*min(1,abs(x)/.145))+.004*y/.101
+        return V((x,y,h+t))
+    section('Pages / marked parchment blocks')
+    for s in (-1,1):
+        leafs=[.002,.028,.053,.081,.113,.146]
+        outer=[(s*x,y) for x,y in [(u,-.103) for u in leafs]+[(u,.097) for u in leafs[::-1]]]
+        rail([[page(x,y,d) for x,y in outer] for d in (-.019,-.013,-.009,-.007,-.003,0)],
+              ['oak','ivory','cloth','ivory','ivory'],True)
+        # Soft ink rules, chapter terminals, a house crest and seven lines of script.
+        for j in range(7):
+            dy=-.071+j*.024
+            if s>0 and j in (0,1,2,3):continue
+            left=s*(.018+.006*(j%3));right=s*(.126-.012*((j+1)%4))
+            cord([page(left+(right-left)*k/7,dy + .002*sin(k+1.7*j),.0013)
+                  for k in range(8)],.00122,'leather',5,Z)
+        if s>0:
+            ox,oy=.080,-.042
+            cord([page(ox+.030*cos(a),oy+.036*sin(a),.0021) for a in angles(18)],
+                .0021,'brass',6,Z,loop=True)
+            p=[(.059,-.038),(.078,-.062),(.102,-.037),(.101,-.014),
+               (.059,-.014),(.059,-.038)]
+            cord([page(x,y,.0021) for x,y in p],.0019,'wine',6,Z)
+            for t in (-1,0,1):
+                cord([page(.080+.008*t,-.051,.0021),page(.080+.012*t,-.020,.0021)],
+                     .00165,'brass',6,Z)
+    cord([(0,.086,.012),(.000,.112,.013),(.003,.128,-.001),(.013,.144,-.014)],
+        [.0034,.0034,.0034,.0027],'green',6,X,1.9)
+    section('Leaf / thin paper for turning')
+    outline=[(.003,-.102),(.042,-.103),(.086,-.101),(.141,-.094),
+       (.144,.090),(.086,.096),(.040,.098),(.003,.096)]
+    rail([[page(x,y,.0015+d) for x,y in outline] for d in (0,.0022)],'cloth',False)
+    for j in range(5):
+        y=-.071+j*.027
+        cord([page(x,y,.0044) for x in (.026,.048,.071,.098,.12)],
+             .00105,'leather',5,Z)
+        cord([page(x,y,.0008) for x in (.028,.058,.080,.112)],
+             .00105,'leather',5,Z)
+    # Book faces the reader's sky. The small separate leaf turns about this spine.
+    cover=mesh('BookBody',[g for g in parts if not g.startswith('Leaf')])
+    leafObj=pivot(mesh('BookLeaf',[g for g in parts if g.startswith('Leaf')]),(0,0,.012))
+    bpy.context.view_layer.update()
+    target=art/'TobyStorybook.fbx'
+    bpy.ops.object.select_all(action='DESELECT')
+    for ob in (cover,leafObj):ob.select_set(True)
+    bpy.context.view_layer.objects.active=cover
+    bpy.ops.export_scene.fbx(filepath=str(target),check_existing=False,
+        use_selection=True,object_types={'MESH'},global_scale=1.0,apply_unit_scale=True,
+        apply_scale_options='FBX_SCALE_UNITS',axis_forward='-Z',axis_up='Y',use_space_transform=True,
+        bake_space_transform=True,use_triangles=True,add_leaf_bones=False,bake_anim=False)
+    leafObj.hide_set(True);leafObj.hide_render=True
+    bpy.context.scene['notes']='Keep BookLeaf separate. Turn it about the spine for a single page flip.'
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type=='VIEW_3D':
+                sp=area.spaces.active;sp.shading.color_type='MATERIAL'
+                sp.region_3d.view_location=(0,0,0)
+                sp.region_3d.view_rotation=V((-.4,.5,-1.)).to_track_quat('-Z','Y')
+                sp.region_3d.view_distance=.59
+    bpy.ops.wm.save_as_mainfile(filepath=str(here/'TobyStorybook.blend'),compress=True)
+    reset()
+    bpy.ops.import_scene.fbx(filepath=str(target),use_anim=False,use_image_search=False)
+    ob=list(bpy.context.selected_objects)
+    assert {o.name for o in ob}=={'BookBody','BookLeaf'}
+    assert (bpy.data.objects['BookLeaf'].location-V((0,0,.012))).length<.0001
+    print("BOOK",bounds(ob),[(o.name,len(o.data.polygons)) for o in ob],flush=True)
+
+
 export()
 if '--preview' in sys.argv:preview()
+storybook()

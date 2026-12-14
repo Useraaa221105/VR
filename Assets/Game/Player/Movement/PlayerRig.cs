@@ -237,7 +237,7 @@ namespace Podz
 
         void UpdateDesktopLook()
         {
-            if (DebugOverlay.ClaimsDesktopClick) return;
+            if (DebugOverlay.ClaimsDesktopClick || TavernMerchantMenu.IsOpen) return;
             if (DIn.Down(Key.Escape)) Capture(false);
             else if (!MouseCaptured && (DIn.LMB || DIn.RMB))
             {

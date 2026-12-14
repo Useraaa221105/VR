@@ -227,8 +227,9 @@ namespace Podz
         bool Walk(Vector3 target, float dt)
         {
             var d = target - transform.position; d.y = 0;
-            if (d.magnitude < 0.05f) return true;
+            if (d.magnitude < 0.05f) return _mgr == null || !_mgr.BlocksGuestStep(this, target);
             var step = Vector3.ClampMagnitude(d.normalized * 1.4f * dt, d.magnitude);
+            if (_mgr != null && _mgr.BlocksGuestStep(this, transform.position + step)) return false;
             transform.position += step;
             _fantasy?.Move(step.magnitude);
             var facing = Quaternion.LookRotation(d.normalized);
