@@ -2,7 +2,7 @@ using System;
 using UnityEngine;
 namespace Podz
 {
-    public class Hazard : MonoBehaviour
+    public partial class Hazard : MonoBehaviour
     {
         [SerializeField] Renderer _r;
         [SerializeField] Color _c;
@@ -221,55 +221,6 @@ namespace Podz
             return h;
         }
 
-        // The extra trim reads the existing warning phase. It has no collider and
-        // does not change hit radius, timing, repeat rate, damage or status.
-        static Mesh _warningMesh;
-        Renderer _warningTrim;
-        void UpdateWarningTrim()
-        {
-            if (_warningTrim == null)
-            {
-                if (_radius <= 0f || GameAssets.I == null) return;
-                if (_warningMesh == null)
-                {
-                    var vertices = new System.Collections.Generic.List<Vector3>(48);
-                    var tris = new System.Collections.Generic.List<int>(48);
-                    void T(Vector3 a, Vector3 b, Vector3 c)
-                    {
-                        if (Vector3.Cross(b-a,c-a).y<0f) { var d=b;b=c;c=d; }
-                        tris.Add(vertices.Count); vertices.Add(a);
-                        tris.Add(vertices.Count); vertices.Add(b);
-                        tris.Add(vertices.Count); vertices.Add(c);
-                    }
-                    for(int i=0;i<4;i++)
-                    {
-                        var dir=Quaternion.Euler(0,45+i*90,0)*Vector3.forward;
-                        var side=Vector3.Cross(Vector3.up,dir);
-                        var a=dir*.91f-side*.13f; var b=dir*.91f+side*.13f;
-                        var o=dir*.78f; var h=dir*.845f;
-                        T(a,a+side*.045f,o); T(a+side*.045f,h,o);
-                        T(b,o,b-side*.045f); T(b-side*.045f,o,h);
-                    }
-                    _warningMesh=new Mesh {name="Hazard chevrons"};
-                    _warningMesh.SetVertices(vertices); _warningMesh.SetTriangles(tris,0);
-                    _warningMesh.RecalculateNormals();
-                }
-                var obj=new GameObject("Trap cue - four bronze chevrons");
-                obj.transform.SetParent(transform,false);
-                obj.transform.localPosition=transform.InverseTransformVector(Vector3.up*.034f);
-                var scale=transform.lossyScale;
-                obj.transform.localScale=new Vector3(_radius/Mathf.Max(.001f,Mathf.Abs(scale.x)),1,_radius/Mathf.Max(.001f,Mathf.Abs(scale.z)));
-                obj.AddComponent<MeshFilter>().sharedMesh=_warningMesh;
-                var r=obj.AddComponent<MeshRenderer>();r.sharedMaterial=GameAssets.I.lit;
-                r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;r.receiveShadows=false;
-                _warningTrim=r;
-            }
-            Color bronze=new Color(.40f,.25f,.095f);
-            Color amber=new Color(1f,.56f,.16f);
-            float strength=Warning ? .46f+.24f*Mathf.Sin((_t-(_period-1.2f))*12f) : 0f;
-            Prim.SetColor(_warningTrim,Color.Lerp(bronze,amber,strength),amber*strength*.85f);
-        }
-
         void Update()
         {
             float dt = DTime.Delta;
@@ -278,7 +229,7 @@ namespace Podz
             if (Paused && !_forced) return;
             _t += dt;
             var dungeon = DungeonManager.I;
-            if(dungeon != null && (dungeon.Level==2 || dungeon.Level==3)) UpdateWarningTrim();
+            if(dungeon != null && dungeon.Level>=1 && dungeon.Level<=3 && GameAssets.I != null) UpdatePeriodArt(dungeon.Level);
             float warnAt = _period - 1.2f;
             if (_t < warnAt) { Prim.SetColor(_r, _c * 0.5f); _struck = false; }
             else if (_t < _period)
