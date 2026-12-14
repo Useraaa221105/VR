@@ -36,6 +36,7 @@ namespace Podz
         Transform _root;
         FloorLayout _layout;
         Vector3 _arrival;
+        MonsterSpawnPoint[] _authoredSpawns;
         readonly Dictionary<MonsterKind, SpawnFootprint> _footprints = new Dictionary<MonsterKind, SpawnFootprint>();
         readonly RaycastHit[] _placementRays = new RaycastHit[32];
         readonly Collider[] _placementOverlaps = new Collider[32];
@@ -245,6 +246,7 @@ namespace Podz
             DragonAdventure.I?.Visit(level);
             _refillOff = false; _refillDue.Clear(); _roomOf.Clear(); _nextRefillCheck = 0f;
             _spawnAccess.Clear();
+            _authoredSpawns = null;
             ElixirDrops = 0;
             InDungeon = true;
             var b = GetBiome(level);
@@ -855,6 +857,52 @@ namespace Podz
                 (RoomRouteClear(pos, zFirst) && RoomRouteClear(zFirst, center));
         }
 
+        // Prefer valid points from the instantiated room, but don't consume new random numbers
+        // or change the standard list if the prefab has no usable markers.
+        void PreferAuthoredSpawns(List<Vector3> candidates, Bounds room, MonsterKind kind, bool refill)
+        {
+            _authoredSpawns ??= _root.GetComponentsInChildren<MonsterSpawnPoint>(true);
+            if (_authoredSpawns.Length == 0) return;
+
+            const float inset = 1.2f; // Same minimum clearance as a normal room candidate.
+            var min = room.min;
+            var max = room.max;
+            int preferred = 0;
+            foreach (var marker in _authoredSpawns)
+            {
+                if (marker == null || !marker.AppliesTo(refill)) continue;
+                var at = marker.transform.position;
+                if (at.x < min.x + inset || at.x > max.x - inset ||
+                    at.z < min.z + inset || at.z > max.z - inset ||
+                    Mathf.Abs(at.y - Origin.y) > .14f) continue;
+                at.y = Origin.y;
+                // SpawnAccess also checks the door/stairs in TryPlaceMonster.
+                // The stationary portal step test rejects a point inside any portal buffer.
+                if (BlocksPortalStep(kind, at, at) || !AuthoredSpawnClearOfHazards(at, kind)) continue;
+                candidates.Insert(preferred++, at);
+            }
+
+            if (refill && preferred > 1)
+            {
+                var feet = PlayerRig.I != null ? PlayerRig.I.Feet : room.center;
+                candidates.Sort(0, preferred, Comparer<Vector3>.Create(
+                    (p, q) => (q - feet).sqrMagnitude.CompareTo((p - feet).sqrMagnitude)));
+            }
+        }
+
+        bool AuthoredSpawnClearOfHazards(Vector3 at, MonsterKind kind)
+        {
+            float bodyRadius = Footprint(kind).Radius;
+            foreach (var hazard in Hazard.All)
+            {
+                if (hazard == null || !hazard.transform.IsChildOf(_root)) continue;
+                float reach = hazard.Radius + bodyRadius + .15f;
+                if (Horizontal(at - hazard.transform.position).sqrMagnitude < reach * reach) return false;
+            }
+            return true;
+        }
+
+
         /// <summary>Монстр в комнате ri. refill = пополнение: в дальнем от игрока углу, с эффектом «выполз из тени».</summary>
         Monster SpawnInRoom(Biome b, int ri, bool refill)
         {
@@ -891,6 +939,7 @@ namespace Podz
                     cands.Sort((p, q) => (q - targetFeet).sqrMagnitude.CompareTo((p - targetFeet).sqrMagnitude));
                 }
             }
+            PreferAuthoredSpawns(cands, r, kind, refill);
             foreach (var candidate in cands)
             {
                 if (Level == 1 && !UpperCaves.Free(candidate, ri)) continue;
