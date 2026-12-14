@@ -22,7 +22,11 @@ namespace Podz
                 if(floor==2) b.DressPolishedRuins();
                 if(floor==3) b.PolishFortress();
                 if(floor==4) b.DressPolishedCity();
+                if(floor==2) b.DressReferenceRuins();
+                if(floor==3) b.DressReferenceKnightHall();
+                if(floor==4) b.DressReferenceCity();
                 if(floor>=2) b.AddAtlasAccentLights(floor);
+                b.BuildAtlasShafts(floor,view);
                 b.IntegrateTerrain(floor); b.BuildNear(floor,view);
                 if(floor==1 && b.OpenFirstFloor) b.DressCamp(view);
                 b.Flush(view);

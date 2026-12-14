@@ -93,6 +93,16 @@ Shader "Podz/Redesign Atmosphere" {
     // Only FloodedCave emits these codes. The other three floors keep their original shading paths.
     half role=i.color.a;
 
+    if(_AtlasFloor>2.5 && _AtlasFloor<3.5 && role>.904h && role<.910h)
+    {
+       float2 q=i.world.xz-_AtlasHall.xz;
+       half fleck=GrottoNoise(q*15.0);
+       half thread=.93h+.07h*cos(q.x*155)*cos(q.y*162);
+       half mottling=.81h+fleck*.24h;
+       float3 key=i.world-_AtlasHall.xyz-float3(2.4,1.9,-1.7);
+       half warm=rcp(1+dot(key,key)*.18);
+       return half4(i.color.rgb*mottling*thread*(.81h+warm*.43h),1);
+    }
     if(_AtlasFloor>1.5 && role>.911h && role<.917h)
     {
        // Color and sediment are world-locked. They do not wash out the near geometry.

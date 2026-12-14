@@ -13,7 +13,7 @@ namespace Podz
             Vector3 _atlasHall;
             Vector3 AtlasFloorOrigin(int number)
             {
-                if(number==2 && Rooms.Length>4) return Rooms[4].center;
+                if(number==2 && Rooms.Length>6) return Rooms[6].center;
                 if(number==3){
                     foreach(Transform node in _world){
                         if(node.name=="Decor_"+RoomTypes.Names[3][3])
@@ -69,6 +69,7 @@ namespace Podz
                     float a=i*Mathf.PI/sectors,b=(i+1)*Mathf.PI/sectors;
                     for(int j=0;j<8;j++){
                         if(!fort&&i>=7&&i<=10&&j>=2&&j<=4) continue;
+                        if(fort&&i>=9&&i<=11&&j>=4&&j<=5) continue;
                         float z0=Mathf.Lerp(-longSide,longSide,j/8f),z1=Mathf.Lerp(-longSide,longSide,(j+1)/8f);
                         var tint=stone*(.85f+.13f*Mathf.Sin((i*17+j*8)*.25f));
                         Panel(Arc(a,z0),Arc(a,z1),Arc(b,z1),Arc(b,z0),tint);
@@ -121,7 +122,7 @@ namespace Podz
                 Vector3 a=Site(r.center.x-3.65f,2.6f,r.center.z+3.8f);
                 Vector3 b=Site(r.center.x+4.7f,2.15f,r.center.z+7.7f);
                 Vector3 c=Site(Eye.x+2.5f,2.4f,Eye.z+4);
-                if(floor==2){a=Site(r.center.x-4.5f,5.4f,r.center.z+7);b=Site(C.x+6.6f,8.4f,Max.z+25);c=Site(Eye.x-3,3,Eye.z+3.8f);}
+                if(floor==2){a=Site(_atlasHall.x-1.6f,5.8f,_atlasHall.z-.6f);b=Site(C.x+6.6f,8.4f,Max.z+25);c=Site(Eye.x-3,3,Eye.z+3.8f);}
                 if(floor==3){a=Site(C.x-7,3.1f,Max.z+6);b=Site(C.x+4,7.7f,Max.z+21);c=Site(Eye.x+3,2.4f,Eye.z+3.4f);}
                 if(floor==4){a=Site(-13,.7f,24);b=Site(13,-2.6f,30);c=Site(-8,2f,-13);}
                 _atlas.SetVector("_AtlasA",a);_atlas.SetVector("_AtlasB",b);_atlas.SetVector("_AtlasC",c);
@@ -140,7 +141,7 @@ namespace Podz
                 if(floor==2){
                     Lamp("Ruin opening – warm daylight",_atlasHall+new Vector3(-2,4.35f,1.4f),
                         new Color(1f,.77f,.43f),9.2f,2.1f);
-                    if(Rooms.Length==8)Lamp("Well opening – filtered light",Rooms[6].center+new Vector3(3.1f,4.8f,1.6f),
+                    if(Rooms.Length==8)Lamp("Well opening – filtered light",Rooms[4].center+new Vector3(3.1f,4.8f,1.6f),
                         new Color(.83f,.92f,.65f),9.1f,1.35f);
                 } else if(floor==3){
                     Lamp("Knight hall – cold opening",_atlasHall+new Vector3(-1.3f,4.46f,3.8f),

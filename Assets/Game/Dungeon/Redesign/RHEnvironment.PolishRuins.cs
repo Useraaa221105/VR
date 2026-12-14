@@ -39,6 +39,7 @@ namespace Podz
 
                 for (int i=0; i<Rooms.Length; i++)
                 {
+                    if(i==6)continue; // The authored reference-colonnade view replaces this bay.
                     var r=Rooms[i]; var f=looks[i]; var side=Vector3.Cross(Vector3.up,f);
                     float extent=Mathf.Abs(f.x)>.5f?r.extents.x:r.extents.z;
                     var edge=r.center+f*extent;
