@@ -27,6 +27,10 @@ namespace Podz
         [SerializeField, Min(0)] float biteDamage = BiteDamage;
         [SerializeField, Min(0)] float shieldedBiteDamage = ShieldedBiteDamage;
         [SerializeField, Min(0)] float landingDamage = LandingDamage;
+        [SerializeField, Range(0f, Dmg.Max)] float pawDamage = Dmg.DragonPaw;
+        [SerializeField, Range(0f, Dmg.Max)] float tailDamage = Dmg.DragonTail;
+        [SerializeField, Range(0f, Dmg.Max)] float rainDamage = Dmg.DragonRain;
+        [SerializeField, Range(0f, Dmg.Max)] float breathDamagePerSecond = Dmg.DragonBreathPerSec;
         float K => _phase >= 3 ? .8f : 1f;
 
         float _breathIn, _breathBlocked;
@@ -124,29 +128,36 @@ namespace Podz
         }
         string _lastAttack, lastClose;
         bool _hitDone;
+        [Header("Звуки боя. Рёв пробуждения — AudioSource на корне")]
+        [SerializeField, Tooltip("Музыка только для настоящего логова. Пусто = PodzDungeonAudio/DragonVault.")] AudioClip battleMusicClip;
+        [SerializeField, Tooltip("Замена предупреждающего звука перед основными атаками.")] AudioClip attackWarningClip;
+        [SerializeField, Range(0f, 1f)] float battleMusicGain = .14f;
         [SerializeField] AudioSource battleMusic;
         Material stoneSurface, darkStone, stoneWingSurface;
         MaterialPropertyBlock stoneTint;
         struct StonePart { public Renderer Renderer; public Color Original; public float Start; public bool Detail, WingMembrane, Converted; }
         StonePart[] stoneParts;
         float musicVolume;
-        const float BattleGain = .14f;
         bool localScore;
         float scoreDuckUntil;
 
         // Separate 2D layer: the source on the root is the dragon's spatial voice.
         void PrepareBattleScore()
         {
-            if (battleMusic != null || Dungeon == null || !Dungeon.InDungeon || Dungeon.Level != 4) return;
-            var loop = Resources.Load<AudioClip>("PodzDungeonAudio/DragonVault");
+            if (Dungeon == null || !Dungeon.InDungeon || Dungeon.Level != 4) return;
+            var loop = battleMusicClip != null ? battleMusicClip :
+                battleMusic != null && battleMusic.clip != null ? battleMusic.clip : Resources.Load<AudioClip>("PodzDungeonAudio/DragonVault");
             if (loop == null) return;
-            var track = new GameObject("Audio_DragonVault");
-            track.transform.SetParent(transform, false);
-            battleMusic = track.AddComponent<AudioSource>();
+            if (battleMusic == null)
+            {
+                var track = new GameObject("Audio_DragonVault");
+                track.transform.SetParent(transform, false);
+                battleMusic = track.AddComponent<AudioSource>();
+                battleMusic.spatialBlend = 0f;
+                battleMusic.priority = 160;
+            }
             battleMusic.playOnAwake = false;
             battleMusic.loop = true;
-            battleMusic.spatialBlend = 0f;
-            battleMusic.priority = 160;
             battleMusic.volume = 0f;
             battleMusic.clip = loop;
             localScore = true;
@@ -163,7 +174,7 @@ namespace Podz
             bool silent = ending || (Fader.I != null && Fader.I.Busy);
             if (IsPetrifying && !silent) return; // the existing stone sequence owns the victory fade
             bool duck = DTime.Paused || Time.unscaledTime < scoreDuckUntil;
-            float target = silent ? 0f : duck ? BattleGain * .5f : BattleGain;
+            float target = silent ? 0f : duck ? battleMusicGain * .5f : battleMusicGain;
             float rate = silent ? .70f : target < battleMusic.volume ? 1.6f : .07f;
             battleMusic.volume = Mathf.MoveTowards(battleMusic.volume, target, rate * Time.unscaledDeltaTime);
             if (ending && battleMusic.volume <= 0f) battleMusic.Stop();
@@ -421,7 +432,8 @@ namespace Podz
             if(to=="Вдох" || to=="Лапа: замах" || to=="Хвост: замах" || to=="Укус: замах" || to=="Тень посадки")
             {
                 scoreDuckUntil = Time.unscaledTime + .42f;
-                Sfx.Play(SfxId.Warn,transform.position,.65f);
+                if (!TryPlayPrefabCue(attackWarningClip, transform.position, .65f))
+                    Sfx.Play(SfxId.Warn,transform.position,.65f);
             }
             if(to=="Перелёт")Sfx.Play(SfxId.Whoosh,transform.position,.55f);
             if(to=="Укус" || to=="Снижение")Sfx.Play(SfxId.Strike,transform.position,.55f);
@@ -507,7 +519,7 @@ namespace Podz
                         bool shield=ShieldInPath();
                         bool cover=FireCover.Between(Mouth,P.HeadPos,out _)!=null || Rays.Blocked(Mouth,P.HeadPos,transform);
                         if(shield || cover)_breathBlocked+=dt;
-                        else HurtFrom(Mouth,Dmg.DragonBreathPerSec*dt,"дыхание дракона (щит или камень!)");
+                        else HurtFrom(Mouth,breathDamagePerSecond*dt,"дыхание дракона (щит или камень!)");
                     }
                     if(StateTime>2.5f*K)
                     {
@@ -532,7 +544,7 @@ namespace Podz
                 case "Лапа: удар":
                     _paw.localPosition=Vector3.Lerp(_pawRest+new Vector3(0,1.16f,-.34f),pawTarget,Mathf.SmoothStep(0,1,StateTime/.30f));
                     Physics.SyncTransforms();
-                    if(!_hitDone && PlayerTouches(pawBox)){_hitDone=true;HurtFrom(_paw.position,Dmg.DragonPaw,"удар лапой");}
+                    if(!_hitDone && PlayerTouches(pawBox)){_hitDone=true;HurtFrom(_paw.position,pawDamage,"удар лапой");}
                     if(StateTime>=.32f)SetState("Восстановление");break;
                 case "Хвост: замах":
                     Telegraph();SwingTail(Mathf.Lerp(0,tailAim+62,Mathf.SmoothStep(0,1,StateTime/K)));
@@ -545,7 +557,7 @@ namespace Podz
                     if(low && (tailBox.ClosestPoint(lowPoint)-lowPoint).sqrMagnitude<.27f*.27f && !Rays.Blocked(_tail.position,P.HeadPos,transform))tailDodged=true;
                     if(!_hitDone && PlayerTouches(tailBox)){
                         if((!P.IsXR && P.Crouched) || P.HeadPos.y-P.Feet.y<1.1f)tailDodged=true;
-                        else{_hitDone=true;HurtFrom(_tail.position,Dmg.DragonTail,"удар хвостом");}
+                        else{_hitDone=true;HurtFrom(_tail.position,tailDamage,"удар хвостом");}
                     }
                     if(StateTime>=.65f)SetState(tailDodged && !_hitDone?"Хвост пролетел":"Восстановление");break;
                 case "Укус: замах":
@@ -739,7 +751,7 @@ namespace Podz
                 if(!playerHit && delta.magnitude<1.2f && FireCover.Between(_rainSource,P.HeadPos,out _)==null)
                 {
                     playerHit=true;
-                    HurtFrom(target,Dmg.DragonRain,"огненный дождь");
+                    HurtFrom(target,rainDamage,"огненный дождь");
                     // Death synchronously resets the encounter and can clear _circles.
                     if(P.Health.HP<=0 || State!="Дождь")return;
                 }

@@ -16,8 +16,8 @@ namespace Podz
         public static bool LastScreamSpatial { get; private set; }
         public static Vector3 LastScreamPosition { get; private set; }
         internal static AudioClip FallbackMandrakeClip => I != null && I._clips != null ? I._clips[(int)SfxId.MandrakeScream] : null;
-        public static bool TryMandrakeScream(Vector3 at, float volume = .95f) {
-            if(I == null || !MandrakeVoice.TryPlay(at, volume)) return false;
+        public static bool TryMandrakeScream(Vector3 at, float volume = .95f, AudioClip clip = null) {
+            if(I == null || !MandrakeVoice.TryPlay(at, volume, clip)) return false;
             PlayedTotal++; ScreamsPlayed++; LastScreamSpatial=true; LastScreamPosition=at; return true;
         }
         public static int ClipCount => I != null ? I._clips.Length : 0;

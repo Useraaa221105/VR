@@ -26,6 +26,14 @@ namespace Podz
         protected override bool ExtraStrikeGlow => State != "Замах" && PlayerBehind;
         [SerializeField] Transform _torso, _helm;
         public int Hits => _hits;
+        [Header("Движение (метры в секунду)")]
+        [SerializeField, Min(0f)] float patrolSpeed = .5f;
+        [SerializeField, Min(0f)] float chaseSpeed = 1f;
+        [Header("Взмах мечом")]
+        [SerializeField, Min(.1f)] float attackWindup = .8f;
+        [SerializeField, Range(0f, Dmg.Max)] float swordDamage = Dmg.ArmorSword;
+        [SerializeField, Tooltip("Замена звука предупреждения перед замахом; пусто = прежний звук.")] AudioClip swordCueSound;
+        [Header("Окна охоты")]
         [SerializeField, Min(.01f)] float stuckTime = 3f;
         [SerializeField, Min(.01f)] float kneelTime = 3f;
 
@@ -158,7 +166,7 @@ namespace Podz
                     break;
                 case "Патруль":
                     NoGlow();
-                    Wander(0.5f, dt);
+                    Wander(patrolSpeed, dt);
                     if (PlayerInFront(0.7071f) && CanSeePlayer(8f)) SetState("Наступает");
                     break;
                 case "Наступает":
@@ -166,16 +174,16 @@ namespace Podz
                     Face(ToPlayerFlat, dt, 120f);
                     if (DistToPlayer > 12f) SetState("Патруль");
                     else if (DistToPlayer < 1.9f && PlayerInFront(0.3f)) SetState("Замах");
-                    else Move(ToPlayerFlat, 1.0f, dt);
+                    else Move(ToPlayerFlat, chaseSpeed, dt);
                     break;
                 case "Замах":
                     Telegraph();
-                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / .8f);
+                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / attackWindup);
                     _sword.localPosition = _swordRest + new Vector3(0, .6f, -.2f) * windup;
-                    if (StateTime > 0.8f)
+                    if (StateTime > attackWindup)
                     {
                         _sword.localPosition = _swordRest + new Vector3(0, -0.55f, 0.3f);
-                        if (DistToPlayer < 2.0f && Vector3.Dot(_swordDirection, ToPlayerFlat) > 0.3f) { DamagePlayer(Dmg.ArmorSword, "меч доспеха"); SetState("Пауза"); }
+                        if (DistToPlayer < 2.0f && Vector3.Dot(_swordDirection, ToPlayerFlat) > 0.3f) { DamagePlayer(swordDamage, "меч доспеха"); SetState("Пауза"); }
                         else { SetState("Меч застрял"); Hints.Show("Меч застрял — бей молотком по броне, минуя щит!", HintPri.Window); }
                     }
                     break;
@@ -306,7 +314,8 @@ namespace Podz
                     Prim.SetEmission(_swordCue, color * .8f);
                 }
                 _swordCue.enabled = true;
-                Sfx.Play(SfxId.Warn, _sword.position, .35f);
+                if (!TryPlayPrefabCue(swordCueSound, _sword.position, .35f))
+                    Sfx.Play(SfxId.Warn, _sword.position, .35f);
                 Hints.Show("Замах мечом — шагни вбок или назад", HintPri.Danger);
             }
             else if (_swordCue != null) _swordCue.enabled = false;

@@ -28,8 +28,12 @@ namespace Podz
         readonly List<Vector3> jointRest=new List<Vector3>();
         public float DamagedWingAngle { get; private set; }
         Vector3[] wingRest;
-        const float GroundWingRate=1.7f, FlightWingRate=8f; // radians/s
-        const float GroundWingAmount=5f, FlightWingAmount=34f, WingBlendSeconds=.24f;
+        [Header("Работа крыльев (визуальная, не правила полёта)")]
+        [SerializeField, Min(.1f)] float groundWingRate = 1.7f;
+        [SerializeField, Min(.1f)] float flightWingRate = 8f;
+        [SerializeField, Range(0f, 70f)] float groundWingAmount = 5f;
+        [SerializeField, Range(0f, 70f)] float flightWingAmount = 34f;
+        [SerializeField, Min(.05f)] float wingBlendSeconds = .24f;
         float _wingPhase, _wingFlight;
         Transform[] lids;
         Vector3[] lidSizes;
@@ -99,7 +103,7 @@ namespace Podz
         {
             // Generated dragons add their wings and legs after AddComponent returns.
             CaptureRestPose();
-            _wingPhase=Mathf.Repeat(DTime.Now * GroundWingRate, 2f * Mathf.PI);
+            _wingPhase=Mathf.Repeat(DTime.Now * groundWingRate, 2f * Mathf.PI);
             if (!_savedNeck || Neck == null) return;
             var source = Neck; _ownedNeck = Instantiate(source); _ownedNeck.name = source.name + "_Instance";
             foreach (var filter in GetComponentsInChildren<MeshFilter>(true))
@@ -111,11 +115,11 @@ namespace Podz
         {
             // Integrate the beat across the mode boundary; do not reinterpret absolute game time.
             float oldFlight=_wingFlight;
-            _wingFlight=Mathf.MoveTowards(oldFlight,Owner.InTransfer?1f:0f,dt/WingBlendSeconds);
+            _wingFlight=Mathf.MoveTowards(oldFlight,Owner.InTransfer?1f:0f,dt/wingBlendSeconds);
             float midpoint=Mathf.SmoothStep(0f,1f,(oldFlight+_wingFlight)*.5f);
-            float rate=Mathf.Lerp(GroundWingRate,FlightWingRate,midpoint);
+            float rate=Mathf.Lerp(groundWingRate,flightWingRate,midpoint);
             _wingPhase=Mathf.Repeat(_wingPhase+rate*dt,2f*Mathf.PI);
-            amount=Mathf.Lerp(GroundWingAmount,FlightWingAmount,Mathf.SmoothStep(0f,1f,_wingFlight));
+            amount=Mathf.Lerp(groundWingAmount,flightWingAmount,Mathf.SmoothStep(0f,1f,_wingFlight));
             return Mathf.Sin(_wingPhase);
         }
         void LateUpdate()

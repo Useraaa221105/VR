@@ -14,6 +14,11 @@ namespace Podz
         public List<Transform> Legs = new List<Transform>();
         public List<Transform> Wings = new List<Transform>();
         public Transform Squash, Wobble;
+        [Header("Пластика визуальной модели")]
+        [Range(0f, 2f)] public float LegSwing = 1f;
+        [Range(0f, 2f)] public float WingFlap = 1f;
+        [Range(0f, 2f)] public float WobbleWeight = 1f;
+        [Range(0f, 2f)] public float SquashWeight = 1f;
         Vector3 _last;
         float _phase, _speed;
         Transform _mushroomPhaseReference, _mushroomOppositeLeg;
@@ -69,20 +74,21 @@ namespace Podz
                     {
                         float phaseOffset = ReferenceEquals(t, _mushroomOppositeLeg)
                             ? _mushroomPhaseReference.GetSiblingIndex() + Mathf.PI : t.GetSiblingIndex();
-                        t.localRotation = _rest[t] * Quaternion.Euler(Mathf.Sin(_phase * 2f + phaseOffset) * Mathf.Clamp01(_speed) * 35f, 0, 0);
+                        t.localRotation = _rest[t] * Quaternion.Euler(Mathf.Sin(_phase * 2f + phaseOffset) * Mathf.Clamp01(_speed) * 35f * LegSwing, 0, 0);
                     }
             foreach (var t in Wings)
                 if (t != null)
                 {
                     float flap = windup ? 25f : stunned ? 2f : 8f;
                     float side = t.localPosition.x >= 0 ? 1 : -1;
-                    t.localRotation = _rest[t] * Quaternion.Euler(0, 0, side * Mathf.Sin(_phase * (windup ? 3f : 1f)) * flap);
+                    t.localRotation = _rest[t] * Quaternion.Euler(0, 0, side * Mathf.Sin(_phase * (windup ? 3f : 1f)) * flap * WingFlap);
                 }
             if (Wobble != null && (Owner.Kind != MonsterKind.Armor || st != "На колене"))
             {
                 var pose = Owner.Kind == MonsterKind.Mushroom && stunned
                     ? Quaternion.Euler(19f, 0, 7f)
                     : Quaternion.Euler(Mathf.Sin(_phase * 1.3f) * (windup ? 10f : 4f), 0, Mathf.Cos(_phase) * (windup ? 10f : 4f));
+                if (WobbleWeight != 1f) pose = Quaternion.SlerpUnclamped(Quaternion.identity, pose, WobbleWeight);
                 if (_basiliskTail != null)
                 {
                     // Add attack sway in the authored local frame; recover without a snap.
@@ -98,7 +104,7 @@ namespace Podz
             if (Squash != null)
             {
                 float k = stunned ? 0.25f : windup ? 0.18f : 0.08f + Mathf.Clamp01(_speed) * 0.1f;
-                float s = Mathf.Sin(_phase * (windup ? 4f : 2f)) * k;
+                float s = Mathf.Sin(_phase * (windup ? 4f : 2f)) * k * SquashWeight;
                 var b = _restScale[Squash];
                 Squash.localScale = new Vector3(b.x * (1 + s * 0.5f), b.y * (1 - s), b.z * (1 + s * 0.5f));
             }

@@ -18,6 +18,16 @@ namespace Podz
         int _hits, _swings;
         public int Hits => _hits;
         [SerializeField, Min(.01f)] float crackTime = 3f;
+        [Header("Движение (метры в секунду)")]
+        [SerializeField, Min(0f)] float chaseSpeed = 1.6f;
+        [SerializeField, Min(0f)] float fleeSpeed = 2.2f;
+        [SerializeField, Min(.1f), Tooltip("Сколько мимик отступает после серии ударов.")] float fleeDuration = 3f;
+        [Header("Атаки мимика")]
+        [SerializeField, Min(.1f)] float clawWindup = .7f;
+        [SerializeField, Range(0f, Dmg.Max)] float clawDamage = Dmg.MimicClaws;
+        [SerializeField, Range(0f, Dmg.Max)] float ambushDamage = Dmg.MimicAmbush;
+        [SerializeField, Tooltip("Необязательный звук перед взмахом клешней; пусто = прежнее поведение.")] AudioClip clawCueSound;
+
         const float TapMinSpeed = .15f;
         const float PullDistance = .20f;
         const float FlipSeconds = .32f;
@@ -101,7 +111,7 @@ namespace Podz
         {
             if (State != "Маскировка") return;
             Reveal(false);
-            DamagePlayer(Dmg.MimicAmbush, "засада мимика");
+            DamagePlayer(ambushDamage, "засада мимика");
             Hints.Show("Это мимик! На сундуке не было пыли…", HintPri.Danger);
             SetState("Раскрыт");
         }
@@ -124,17 +134,17 @@ namespace Podz
                     Face(ToPlayerFlat, dt, 200f);
                     if (DistToPlayer > 6f) { SetState("Бегство"); _fleeDir = -ToPlayerFlat; break; }
                     if (DistToPlayer < 1.2f && StateTime > 0.8f && PlayerInFront(0.3f)) SetState("Замах");
-                    else if (DistToPlayer >= 1.2f) Move(ToPlayerFlat, 1.6f, dt);
+                    else if (DistToPlayer >= 1.2f) Move(ToPlayerFlat, chaseSpeed, dt);
                     break;
                 case "Замах":
                     Telegraph();
                     _clawL.localPosition = new Vector3(-0.25f, 0.6f, 0.2f);
                     _clawR.localPosition = new Vector3(0.25f, 0.6f, 0.2f);
-                    if (StateTime > 0.7f)
+                    if (StateTime > clawWindup)
                     {
                         _clawL.localPosition = new Vector3(-0.2f, 0.3f, 0.45f);
                         _clawR.localPosition = new Vector3(0.2f, 0.3f, 0.45f);
-                        if (DistToPlayer < 1.4f && Vector3.Dot(_attackDirection, ToPlayerFlat) > 0.3f) DamagePlayer(Dmg.MimicClaws, "клешни мимика");
+                        if (DistToPlayer < 1.4f && Vector3.Dot(_attackDirection, ToPlayerFlat) > 0.3f) DamagePlayer(clawDamage, "клешни мимика");
                         _swings++;
                         SetState(_swings % 3 == 0 ? "Бегство" : "Раскрыт");
                         if (State == "Бегство") _fleeDir = -ToPlayerFlat;
@@ -143,8 +153,8 @@ namespace Podz
                 case "Бегство":
                     NoGlow();
                     Face(_fleeDir, dt, 300f);
-                    if (!Move(_fleeDir, 2.2f, dt)) _fleeDir = Quaternion.Euler(0, Random.Range(90f, 270f), 0) * _fleeDir;
-                    if (StateTime > 3f) SetState("Раскрыт");
+                    if (!Move(_fleeDir, fleeSpeed, dt)) _fleeDir = Quaternion.Euler(0, Random.Range(90f, 270f), 0) * _fleeDir;
+                    if (StateTime > fleeDuration) SetState("Раскрыт");
                     break;
                 case "Треснул":
                     Window();
@@ -243,6 +253,7 @@ namespace Podz
             if (to == "Замах")
             {
                 _attackDirection = transform.forward;
+                TryPlayPrefabCue(clawCueSound, Center, .55f);
                 Hints.Show("Мимик поднял клешни — шагни вбок или назад", HintPri.Danger);
             }
         }

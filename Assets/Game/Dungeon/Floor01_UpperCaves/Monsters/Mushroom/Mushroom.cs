@@ -13,6 +13,7 @@ namespace Podz
         public Vector3 EscapeDirection => _escapeDir;
         static readonly RaycastHit[] _escapeHits = new RaycastHit[32];
         [SerializeField] Transform _cap;
+        [SerializeField, Tooltip("Необязательная ссылка на MeshFilter шляпки для расчёта попадания сачком. Пусто = прежний визуал или BoxCollider.")] MeshFilter captureDomeMesh;
         internal BoxCollider CaptureCap { get; private set; }
         MeshFilter _captureDome;
         Vector3[] _captureVertices;
@@ -21,6 +22,14 @@ namespace Podz
         float _nextNetTrace;
         public const float TiredTime = 3f; // пункт 12: окно «Устал» 3 с
         [SerializeField, Min(0)] float tiredTime = TiredTime;
+
+        [Header("Движение (метры в секунду)")]
+        [SerializeField, Min(0f)] float wanderSpeed = .5f;
+        [SerializeField, Min(0f)] float fleeSpeed = 2.8f;
+        [SerializeField, Min(.1f), Tooltip("Через сколько секунд гриб устаёт.")] float fleeDuration = 6f;
+        [Header("Атака спорами")]
+        [SerializeField, Range(0f, Dmg.Max)] float sporeDamage = Dmg.MushroomSpores;
+        [SerializeField, Tooltip("Необязательный звук при выбросе спор; пусто = прежнее поведение.")] AudioClip sporeCue;
 
         protected override void Build()
         {
@@ -54,7 +63,7 @@ namespace Podz
             {
                 case "Покой":
                     NoGlow();
-                    Wander(0.5f, dt);
+                    Wander(wanderSpeed, dt);
                     if (Detects()) StartFlee();
                     break;
 
@@ -67,12 +76,12 @@ namespace Podz
                     _repath -= dt;
                     if (_repath <= 0) { _escapeDir = ChooseEscape(); _repath = .2f + (Id % 4) * .025f; }
                     var dir = _escapeDir;
-                    bool moved = Move(dir, 2.8f, dt);
+                    bool moved = Move(dir, fleeSpeed, dt);
                     if (!moved) { _repath = 0; _escapeBias = Mathf.Repeat(_escapeBias + _zigSign * 47f + 180f, 360f) - 180f; }
                     _blocked = moved ? 0f : _blocked + dt;
                     Face(dir, dt, 270f);
                     if (_blocked > 0.5f) { SetState("Загнан в угол"); Hints.Show("Гриб загнан в угол! Накрой сачком сверху", HintPri.Window); }
-                    else if (_fleeTime > 6f) { SetState("Устал"); Hints.Show($"Гриб устал — {tiredTime:0} секунды! Накрой сачком сверху", HintPri.Window); }
+                    else if (_fleeTime > fleeDuration) { SetState("Устал"); Hints.Show($"Гриб устал — {tiredTime:0} секунды! Накрой сачком сверху", HintPri.Window); }
                     else if (DistToPlayer > 10f) SetState("Покой");
                     break;
                 }
@@ -96,8 +105,12 @@ namespace Podz
             if (_near > 3f)
             {
                 _near = 0f;
-                if (AttackGate.MayHurt(this) && CanSeePlayer(2f)) P.Health.Apply(Status.Spores, 4f);
-                DamagePlayer(Dmg.MushroomSpores, "споры гриба");
+                if (AttackGate.MayHurt(this) && CanSeePlayer(2f))
+                {
+                    P.Health.Apply(Status.Spores, 4f);
+                    TryPlayPrefabCue(sporeCue, Center, .65f);
+                }
+                DamagePlayer(sporeDamage, "споры гриба");
                 Hints.Show("Споры! Не стой вплотную к грибу", HintPri.Danger);
                 if (State == "Загнан в угол") StartFlee();
             }
@@ -108,7 +121,7 @@ namespace Podz
             switch (State)
             {
                 case "Устал": case "Загнан в угол": return HuntStep.Of(3, 3, $"СЕЙЧАС! Накрой гриба сачком сверху — {Lmb}!", _cap, true);
-                case "Бегство": return HuntStep.Of(2, 3, $"Гони гриба в угол — или жди: устанет через {Mathf.Max(1, Mathf.CeilToInt(6f - _fleeTime))} с", _cap, false);
+                case "Бегство": return HuntStep.Of(2, 3, $"Гони гриба в угол — или жди: устанет через {Mathf.Max(1, Mathf.CeilToInt(fleeDuration - _fleeTime))} с", _cap, false);
                 default: return HuntStep.Of(2, 3, $"Подкрадись: {CrouchCmd} — и накрой сачком сверху ({Lmb})", _cap, DistToPlayer < 2.2f);
             }
         }
@@ -157,8 +170,8 @@ namespace Podz
             if (!_captureShapeLoaded)
             {
                 _captureShapeLoaded = true;
-                var dome = transform.Find("RoundedRedBrownCap/DomedCap");
-                if (dome != null && dome.TryGetComponent(out _captureDome) &&
+                _captureDome = captureDomeMesh != null ? captureDomeMesh : transform.Find("RoundedRedBrownCap/DomedCap")?.GetComponent<MeshFilter>();
+                if (_captureDome != null && _captureDome.transform.IsChildOf(transform) &&
                     _captureDome.sharedMesh != null && _captureDome.sharedMesh.isReadable)
                     _captureVertices = _captureDome.sharedMesh.vertices;
             }

@@ -199,6 +199,14 @@ namespace Podz.EditorTools
                     Transform t = reference is GameObject go ? go.transform : reference is Component c ? c.transform : null;
                     if (t == null || !t.IsChildOf(root.transform)) throw new InvalidOperationException("Потеряна/внешняя ссылка " + field);
                 }
+                var cut = monster is Mandrake ? serialized.FindProperty("authoredCutZone").objectReferenceValue as BoxCollider : null;
+                if (cut != null)
+                {
+                    var cutZone = cut.GetComponent<HitZone>();
+                    if (!cut.transform.IsChildOf(root.transform) || cutZone == null || cutZone.Owner != monster || cutZone.Zone != Zone.Leaves)
+                        throw new InvalidOperationException("Неверный коллайдер среза мандрагоры.");
+                    zoneCount++;
+                }
                 var zones = root.GetComponentsInChildren<HitZone>(true);
                 if (zones.Length != zoneCount) throw new InvalidOperationException("Не совпадает число зон: " + zones.Length);
                 foreach (var zone in zones)
@@ -213,7 +221,8 @@ namespace Podz.EditorTools
                 foreach (var expectedZone in expected)
                 {
                     int count = 0; foreach (var zone in zones) if (zone.Zone == expectedZone) count++;
-                    if (count != 1) throw new InvalidOperationException("Неверная зона: " + expectedZone);
+                    int expectedCount = cut != null && expectedZone == Zone.Leaves ? 2 : 1;
+                    if (count != expectedCount) throw new InvalidOperationException("Неверная зона: " + expectedZone);
                 }
                 var animation = root.GetComponent<MonsterAnim>();
                 if (animation == null || animation.Owner != monster) throw new InvalidOperationException("Потеряна анимация/Owner.");

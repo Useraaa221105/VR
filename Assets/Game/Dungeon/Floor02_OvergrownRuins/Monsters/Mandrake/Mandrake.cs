@@ -14,6 +14,14 @@ namespace Podz
         public const float WiltTime = 3f;  // через сколько завянет срезанный корень
         [SerializeField, Min(0)] float wiltTime = WiltTime;
 
+        [Header("Мандрагора не ходит. Настройки реакции и крика")]
+        [SerializeField, Min(0f), Tooltip("Радиус предупреждения при подходе стоя; не наносит урон.")] float standingAlertRange = 3f;
+        [SerializeField, Range(0f, Dmg.Max)] float timeoutCryDamage = Dmg.MandrakeScream;
+        [SerializeField, Range(0f, Dmg.Max)] float pulledCryDamage = Dmg.MandrakePulled;
+        [SerializeField, Tooltip("Замена 3D-крика. Пусто = прежний лицензированный крик; очередь атак и слышимость сохраняются.")] AudioClip cryClip;
+        [Header("Коллайдер основания листьев")]
+        [SerializeField, Tooltip("После выпечки можно изменить BoxCollider в режиме Prefab. Пусто = прежний резервный коллайдер.")] BoxCollider authoredCutZone;
+
         protected override void Build()
         {
             Height = 0.3f; Radius = 0.18f;
@@ -35,10 +43,26 @@ namespace Podz
                 _leaves.Owner != this || _root.Owner != this ||
                 !_leavesGo.transform.IsChildOf(transform) || !_rootGo.transform.IsChildOf(transform))
                 throw new System.InvalidOperationException("Mandrake: потеряны ссылки Leaves/Root сохранённой модели.");
-            CreateCutZone();
+            if (authoredCutZone == null) CreateCutZone();
+            else
+            {
+                var hitZone = authoredCutZone.GetComponent<HitZone>();
+                if (!authoredCutZone.transform.IsChildOf(transform) || hitZone == null || hitZone.Owner != this || hitZone.Zone != Zone.Leaves)
+                    throw new System.InvalidOperationException("Мандрагора: коллайдер среза должен иметь собственный HitZone листьев.");
+                CutZone = authoredCutZone;
+            }
             PrepareLeafCue();
             SetState("Спит");
         }
+
+#if UNITY_EDITOR
+        public void BakeCutZoneForEditor()
+        {
+            if (Application.isPlaying || !HasSavedGeometry)
+                throw new System.InvalidOperationException("Нужен сохранённый префаб мандрагоры вне Play Mode.");
+            if (authoredCutZone == null) CreateCutZone();
+        }
+#endif
 
         void CreateCutZone()
         {
@@ -49,6 +73,9 @@ namespace Podz
             CutZone.size = new Vector3(.14f, .06f, .14f);
             CutZone.isTrigger = true;
             HitZone.Add(zone, this, Zone.Leaves);
+#if UNITY_EDITOR
+            if (!Application.isPlaying) authoredCutZone = CutZone;
+#endif
         }
 
 
@@ -98,13 +125,13 @@ namespace Podz
         {
             // Дополнительное правило пользователя: стоя в прежней зоне3м, даже медленно.
             // Это звук предупреждения, НЕ атака. Захват/срез не переводим в другое состояние.
-            bool standing = DistToPlayer < 3f && !P.Crouched;
+            bool standing = DistToPlayer < standingAlertRange && !P.Crouched;
             bool entered = standing && !_standingInRange;
             _standingInRange = standing;
             if (!entered || (State != "Спит" && State != "Настороже" && State != "Схвачена")) return;
             if (State != "Схвачена") SetState("Настороже"); // захват в том же кадре не отменяем
             MandrakeCry.Enqueue(transform.position + Vector3.up * .35f, 0f,
-                Dungeon != null ? Dungeon.WorldRoot : null, Id, true);
+                Dungeon != null ? Dungeon.WorldRoot : null, Id, true, cryClip);
             Hints.Show("Мандрагора кричит: присядь для тихого подхода", HintPri.Action);
         }
 
@@ -125,7 +152,7 @@ namespace Podz
                 case "Схвачена":
                     Window(); // пункт 9: листья схвачены — жёлтый, режь тесаком (таймер над ней)
                     WindowTimer(holdTime - StateTime, holdTime);
-                    if (_leaves.Held && _leaves.PullUp > 0.25f) { Scream(Dmg.MandrakePulled); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); return; }
+                    if (_leaves.Held && _leaves.PullUp > 0.25f) { Scream(pulledCryDamage); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); return; }
                     if (StateTime >= holdTime) ExpireGrip();
                     break;
                 case "Срезана":
@@ -151,7 +178,7 @@ namespace Podz
         {
             if(Time.time-_lastCry<3f) return;
             _lastCry=Time.time;
-            MandrakeCry.Enqueue(transform.position+Vector3.up*.35f,dmg,Dungeon!=null?Dungeon.WorldRoot:null,Id);
+            MandrakeCry.Enqueue(transform.position+Vector3.up*.35f,dmg,Dungeon!=null?Dungeon.WorldRoot:null,Id,clip:cryClip);
             FX.Sparkle(Center,new Color(.9f,.75f,.35f));
             Hints.Show("А-А-А-А! Крик мандрагоры", HintPri.Danger);
         }
@@ -160,7 +187,7 @@ namespace Podz
         {
             _leaves.ForceDrop();
             _leafHand = null;
-            Scream(Dmg.MandrakeScream);
+            Scream(timeoutCryDamage);
             SetState("Настороже");
             Hints.Show("Не успел срезать — схвати листья снова", HintPri.Error);
         }
@@ -185,7 +212,7 @@ namespace Podz
         {
             if (p != _leaves || State != "Схвачена") return;
             _leafHand = null;
-            if (pulled) { Scream(Dmg.MandrakePulled); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); }
+            if (pulled) { Scream(pulledCryDamage); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); }
             else SetState("Настороже");
         }
 
@@ -201,7 +228,7 @@ namespace Podz
                     RuinFromHit(h, "leaves-not-held", "Сначала схвати листья свободной рукой");
                     return;
                 }
-                if (_leaves.PullUp > .25f) { Scream(Dmg.MandrakePulled); RuinFromHit(h, "leaves-pulled", "Не выдёргивай листья до среза"); return; }
+                if (_leaves.PullUp > .25f) { Scream(pulledCryDamage); RuinFromHit(h, "leaves-pulled", "Не выдёргивай листья до среза"); return; }
                 if (StateTime >= holdTime) { ReportHuntHit(h, "window-closed"); ExpireGrip(); return; }
                 var cutter = h.Tool != null ? h.Tool.Holder : null;
                 if (cutter == null || cutter == _leafHand || !ReferenceEquals(cutter.Held, h.Tool))

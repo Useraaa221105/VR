@@ -16,6 +16,15 @@ namespace Podz
         [SerializeField, Min(0)] float stuckTime = StuckTime;
         [SerializeField, Min(0)] float stunTime = StunTime;
         [SerializeField, Min(0)] float afterHitMinimum = AfterHitMin;
+        [Header("Движение (метры в секунду)")]
+        [SerializeField, Min(0f)] float patrolSpeed = .6f;
+        [SerializeField, Min(0f)] float chaseSpeed = 1.3f;
+        [Header("Атаки василиска")]
+        [SerializeField, Min(.1f)] float peckWindup = .7f;
+        [SerializeField, Range(0f, Dmg.Max)] float peckDamage = Dmg.BasiliskPeck;
+        [SerializeField, Range(0f, Dmg.Max)] float tailDamage = Dmg.BasiliskTail;
+        [SerializeField, Tooltip("Замена звука предупреждения перед клевком; пусто = прежний звук.")] AudioClip peckCueSound;
+
         public int NeckHits => _neckHits;
         Vector3 _peckPoint;
         Transform _tail;
@@ -97,7 +106,7 @@ namespace Podz
                 {
                     _tailCd = 2f;
                     if (DistToPlayer < 1.6f && Vector3.Dot(transform.forward, ToPlayerFlat) < -.4f)
-                        DamagePlayer(Dmg.BasiliskTail, "хвост-змея");
+                        DamagePlayer(tailDamage, "хвост-змея");
                     SetState("Наступает");
                 }
                 return;
@@ -140,7 +149,7 @@ namespace Podz
             {
                 case "Патруль":
                     NoGlow();
-                    Wander(0.6f, dt);
+                    Wander(patrolSpeed, dt);
                     if (CanSeePlayer(10f)) SetState("Наступает");
                     break;
                 case "Наступает":
@@ -148,20 +157,20 @@ namespace Podz
                     Face(ToPlayerFlat, dt, 180f);
                     if (DistToPlayer > 14f) SetState("Патруль");
                     else if (DistToPlayer < 2.3f && PlayerInFront(.3f)) SetState("Замах");
-                    else Move(ToPlayerFlat, 1.3f, dt);
+                    else Move(ToPlayerFlat, chaseSpeed, dt);
                     break;
                 case "Замах":
                     Telegraph();
-                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / .7f);
+                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / peckWindup);
                     _neck.localPosition = _neckRest + new Vector3(0,.07f,-.10f) * windup;
                     _head.localPosition = _headRest + new Vector3(0,.16f,-.19f) * windup;
-                    if (StateTime > 0.7f) SetState("Клевок");
+                    if (StateTime > peckWindup) SetState("Клевок");
                     break;
                 case "Клевок":
                     LowerHead(Mathf.Clamp01(StateTime / 0.15f));
                     if (StateTime > 0.15f)
                     {
-                        if (Flat(P.Feet - _peckPoint).magnitude < 0.8f && CanSeePlayer(10f)) { DamagePlayer(Dmg.BasiliskPeck, "клевок василиска"); RaiseHead(); SetState("Пауза"); }
+                        if (Flat(P.Feet - _peckPoint).magnitude < 0.8f && CanSeePlayer(10f)) { DamagePlayer(peckDamage, "клевок василиска"); RaiseHead(); SetState("Пауза"); }
                         else { SetState("Клюв застрял"); Hints.Show("Сейчас! Клюв застрял — руби по шее!", HintPri.Window); }
                     }
                     break;
@@ -268,7 +277,8 @@ namespace Podz
                 }
                 _peckCue.transform.position = new Vector3(_peckPoint.x, transform.position.y + .025f, _peckPoint.z);
                 _peckCue.enabled = true;
-                Sfx.Play(SfxId.Warn, _head.position, .35f);
+                if (!TryPlayPrefabCue(peckCueSound, _head.position, .35f))
+                    Sfx.Play(SfxId.Warn, _head.position, .35f);
             }
             else if (_peckCue != null) _peckCue.enabled = to == "Клевок";
             if (from == "Хвост: замах" && _tail != null) _tail.localRotation = _tailRest;

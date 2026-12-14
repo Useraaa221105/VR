@@ -11,6 +11,16 @@ namespace Podz
         [SerializeField] Transform _savedVisual;
         [SerializeField] AudioSource _stunAudio;
         [SerializeField] AudioClip _stunSound;
+        [Header("Движение (метры в секунду)")]
+        [SerializeField, Min(0f)] float wanderSpeed = .4f;
+        [SerializeField, Min(0f)] float chaseSpeed = 1.1f;
+        [Header("Атака слайма")]
+        [SerializeField, Min(.1f), Tooltip("Задержка перед прыжком, сек.")] float jumpWindup = 1f;
+        [SerializeField, Min(.1f), Tooltip("Длительность прыжка, сек.")] float jumpDuration = .5f;
+        [SerializeField, Range(0f, Dmg.Max)] float chokeDamagePerSecond = Dmg.SlimePerSec;
+        [Header("Деформация модели")]
+        [SerializeField, Min(.1f)] float squashResponse = 18f;
+
         public bool HasSavedModel => _savedBody != null && _savedVisual != null;
 
         // Жизненный цикл остаётся Monster.Init(kind, dungeon, room): не создаём второй спавнер.
@@ -78,7 +88,7 @@ namespace Podz
             {
                 case "Покой":
                     NoGlow();
-                    Wander(0.4f, dt);
+                    Wander(wanderSpeed, dt);
                     if (CanSeePlayer(6f)) SetState("Преследует");
                     break;
                 case "Преследует":
@@ -86,11 +96,11 @@ namespace Podz
                     Face(ToPlayerFlat, dt);
                     if (DistToPlayer > 9f) SetState("Покой");
                     else if (DistToPlayer < 2.2f) SetState("Готовится");
-                    else Move(ToPlayerFlat, 1.1f, dt);
+                    else Move(ToPlayerFlat, chaseSpeed, dt);
                     break;
                 case "Готовится":
                     Telegraph();
-                    if (StateTime > 1f)
+                    if (StateTime > jumpWindup)
                     {
                         _from = transform.position; _floorY = _from.y;
                         SetState("Прыжок");
@@ -99,7 +109,7 @@ namespace Podz
                 case "Прыжок":
                 {
                     NoGlow();
-                    float t = Mathf.Clamp01(StateTime / 0.5f);
+                    float t = Mathf.Clamp01(StateTime / jumpDuration);
                     var p = Vector3.Lerp(_from, _to, t);
                     p.y += Mathf.Sin(t * Mathf.PI) * 0.5f;
                     if ((Dungeon != null && Dungeon.BlocksPortalStep(Kind, transform.position, p)) ||
@@ -128,7 +138,7 @@ namespace Podz
                         break;
                     }
 
-                    DamagePlayer(Dmg.SlimePerSec * dt, IsXR ? "слайм душит" : "слайм душит (E ×3 — сорвать)");
+                    DamagePlayer(chokeDamagePerSecond * dt, IsXR ? "слайм душит" : "слайм душит (E ×3 — сорвать)");
                     if (Dead || State != "На лице") return;
 
                     if (!IsXR)
@@ -358,14 +368,14 @@ namespace Podz
             if (_savedVisual == null) return;
             float shape = State switch
             {
-                "Готовится" => .28f * Mathf.Clamp01(StateTime),
-                "Прыжок" => -.22f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(StateTime / .5f)),
+                "Готовится" => .28f * Mathf.Clamp01(StateTime / jumpWindup),
+                "Прыжок" => -.22f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(StateTime / jumpDuration)),
                 "Падает" => -.10f,
                 "Оглушён" => .26f,
                 "Преследует" => Mathf.Sin(DTime.Now * 13f) * .13f,
                 _ => Mathf.Sin(DTime.Now * 4f) * .05f
             };
-            _compression = Mathf.Lerp(_compression, shape, 1f - Mathf.Exp(-18f * dt));
+            _compression = Mathf.Lerp(_compression, shape, 1f - Mathf.Exp(-squashResponse * dt));
             _savedVisual.localScale = Vector3.Scale(_visualRest,
                 new Vector3(1f + _compression * .55f, 1f - _compression, 1f + _compression * .55f));
         }

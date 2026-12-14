@@ -85,6 +85,27 @@ namespace Podz
             name = $"{kind}#{Id}";
         }
 
+        AudioSource _prefabCueSource;
+
+        // Optional authored sound. An empty field leaves the original sound/route unchanged.
+        protected bool TryPlayPrefabCue(AudioClip clip, Vector3 at, float volume)
+        {
+            if (clip == null) return false;
+            if (_prefabCueSource == null)
+            {
+                var cue = new GameObject("MonsterPrefabCue");
+                cue.transform.SetParent(transform, false);
+                _prefabCueSource = cue.AddComponent<AudioSource>();
+                _prefabCueSource.playOnAwake = false;
+                _prefabCueSource.spatialBlend = .7f;
+                _prefabCueSource.minDistance = 1.5f;
+                _prefabCueSource.maxDistance = 25f;
+            }
+            _prefabCueSource.transform.position = at;
+            _prefabCueSource.PlayOneShot(clip, volume);
+            return true;
+        }
+
         // По умолчанию всё как раньше. Только явно привязанный prefab использует сохранённый визуал.
         [SerializeField, HideInInspector] bool _savedGeometry;
         [SerializeField, HideInInspector] float _savedHeight, _savedRadius;
