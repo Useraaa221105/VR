@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b1a6c0c2527e08940a042f8f7cc26982, type: 3}
+  m_Name: Floor_04
+  m_EditorClassIdentifier: Assembly-CSharp::Podz.DungeonLightingProfile
+  Environment:
+    Ambient: {r: 0.33, g: 0.284, b: 0.258, a: 1}
+    Fog: {r: 0.23, g: 0.23, b: 0.21, a: 1}
+    Background: {r: 0.109, g: 0.065, b: 0.05, a: 1}
+    FogStart: 28
+    FogEnd: 188
+  FogEnabled: 0
+  FarClip: 255
+  AccentLights: {fileID: 6899593278139165353, guid: e100594b78e0b534991960e2a9f700a1, type: 3}
+  RuinsColumnLights: {fileID: 0}
+  Rooms: []

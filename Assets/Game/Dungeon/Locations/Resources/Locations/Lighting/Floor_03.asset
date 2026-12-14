@@ -1,0 +1,113 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b1a6c0c2527e08940a042f8f7cc26982, type: 3}
+  m_Name: Floor_03
+  m_EditorClassIdentifier: Assembly-CSharp::Podz.DungeonLightingProfile
+  Environment:
+    Ambient: {r: 0.275, g: 0.315, b: 0.385, a: 1}
+    Fog: {r: 0.28, g: 0.17, b: 0.08, a: 1}
+    Background: {r: 0.053, g: 0.082, b: 0.145, a: 1}
+    FogStart: 20
+    FogEnd: 175
+  FogEnabled: 0
+  FarClip: 255
+  AccentLights: {fileID: 7359242253856641401, guid: 86192f8e3a086a54fa1c7343700eb5a3, type: 3}
+  RuinsColumnLights: {fileID: 0}
+  Rooms:
+  - Label: "\u0412\u043E\u0440\u043E\u0442\u0430 \u043A\u0440\u0435\u043F\u043E\u0441\u0442\u0438"
+    Type: 0
+    OverrideEnvironment: 0
+    Environment:
+      Ambient: {r: 0.275, g: 0.315, b: 0.385, a: 1}
+      Fog: {r: 0.28, g: 0.17, b: 0.08, a: 1}
+      Background: {r: 0.053, g: 0.082, b: 0.145, a: 1}
+      FogStart: 20
+      FogEnd: 175
+    FogEnabled: 0
+    ExtraLights: {fileID: 0}
+  - Label: "\u041E\u0440\u0443\u0436\u0435\u0439\u043D\u0430\u044F"
+    Type: 1
+    OverrideEnvironment: 0
+    Environment:
+      Ambient: {r: 0.275, g: 0.315, b: 0.385, a: 1}
+      Fog: {r: 0.28, g: 0.17, b: 0.08, a: 1}
+      Background: {r: 0.053, g: 0.082, b: 0.145, a: 1}
+      FogStart: 20
+      FogEnd: 175
+    FogEnabled: 0
+    ExtraLights: {fileID: 0}
+  - Label: "\u041A\u0430\u0437\u0430\u0440\u043C\u0430"
+    Type: 2
+    OverrideEnvironment: 0
+    Environment:
+      Ambient: {r: 0.275, g: 0.315, b: 0.385, a: 1}
+      Fog: {r: 0.28, g: 0.17, b: 0.08, a: 1}
+      Background: {r: 0.053, g: 0.082, b: 0.145, a: 1}
+      FogStart: 20
+      FogEnd: 175
+    FogEnabled: 0
+    ExtraLights: {fileID: 0}
+  - Label: "\u0420\u044B\u0446\u0430\u0440\u0441\u043A\u0438\u0439 \u0437\u0430\u043B"
+    Type: 3
+    OverrideEnvironment: 0
+    Environment:
+      Ambient: {r: 0.275, g: 0.315, b: 0.385, a: 1}
+      Fog: {r: 0.28, g: 0.17, b: 0.08, a: 1}
+      Background: {r: 0.053, g: 0.082, b: 0.145, a: 1}
+      FogStart: 20
+      FogEnd: 175
+    FogEnabled: 0
+    ExtraLights: {fileID: 0}
+  - Label: "\u0421\u043E\u043A\u0440\u043E\u0432\u0438\u0449\u043D\u0438\u0446\u0430"
+    Type: 4
+    OverrideEnvironment: 0
+    Environment:
+      Ambient: {r: 0.275, g: 0.315, b: 0.385, a: 1}
+      Fog: {r: 0.28, g: 0.17, b: 0.08, a: 1}
+      Background: {r: 0.053, g: 0.082, b: 0.145, a: 1}
+      FogStart: 20
+      FogEnd: 175
+    FogEnabled: 0
+    ExtraLights: {fileID: 0}
+  - Label: "\u041A\u043B\u0430\u0434\u043E\u0432\u0430\u044F"
+    Type: 5
+    OverrideEnvironment: 0
+    Environment:
+      Ambient: {r: 0.275, g: 0.315, b: 0.385, a: 1}
+      Fog: {r: 0.28, g: 0.17, b: 0.08, a: 1}
+      Background: {r: 0.053, g: 0.082, b: 0.145, a: 1}
+      FogStart: 20
+      FogEnd: 175
+    FogEnabled: 0
+    ExtraLights: {fileID: 0}
+  - Label: "\u0427\u0430\u0441\u043E\u0432\u043D\u044F"
+    Type: 6
+    OverrideEnvironment: 0
+    Environment:
+      Ambient: {r: 0.275, g: 0.315, b: 0.385, a: 1}
+      Fog: {r: 0.28, g: 0.17, b: 0.08, a: 1}
+      Background: {r: 0.053, g: 0.082, b: 0.145, a: 1}
+      FogStart: 20
+      FogEnd: 175
+    FogEnabled: 0
+    ExtraLights: {fileID: 0}
+  - Label: "\u0417\u043E\u043B\u043E\u0442\u044B\u0435 \u0432\u0440\u0430\u0442\u0430"
+    Type: 7
+    OverrideEnvironment: 0
+    Environment:
+      Ambient: {r: 0.275, g: 0.315, b: 0.385, a: 1}
+      Fog: {r: 0.28, g: 0.17, b: 0.08, a: 1}
+      Background: {r: 0.053, g: 0.082, b: 0.145, a: 1}
+      FogStart: 20
+      FogEnd: 175
+    FogEnabled: 0
+    ExtraLights: {fileID: 0}

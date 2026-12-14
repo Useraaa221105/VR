@@ -17,9 +17,19 @@ namespace Podz
                     bool centreExists=false;
                     foreach(var room in Rooms) if((room.center-_atlasHall).sqrMagnitude<1.25f)centreExists=true;
                     if(!centreExists)return;
+                    if (_panorama != null)
+                    {
+                        if (_panorama.Shaft != null)
+                        {
+                            var shafts = Object.Instantiate(_panorama.Shaft, _host, false);
+                            shafts.localPosition += _atlasHall;
+                            shafts.name = _panorama.Shaft.name;
+                        }
+                        return;
+                    }
                 }
                 var material=new Material(shader){name="Atlas - shaft scattering"};
-                view.OwnedMaterials.Add(material);
+                view?.OwnedMaterials.Add(material);
                 var points=new List<Vector3>();var normals=new List<Vector3>();
                 var uv=new List<Vector2>();var colors=new List<Color>();var triangles=new List<int>();
                 void Shaft(Vector3 top,Vector3 foot,float small,float wide,Color color)
@@ -64,7 +74,7 @@ namespace Podz
                 }
                 var mesh=new Mesh{name="Atlas - anchored light shafts"};
                 mesh.SetVertices(points);mesh.SetNormals(normals);mesh.SetUVs(0,uv);mesh.SetColors(colors);
-                mesh.SetTriangles(triangles,0);view.Meshes.Add(mesh);
+                mesh.SetTriangles(triangles,0);view?.Meshes.Add(mesh);
                 var go=new GameObject(mesh.name);
                 go.transform.SetParent(_host,false);
                 go.AddComponent<MeshFilter>().sharedMesh=mesh;

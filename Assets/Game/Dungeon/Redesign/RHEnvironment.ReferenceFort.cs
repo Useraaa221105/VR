@@ -9,12 +9,17 @@ namespace Podz
             // Call for floor 3 after PolishFortress and before Flush.
             internal void DressReferenceKnightHall()
             {
-                if(_atlas==null || Rooms.Length<4)return;
+                if(_atlas==null || Rooms.Length<4 || HasAuthoredKnightHall())return;
                 Bounds hall=Rooms[0];
                 foreach(var room in Rooms)
                     if((room.center-_atlasHall).sqrMagnitude<(hall.center-_atlasHall).sqrMagnitude)hall=room;
                 if((hall.center-_atlasHall).sqrMagnitude>1.25f)return;
 
+                KnightHallCarpet(hall);
+            }
+
+            void KnightHallCarpet(Bounds hall)
+            {
                 Vector3 P(float x,float y,float z)=>hall.center+new Vector3(x,y,z);
                 var silk=new Color(.274f,.043f,.078f);
                 var seam=new Color(.19f,.027f,.043f);

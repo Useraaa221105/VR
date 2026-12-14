@@ -174,6 +174,12 @@ namespace Podz
                 Quad(Bank(a), Bank(b), Toe(b), Toe(a), light*.65f);
             }
 
+            void FortressFoundation(Bounds room, int index)
+            {
+                Rock(room.center + Vector3.down * 3.25f, new Vector3(room.size.x + 6.1f, 5.9f, room.size.z + 6.1f),
+                    new Color(.183f,.163f,.146f), 9804 + index * 71 + 9);
+            }
+
             internal void IntegrateTerrain(int floor)
             {
                 // The lake overlaps below the original playable shell; its own shelves replace
@@ -187,8 +193,13 @@ namespace Podz
                     var r = Rooms[i];
                     // Buried foundations connect each playable platform to its surroundings.
                     // Never raise new geometry above the existing floor.
-                    var lower = r.center + Vector3.down*(floor==3?3.25f:1.91f);
-                    Rock(lower, new Vector3(r.size.x+6.1f, floor==3?5.9f:3.5f, r.size.z+6.1f), soil, 9804+i*71+floor*3);
+                    if (floor == 3)
+                    {
+                        if (!HasFortressSurface(i)) FortressFoundation(r, i);
+                        continue;
+                    }
+                    var lower = r.center + Vector3.down*1.91f;
+                    Rock(lower, new Vector3(r.size.x+6.1f, 3.5f, r.size.z+6.1f), soil, 9804+i*71+floor*3);
                 }
                 _surfaceStyle = saved;
             }

@@ -121,17 +121,20 @@ namespace Podz
                 Debug.Log($"[Atlas authored props] Floor {_level}: {_authoredCount} editable objects loaded");
             }
 
-            int AppendPrefabMeshes(Transform root, Material previewMaterial, Vector3 translation)
+            int AppendPrefabMeshes(Transform root, Material previewMaterial, Vector3 translation,
+                System.Func<Transform,bool> include = null, System.Func<Transform,Vector3> offset = null)
             {
                 int count=0;
                 var inverse = root.worldToLocalMatrix;
-                foreach (var filter in root.GetComponentsInChildren<MeshFilter>(false))
+                foreach (var filter in root.GetComponentsInChildren<MeshFilter>(include != null))
                 {
+                    if (include != null && !include(filter.transform)) continue;
                     var mesh = filter.sharedMesh;
                     if (mesh == null || !mesh.isReadable || !filter.TryGetComponent<MeshRenderer>(out var render) || !render.enabled)
                         continue;
                     var refs = render.sharedMaterials;
-                    var matrix = Matrix4x4.Translate(translation) * inverse * filter.transform.localToWorldMatrix;
+                    var shift = offset == null ? translation : translation + offset(filter.transform);
+                    var matrix = Matrix4x4.Translate(shift) * inverse * filter.transform.localToWorldMatrix;
                     var normalMatrix = matrix.inverse.transpose;
                     var flip = matrix.determinant < 0f;
                     var vertices = mesh.vertices;

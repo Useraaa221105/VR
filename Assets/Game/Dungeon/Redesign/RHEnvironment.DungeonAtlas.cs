@@ -130,6 +130,7 @@ namespace Podz
 
             internal void AddAtlasAccentLights(int floor)
             {
+                if (WorldLighting.TryMountAccents(floor, _host, _atlasHall, Rooms)) return;
                 // At most three local, unshadowed accent lights per floor;
                 // no global light objects, billboards or new render targets.
                 void Lamp(string label, Vector3 position,Color color,float radius,float strength)
@@ -238,10 +239,28 @@ namespace Podz
                 }
             }
 
+            void FortressWaterfront()
+            {
+                var ink = new Color(.66f,.72f,.82f);
+                float axis = Mathf.Lerp(C.x,Eye.x,.48f);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    for (int j = 0; j < 3; j++)
+                    {
+                        var foot = new Vector3(axis+side*(9.4f+5.6f*j),-2.2f,Max.z+10.7f+1.84f*j);
+                        GrottoModel("wall_doorway_sides",foot,new Vector3(5.57f,6.85f,2.35f),side*-18,ink,AtlasStone);
+                        CaptureFortPiece("Арка у рва", foot);
+                    }
+                    var ember = new Vector3(axis+side*4.8f,.20f,Max.z+11.15f);
+                    FarEmbers(ember,Vector3.forward,Vector3.right,.28f);
+                    CaptureFortPiece("Огонь у моста", ember);
+                }
+            }
+
             internal void AtlasDistrict(int floor)
             {
                 if(_atlas==null)return;
-                AtlasInteriors(floor);
+                if (floor != 3 || !HasAuthoredKnightHall()) AtlasInteriors(floor);
                 var arch="wall_doorway_sides";
                 var pier="pillar";
                 var fragment="wall_cracked";
@@ -265,16 +284,7 @@ namespace Podz
                     GrottoModel(pier,new Vector3(x+9,-2.15f,z+6.39f),new Vector3(1.17f,4.28f,1.24f),-14,ink,AtlasStone);
                     GrottoModel(fragment,new Vector3(x+11,-2.18f,z+5.8f),new Vector3(3.4f,3.35f,1.61f),23,ink,AtlasStone);
                 }
-                if(floor==3){
-                    // Arcades along the moat and a warm gate against blue clerestory stone.
-                    var ink=new Color(.66f,.72f,.82f);
-                    float axis=Mathf.Lerp(C.x,Eye.x,.48f);
-                    for(int side=-1;side<=1;side+=2){
-                        for(int j=0;j<3;j++)
-                            GrottoModel(arch,new Vector3(axis+side*(9.4f+5.6f*j),-2.2f,Max.z+10.7f+1.84f*j),new Vector3(5.57f,6.85f,2.35f),side*-18,ink,AtlasStone);
-                        FarEmbers(new Vector3(axis+side*4.8f,.20f,Max.z+11.15f),Vector3.forward,Vector3.right,.28f);
-                    }
-                }
+                if (floor == 3 && _panorama == null) FortressWaterfront();
                 if(floor==4){
                     // Broken atrium framing the palace and heat below (strictly outside the arena).
                     var ink=new Color(.82f,.51f,.39f);

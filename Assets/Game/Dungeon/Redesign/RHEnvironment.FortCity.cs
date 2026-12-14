@@ -8,34 +8,7 @@ namespace Podz
         // Cinder Ward: smoke-dark timber and sallow plaster below the copper Crown.
         // Positive Z points out of a district; its street-facing side is local -Z.
         // These buildings are silhouettes and scenic models, never gameplay objects.
-        static void Fort(Backdrop b)
-        {
-            var m=new CrownMasonry(b,false);
-            m.Vault();
-            var axis=Mathf.Lerp(b.C.x,b.Eye.x,.48f);
-            var n=m.Front(new Vector3(axis,0,b.Max.z),0);
-            // A high donjon and massive arched barbican form a single landmark,
-            // not an unbroken wall drawn level with the playable parapet.
-            m.Stronghold(n);
-            var e=m.Front(new Vector3(b.Max.x,0,b.C.z),90);
-            var w=m.Front(new Vector3(b.Min.x,0,b.C.z),-90);
-            float reach=(b.Max.z-b.Min.z)*.5f+8;
-            m.HighWalk(e,reach,13f,8.2f,false);
-            m.Outpost(e,-reach-1,13,6.4f,16,true);
-            m.Outpost(e,reach+1,13,5.6f,12,false);
-            m.Outpost(w,-reach+6,18,6.1f,14,true);
-            m.Outpost(w,reach-7,21,6.8f,19,false);
-            m.Hall(w,-1,16,Mathf.Max(10,reach*.84f),9f);
-            // The back vista looks down over a split causeway to the watch-gate.
-            var s=m.Front(new Vector3(b.Eye.x,0,b.Min.z),180);
-            m.HighWalk(s,26,19,1.1f,true);
-            m.Outpost(s,-23,20,5.7f,11,false);
-            m.Outpost(s,17,21,6.5f,15,true);
-            m.March(s,4,37,24,6);
-            m.March(w,1,44,23,13);
-            m.March(e,6,53,26,15);
-            m.Horizon();
-        }
+        static void Fort(Backdrop b) => b.FortressExterior();
 
         static void City(Backdrop b)
         {

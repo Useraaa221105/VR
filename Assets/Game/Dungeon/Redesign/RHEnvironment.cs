@@ -19,23 +19,26 @@ namespace Podz
                 b.SetAtlas(floor);
                 if (floor==1) b.PrepareGrotto();
                 b.PrepareAuthoredProps();
-                if(floor==1) { FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
-                if(floor!=4 || !b.UsesAtlasKingdom) b.AtlasDistrict(floor);
-                if(floor==2) b.DressRuinsViaduct();
-                if(floor==3) b.PolishFortress();
-                if(floor==4 && !b.UsesAtlasKingdom) b.DressPolishedCity();
-                if(floor==2) { b.DressReferenceRuins(); b.ConnectRuinsColonnade(); }
-                if(floor==3) b.DressReferenceKnightHall();
-                if(floor==4) b.DressReferenceCity();
-                if(floor==1) b.DressWholeAtlasCave();
-                if(floor==2) b.DressWholeAtlasRuins();
-                if(floor==2) b.DressMandrakeHabitat();
-                if(floor==3) b.DressWholeAtlasFortress();
-                if(floor==4) b.DressWholeCity();
+                if (!b.TryMountSurface(view)) {
+                    if(floor==1) { FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
+                    if(floor!=4 || !b.UsesAtlasKingdom) b.AtlasDistrict(floor);
+                    if(floor==2) b.DressRuinsViaduct();
+                    if(floor==3) b.PolishFortress();
+                    if(floor==4 && !b.UsesAtlasKingdom) b.DressPolishedCity();
+                    if(floor==2) { b.DressReferenceRuins(); b.ConnectRuinsColonnade(); }
+                    if(floor==3) b.DressReferenceKnightHall();
+                    if(floor==4) b.DressReferenceCity();
+                    if(floor==1) b.DressWholeAtlasCave();
+                    if(floor==2) b.DressWholeAtlasRuins();
+                    if(floor==2) b.DressMandrakeHabitat();
+                    if(floor==3) b.DressWholeAtlasFortress();
+                    if(floor==4) b.DressWholeCity();
+                    b.BuildAtlasShafts(floor,view);
+                    b.IntegrateTerrain(floor); b.BuildNear(floor,view);
+                    if(floor==1 && b.OpenFirstFloor) b.DressCamp(view);
+                    b.CaptureSurface(view);
+                }
                 if(floor>=2) b.AddAtlasAccentLights(floor);
-                b.BuildAtlasShafts(floor,view);
-                b.IntegrateTerrain(floor); b.BuildNear(floor,view);
-                if(floor==1 && b.OpenFirstFloor) b.DressCamp(view);
                 b.AppendAuthoredProps();
                 b.Flush(view);
                 view.Level=floor; view.ClearCaveAir=floor>=2 || b.OpenFirstFloor; view.Switch(true);
@@ -362,7 +365,7 @@ namespace Podz
                 }
             }
             internal void Flush(RedesignView view) {
-                Emit(_chunks,_material,true);
+                Emit(_chunks,_mountedSurface != null ? _mountedSurface.Atmosphere : _material,true);
                 foreach(var group in _materialChunks) Emit(group.Value,group.Key,false);
                 void Emit(Dictionary<Vector2Int,Chunk> cells, Material material, bool atlas)
                 {
@@ -373,7 +376,7 @@ namespace Podz
                         var node=new GameObject(mesh.name);node.transform.SetParent(_host,false);
                         node.AddComponent<MeshFilter>().sharedMesh=mesh;
                         var r=node.AddComponent<MeshRenderer>();r.sharedMaterial=material;
-                        if(atlas){BindAtlas(r);BindReferenceGrotto(r);}
+                        if(atlas){if(_mountedSurface != null) _mountedSurface.ApplyShaderState(r); else {BindAtlas(r);BindReferenceGrotto(r);}}
                         r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
                         view.Meshes.Add(mesh);view.Triangles+=ch.V.Count/3;
                     }
@@ -395,6 +398,7 @@ namespace Podz
         internal int Triangles;
         internal int Level;
         internal bool ClearCaveAir;
+        internal GameObject AuthoredSurfaceRoot;
         Color _oldAmbient;
         SphericalHarmonicsL2 _oldAmbientProbe;
         bool _active,_hadFog; Camera _camera; float _oldFar,_fogStart,_fogEnd; Color _fogColor,_oldBackground; static RedesignView Current;
@@ -408,8 +412,10 @@ namespace Podz
             if(_active==on)return;
             _active=on;
             foreach(var r in Hidden)if(r!=null)r.enabled=!on;
-            foreach(var r in GetComponentsInChildren<MeshRenderer>(true))r.enabled=on;
-            foreach(var lamp in GetComponentsInChildren<Light>(true))lamp.enabled=on;
+            if(AuthoredSurfaceRoot != null) AuthoredSurfaceRoot.SetActive(on);
+            foreach(var r in GetComponentsInChildren<MeshRenderer>(true))
+                if(AuthoredSurfaceRoot == null || !r.transform.IsChildOf(AuthoredSurfaceRoot.transform)) r.enabled=on;
+            WorldLighting.SwitchLights(transform, on);
             if(on){
                 _camera=PlayerRig.I?.Cam; if(_camera==null)_camera=Camera.main;
                 _fogStart=RenderSettings.fogStartDistance;_fogEnd=RenderSettings.fogEndDistance;_fogColor=RenderSettings.fogColor;
@@ -437,8 +443,10 @@ namespace Podz
                     _ => new Color(.109f,.065f,.050f)
                 }):Color.Lerp(_oldBackground,RenderSettings.fogColor,Level<=2?.92f:.7f);}
                 Current=this;
+                WorldLighting.BindDungeon(Level, transform, _camera);
             }
             else {
+                WorldLighting.UnbindDungeon(transform);
                 if(ClearCaveAir) RenderSettings.fog=_hadFog;
                 if(Level>=2){RenderSettings.ambientLight=_oldAmbient;RenderSettings.ambientProbe=_oldAmbientProbe;}
                 RenderSettings.fogStartDistance=_fogStart;RenderSettings.fogEndDistance=_fogEnd;RenderSettings.fogColor=_fogColor;

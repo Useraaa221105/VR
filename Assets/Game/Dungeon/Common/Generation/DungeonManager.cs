@@ -364,11 +364,7 @@ namespace Podz
             var down=landing.TransformPoint(new Vector3(0,.6f,1.15f));OvergrownRuins.Reserve(down);
             Portal.Create(_root,down,"На −3",new Color(.61f,.47f,.26f),()=>UseFloorPortal(3),()=>CanEnter(3,true));
             var wellPos=RoomCenter(6)+new Vector3(0,0,-1.8f);OvergrownRuins.Reserve(wellPos);
-            var well=HealPickup.Create(_root,wellPos,25,HealKind.Well);
-            foreach(var n in new[]{"WellRing","Roof"})well.transform.Find(n).GetComponent<Renderer>().enabled=false;
-            foreach(var r in well.GetComponentsInChildren<Renderer>())if(r.name=="Post")r.enabled=false;
-            for(int j=0;j<14;j++){float a=j*Mathf.PI/7;var g=OvergrownRuins.Box("OldWellStone",well.transform,new Vector3(Mathf.Cos(a)*.47f,.34f,Mathf.Sin(a)*.47f),new Vector3(.22f,.68f,.20f),OvergrownRuins.Stone);g.transform.localRotation=Quaternion.Euler(0,-a*Mathf.Rad2Deg,0);}
-            var water=well.transform.Find("Water");water.localPosition=new Vector3(0,.35f,0);water.GetComponent<Renderer>().sharedMaterial=OvergrownRuins.Water;water.GetComponent<Renderer>().SetPropertyBlock(null);
+            HealPickup.Create(_root,wellPos,25,HealKind.Well,2);
             var vines=Hazard.Create(_root,RoomCenter(1)+new Vector3(-2.7f,0,2.0f),"лозы",new Color(.38f,.47f,.19f),1,Dmg.TrapVines,Status.Slowed);vines.RuinsVisual(0);
             var collapsePos=RoomCenter(5)+new Vector3(2.3f,0,-1.9f);var collapse=Hazard.Create(_root,collapsePos,"камнепад",new Color(.65f,.58f,.40f),1.1f,Dmg.TrapRockfall);
             if(Physics.Raycast(collapsePos+Vector3.up,Vector3.up,out var roof,8,~0,QueryTriggerInteraction.Ignore))collapse.RuinsVisual(roof.point.y-collapsePos.y);
@@ -409,10 +405,7 @@ namespace Podz
             Portal.Create(_root,down,"На −2",new Color(.35f,.47f,.58f),()=>UseFloorPortal(2),()=>CanEnter(2,true));
             // Колодец — прежнее лечение, мох исключительно декоративный.
             var wellPos=RoomCenter(3)+new Vector3(0,0,-2.8f);UpperCaves.Reserve(wellPos);
-            var well=HealPickup.Create(_root,wellPos,25,HealKind.Well);
-            well.transform.Find("WellRing").GetComponent<Renderer>().enabled=false;
-            for(int j=0;j<12;j++){float a=j*Mathf.PI/6;var stone=UpperStone("WellStone",well.transform,new Vector3(Mathf.Cos(a)*.43f,.35f,Mathf.Sin(a)*.43f),new Vector3(.24f,.65f,.19f));stone.transform.localRotation=Quaternion.Euler(0,-a*Mathf.Rad2Deg,0);}
-            var water=well.transform.Find("Water");water.localPosition=new Vector3(0,.24f,0);water.GetComponent<Renderer>().sharedMaterial=UpperCaves.Water;water.GetComponent<Renderer>().SetPropertyBlock(null);
+            HealPickup.Create(_root,wellPos,25,HealKind.Well,1);
             foreach(var spec in new[]{new Vector3(1,-2.9f,.3f),new Vector3(1,2.8f,-1.6f),new Vector3(4,0,0)}){
                 var puddle=Puddle.Create(_root,RoomCenter((int)spec.x)+new Vector3(spec.y,0,spec.z),spec.x==4?2.8f:1.15f,new Color(.18f,.34f,.36f));foreach(var r in puddle.GetComponentsInChildren<Renderer>())r.enabled=false;
             }
@@ -887,6 +880,14 @@ namespace Podz
                 var feet = PlayerRig.I != null ? PlayerRig.I.Feet : room.center;
                 candidates.Sort(0, preferred, Comparer<Vector3>.Create(
                     (p, q) => (q - feet).sqrMagnitude.CompareTo((p - feet).sqrMagnitude)));
+            }
+            else if (!refill && preferred > PerRoom && preferred < candidates.Count)
+            {
+                // Use the existing random sample, never a new RNG draw. With <= PerRoom
+                // markers the author's explicit hierarchy order still takes precedence.
+                var sample = candidates[preferred];
+                candidates.Sort(0, preferred, Comparer<Vector3>.Create(
+                    (p, q) => (p - sample).sqrMagnitude.CompareTo((q - sample).sqrMagnitude)));
             }
         }
 

@@ -17,40 +17,33 @@ namespace Podz
             internal void DressWholeAtlasFortress()
             {
                 if (_atlas==null || Rooms.Length<4) return;
-                // A seed can produce two copies of one room type. Find by position
-                // instead of Transform.Find, which returns only the first instance.
-                foreach(var room in Rooms)
+                ResolveFortressRooms();
+                int authored = 0, objects = 0;
+                for (int i = 0; i < Rooms.Length; i++)
                 {
-                    int type=-1, openings=0;
-                    foreach(Transform child in _world)
+                    var room = Rooms[i];
+                    int type = _fortTypes[i], openings = _fortOpenings[i];
+                    var module = _fortSources[i];
+                    if (module != null)
                     {
-                        bool passage=child.name.StartsWith("Corridor_") || child.name.StartsWith("FortressPassage_");
-                        if(!passage && !child.name.StartsWith("Decor_"))continue;
-                        var delta=_world.InverseTransformPoint(child.position)-room.center;
-                        delta.y=0;
-                        if(!passage){
-                            if(delta.sqrMagnitude<1.1f)
-                                type=System.Array.IndexOf(RoomTypes.Names[3],child.name.Substring(6));
-                            continue;
-                        }
-                        // Passage origins are midway between the two actual wall
-                        // planes, not midway between centres of unequal rooms.
-                        float x=Mathf.Abs(delta.x), z=Mathf.Abs(delta.z);
-                        if(x<.24f && z>3.5f && z<10) openings|=delta.z>0 ? 1 : 4;
-                        if(z<.24f && x>3.5f && x<10) openings|=delta.x>0 ? 2 : 8;
+                        // No old wall, vault, carpet or inlay is emitted in this branch.
+                        int slot = i;
+                        objects += AppendPrefabMeshes(module.transform, module.Preview, room.center,
+                            part => module.Includes(part, openings, slot));
+                        authored++;
+                        _authoredVaultCount++;
+                        continue;
                     }
-                    if(type<0) continue; // Don't dress unrecognised rooms.
-                    bool greatHall=type==3 && (room.center-_atlasHall).sqrMagnitude<1.25f;
-                    FortVault(room,greatHall);
-                    // A forge, reliquary or rose must never occupy a real exit.
-                    // An all-through chamber instead has the crest over its arch.
-                    int showcase=(openings&1)==0 ? 0 : (openings&4)==0 ? 2 :
-                                 (openings&2)==0 ? 1 : (openings&8)==0 ? 3 : -1;
-                    for(int wall=0;wall<4;wall++)
-                        FortBay(room,type,wall,(openings&(1<<wall))!=0,showcase==wall);
-                    if(type==0 || type==4)
-                        FortInlay(room.center+Vector3.forward*(type==0 ? .70f : -.70f),type==0 ? 1.35f : .96f);
+                    if (type < 0) continue;
+                    bool greatHall = type == 3 && (room.center - _atlasHall).sqrMagnitude < 1.25f;
+                    FortVault(room, greatHall);
+                    int showcase = FortressRoomVisual.Showcase(openings);
+                    for (int wall = 0; wall < 4; wall++)
+                        FortBay(room, type, wall, (openings & (1 << wall)) != 0, showcase == wall);
+                    if (type == 0 || type == 4)
+                        FortInlay(room.center + Vector3.forward * (type == 0 ? .70f : -.70f), type == 0 ? 1.35f : .96f);
                 }
+                Debug.Log($"[Fortress authored rooms] rooms={authored}; fallback={Rooms.Length - authored}; objects={objects}");
             }
 
             void FortInlay(Vector3 center,float radius)
@@ -105,7 +98,7 @@ namespace Podz
                 }
             }
 
-            void FortBay(Bounds room,int type,int face,bool passage,bool featured)
+            void FortBay(Bounds room,int type,int face,bool passage,bool featured,FortScope scope = FortScope.Whole)
             {
                 bool end=(face&1)==0, gilt=type==4 || type==7;
                 Vector3 outwards=face==0 ? Vector3.forward : face==1 ? Vector3.right :
@@ -127,6 +120,10 @@ namespace Podz
                 var trim=Color.Lerp(FortAsh,FortOchre,gilt?.80f:.18f);
                 var ruby=new Color(.275f,.031f,.043f);
                 const float span=1.44f, baseLine=2.78f, arcHeight=1.21f, shoulder=1.73f;
+                Vector3 Arch(float a,float bump,float depth)
+                    =>P((span+bump)*Mathf.Cos(a),baseLine+(arcHeight+bump)*Mathf.Sin(a),depth);
+                if(scope != FortScope.Outlet)
+                {
                 // Continuous spandrels and recesses over the low collision rail.
                 // Passage clearance = 2.88 m x 2.78 m before the arch starts.
                 // Never place dressing in the centre of the 2.40 m doorway.
@@ -160,15 +157,19 @@ namespace Podz
                     Facet(near,0,sign*shoulder,baseLine,.19f,trim);
                     if(gilt)Facet(near+.06f*sign,.16f,near+.103f*sign,baseLine,.202f,FortOchre,FortBrocade);
                     Band(near,sign*1.86f,baseLine-.17f,baseLine,.237f,trim);
+                    CaptureFortPiece(sign < 0 ? "Левая кладка" : "Правая кладка", P(sign * (half + span) / 2f, 0, 0));
                     if(end){
                         // Reuse the licensed KayKit supports and its mesh shelf;
                         // no interactable torches or new rigidbodies.
                         float pier=sign*(half-.37f);
                         GrottoModel("pillar",P(pier,-.03f,.11f),new Vector3(.53f,4.64f,.56f),face*90f,stone,AtlasStone);
+                        CaptureFortPiece("Опора у стены", P(pier,-.03f,.11f));
                         float lanternX=sign<0 && face==0 ? sign*1.89f : lit;
                         GrottoModel("floor_tile_small_broken_A",P(lanternX,1.52f,.16f),
                             new Vector3(.52f,.19f,.53f),face*90f,trim,AtlasStone);
+                        CaptureFortPiece("Каменная полка", P(lanternX,1.52f,.16f));
                         AtlasBrazier(P(lanternX,1.702f,.27f),.47f);
+                        CaptureFortPiece("Жаровня", P(lanternX,1.702f,.27f));
                     }
                 }
                 Band(-half,half,4.36f,4.59f,.31f,stone*.83f);
@@ -180,10 +181,10 @@ namespace Podz
                         Facet(-2.32f+k*.67f,2.48f,-2.28f+k*.67f,4.39f,.285f,FortInk,FortBrocade);
                 }
 
+                CaptureFortPiece("Карниз и крепления", P(0,4.36f,0));
                 // Segmented voussoirs sit in front of the continuous wall,
                 // with a deep soffit rather than a thin floating arch.
-                Vector3 Arch(float a,float bump,float depth)
-                    =>P((span+bump)*Mathf.Cos(a),baseLine+(arcHeight+bump)*Mathf.Sin(a),depth);
+
                 for(int i=0;i<15;i++){
                     float a=i*Mathf.PI/15f,b=(i+1)*Mathf.PI/15f;
                     float dx=i==7?.36f:.29f;
@@ -194,6 +195,9 @@ namespace Podz
                     CaveWater(Arch(a,dx,.19f),Arch(a,dx,0),Arch(b,dx,0),Arch(b,dx,.19f),c*.88f,AtlasStone);
                     if(gilt)
                         CaveWater(Arch(a,.052f,.20f),Arch(b,.052f,.20f),Arch(b,.10f,.20f),Arch(a,.10f,.20f),FortOchre,FortBrocade);
+                }
+
+                CaptureFortPiece("Арка", P(0,baseLine,0));
                 }
 
                 void Wheel(float cx,float cy,float depth,float radius,bool glass)
@@ -220,7 +224,7 @@ namespace Podz
 
                 // One ceremonial textile on each end wall. Keep the original
                 // hanging sign, paired side banners and knight-hall standards.
-                if(end && type!=3){
+                if(scope != FortScope.Outlet && end && type!=3){
                     float u=(half+1.88f)*.5f;
                     var cloth=type==6 ? new Color(.034f,.13f,.34f) : type==5 ? new Color(.15f,.095f,.052f) : ruby;
                     for(int j=0;j<8;j++){
@@ -231,8 +235,9 @@ namespace Podz
                         CaveWater(P(x0,v0,da),P(x0,v0+.047f,da),P(x1,v1+.047f,db),P(x1,v1,db),FortOchre,FortBrocade);
                     }
                     Wheel(u,3.40f,.152f,.32f,false);
+                    CaptureFortPiece("Гобелен с гербом", P(u,4.37f,.115f));
                 }
-                if(!end){
+                if(scope != FortScope.Outlet && !end){
                     // Existing side tapestries hang at z=-1.1. Connect their
                     // crossbars to the real cornice, including at an open bay.
                     float u=face==1 ? 1.1f : -1.1f;
@@ -240,6 +245,7 @@ namespace Podz
                     for(int k=-1;k<=1;k+=2)
                         Facet(u+k*.43f-.018f,3.45f,u+k*.43f+.018f,4.38f,.177f,FortInk,FortBrocade);
                 }
+                if (scope == FortScope.Frame) return;
                 if(passage){
                     // Jewellery is high enough not to intrude on a user, their
                     // equipment, or the visual read of the entrance.
@@ -253,6 +259,7 @@ namespace Podz
                 Band(-1.52f,1.52f,.98f,1.12f,.225f,trim);
                 CaveWater(P(-span,1.12f,-.46f),P(span,1.12f,-.46f),P(span,1.12f,.22f),P(-span,1.12f,.22f),stone,AtlasStone);
 
+                CaptureFortPiece("Парапет", P(0,0,0));
                 bool library=type==3 && (featured || face==2);
                 bool furnace=type==1 && featured;
                 bool rose=type==6 && featured;

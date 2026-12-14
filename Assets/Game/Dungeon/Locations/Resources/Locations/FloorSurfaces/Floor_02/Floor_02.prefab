@@ -1,0 +1,1218 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &4054918940926703135
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 443872005453559218}
+  - component: {fileID: 3289028532983640355}
+  - component: {fileID: 1580087953702768565}
+  m_Layer: 0
+  m_Name: Atlas - anchored light shafts
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &443872005453559218
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4054918940926703135}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 5810262033424952922}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!33 &3289028532983640355
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4054918940926703135}
+  m_Mesh: {fileID: -7240843147982299570, guid: f194876b51a40954ea5809db5086cf19, type: 2}
+--- !u!23 &1580087953702768565
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4054918940926703135}
+  m_Enabled: 1
+  m_CastShadows: 0
+  m_ReceiveShadows: 0
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: 1c6f3d582bf9edf489466e7017a90b53, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_MaskInteraction: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!1 &6867526337253666138
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5810262033424952922}
+  - component: {fileID: 2850467532946412168}
+  m_Layer: 0
+  m_Name: Floor_02
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5810262033424952922
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6867526337253666138}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 8752186508828289796}
+  - {fileID: 2099367093104598497}
+  - {fileID: 8612180525538323398}
+  - {fileID: 7445895388553251287}
+  - {fileID: 7522179778537673403}
+  - {fileID: 420935053689184706}
+  - {fileID: 8087531524394899266}
+  - {fileID: 5500176559448312594}
+  - {fileID: 7801860160262279692}
+  - {fileID: 443872005453559218}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2850467532946412168
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6867526337253666138}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e69ff95528d0ed74ab1c889fc984c8fa, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Podz.AuthoredFloorSurfaces
+  layoutKey: 1/2/0/0/0/11000/0/10000/0/0/20000/12000/0/11000/20000/0/20000/16000/0/7000/40000/0/20000/12000/0/12000/0/0/40000/13000/0/13000/20000/0/40000/13000/0/12000/40000/0/40000/10000/0/11000/40000/0/60000/11000/0/12000/0/0/-800/40000/0/54000/0/0/1000
+  atmosphere: {fileID: 2100000, guid: 1deffa96978c2ae439b3305e96e24a52, type: 2}
+  lanterns: []
+  replacedRenderers:
+  - Atmosphere_RenderOnly:0/Three%20opaque%20same-scene%20detail%20layers:0/Edges%20and%20inlays:0
+  - Atmosphere_RenderOnly:0/Three%20opaque%20same-scene%20detail%20layers:0/Local%20accents:0
+  - Atmosphere_RenderOnly:0/Three%20opaque%20same-scene%20detail%20layers:0/Structure:0
+  - F2_Passage_6.000_1%28Clone%29:0/RuinsPassage_1:0/PassageArchAndWalls:0
+  - F2_Passage_6.000_1%28Clone%29:0/RuinsPassage_1:0/PassagePaving:0
+  - F2_Passage_6.000_2%28Clone%29:0/RuinsPassage_2:0/PassageArchAndWalls:0
+  - F2_Passage_6.000_2%28Clone%29:0/RuinsPassage_2:0/PassagePaving:0
+  - F2_Passage_7.000_4%28Clone%29:0/RuinsPassage_4:0/PassageArchAndWalls:0
+  - F2_Passage_7.000_4%28Clone%29:0/RuinsPassage_4:0/PassagePaving:0
+  - F2_Passage_8.000_3%28Clone%29:0/RuinsPassage_3:0/PassageArchAndWalls:0
+  - F2_Passage_8.000_3%28Clone%29:0/RuinsPassage_3:0/PassagePaving:0
+  - F2_Passage_8.500_5%28Clone%29:0/RuinsPassage_5:0/PassageArchAndWalls:0
+  - F2_Passage_8.500_5%28Clone%29:0/RuinsPassage_5:0/PassagePaving:0
+  - F2_Passage_8.500_6%28Clone%29:0/RuinsPassage_6:0/PassageArchAndWalls:0
+  - F2_Passage_8.500_6%28Clone%29:0/RuinsPassage_6:0/PassagePaving:0
+  - F2_Passage_8.500_7%28Clone%29:0/RuinsPassage_7:0/PassageArchAndWalls:0
+  - F2_Passage_8.500_7%28Clone%29:0/RuinsPassage_7:0/PassagePaving:0
+  - F2_Passage_9.500_0%28Clone%29:0/RuinsPassage_0:0/PassageArchAndWalls:0
+  - F2_Passage_9.500_0%28Clone%29:0/RuinsPassage_0:0/PassagePaving:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/AncientVaultRibs:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/BroadGroundLeaves:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/BroadGroundLeaves:1
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/BroadGroundLeaves:2
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/BroadGroundLeaves:3
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/BroadGroundLeaves:4
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/BroadGroundLeaves:5
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/BrokenPavingOverSoftEarth:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/ClimbingVine:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/ClimbingVine:1
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/ClimbingVine:2
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/ClimbingVine:3
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/ClimbingVine:4
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/ClimbingVine:5
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/ClosedStoneBarrelVault:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/EarthAndStoneFoundation:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/GroundRootBranch:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/GroundRootBranch:1
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/GroundRootBranch:2
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/GroundRootBranch:3
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:1
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:10
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:11
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:2
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:3
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:4
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:5
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:6
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:7
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:8
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/IrregularMossPatch:9
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/MergedAgedStoneCourses:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/OldMasonryArch:0/ArchVoussoirs:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/OldMasonryArch:0/ClimbingVine:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/OldMasonryArch:0/ClimbingVine:1
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/OldMasonryArch:0/VineLeaves:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/OldMasonryArch:0/VineLeaves:1
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/SolidMasonryWalls:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/ThickAttachedTreeRoot:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/ThickAttachedTreeRoot:1
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/VineLeaves:0
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/VineLeaves:1
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/VineLeaves:2
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/VineLeaves:3
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/VineLeaves:4
+  - F2_Room_0_0_11x10_Ports1%28Clone%29:0/VineLeaves:5
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/AncientVaultRibs:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:10
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:11
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:12
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:13
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:14
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:15
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:2
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:3
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:4
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:5
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:6
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:7
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:8
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BroadGroundLeaves:9
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/BrokenPavingOverSoftEarth:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/ClimbingVine:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/ClimbingVine:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/ClimbingVine:2
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/ClimbingVine:3
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/ClimbingVine:4
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/ClimbingVine:5
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/ClosedStoneBarrelVault:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/EarthAndStoneFoundation:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/GroundRootBranch:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/GroundRootBranch:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/GroundRootBranch:2
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/GroundRootBranch:3
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:10
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:11
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:12
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:13
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:14
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:15
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:16
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:17
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:18
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:19
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:2
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:20
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:21
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:3
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:4
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:5
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:6
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:7
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:8
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/IrregularMossPatch:9
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/MergedAgedStoneCourses:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:0/ArchVoussoirs:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:0/ClimbingVine:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:0/ClimbingVine:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:0/VineLeaves:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:0/VineLeaves:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:1/ArchVoussoirs:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:1/ClimbingVine:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:1/ClimbingVine:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:1/VineLeaves:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:1/VineLeaves:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:2/ArchVoussoirs:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:2/ClimbingVine:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:2/ClimbingVine:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:2/VineLeaves:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/OldMasonryArch:2/VineLeaves:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:10
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:11
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:12
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:13
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:14
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:15
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:2
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:3
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:4
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:5
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:6
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:7
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:8
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SmallOchreFlowers:9
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/SolidMasonryWalls:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/ThickAttachedTreeRoot:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/ThickAttachedTreeRoot:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/VineLeaves:0
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/VineLeaves:1
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/VineLeaves:2
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/VineLeaves:3
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/VineLeaves:4
+  - F2_Room_1_1_12x11_Ports7%28Clone%29:0/VineLeaves:5
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/AncientVaultRibs:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/BroadGroundLeaves:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/BroadGroundLeaves:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/BroadGroundLeaves:2
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/BroadGroundLeaves:3
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/BroadGroundLeaves:4
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/BroadGroundLeaves:5
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/BrokenPavingOverSoftEarth:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ClimbingVine:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ClimbingVine:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ClimbingVine:2
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ClimbingVine:3
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ClimbingVine:4
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ClimbingVine:5
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ClimbingVine:6
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ClimbingVine:7
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ClosedStoneBarrelVault:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/EarthAndStoneFoundation:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/GroundRootBranch:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/GroundRootBranch:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/GroundRootBranch:2
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/GroundRootBranch:3
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:10
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:11
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:12
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:13
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:2
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:3
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:4
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:5
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:6
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:7
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:8
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/IrregularMossPatch:9
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/MergedAgedStoneCourses:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:0/ArchVoussoirs:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:0/ClimbingVine:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:0/ClimbingVine:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:0/VineLeaves:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:0/VineLeaves:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:1/ArchVoussoirs:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:1/ClimbingVine:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:1/ClimbingVine:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:1/VineLeaves:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/OldMasonryArch:1/VineLeaves:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/SolidMasonryWalls:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ThickAttachedTreeRoot:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/ThickAttachedTreeRoot:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/VineLeaves:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/VineLeaves:1
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/VineLeaves:2
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/VineLeaves:3
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/VineLeaves:4
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/VineLeaves:5
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/VineLeaves:6
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/VineLeaves:7
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/WeatheredStoneColumn:0
+  - F2_Room_2_3_16x7_Ports10%28Clone%29:0/WeatheredStoneColumn:1
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/AncientVaultRibs:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/BroadGroundLeaves:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/BroadGroundLeaves:1
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/BroadGroundLeaves:2
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/BroadGroundLeaves:3
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/BroadGroundLeaves:4
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/BroadGroundLeaves:5
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/BrokenPavingOverSoftEarth:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/ClimbingVine:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/ClimbingVine:1
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/ClimbingVine:2
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/ClimbingVine:3
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/ClimbingVine:4
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/ClimbingVine:5
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/ClosedStoneBarrelVault:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/EarthAndStoneFoundation:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:1
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:10
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:11
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:2
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:3
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:4
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:5
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:6
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:7
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:8
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/IrregularMossPatch:9
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/MergedAgedStoneCourses:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:0/ArchVoussoirs:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:0/ClimbingVine:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:0/ClimbingVine:1
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:0/VineLeaves:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:0/VineLeaves:1
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:1/ArchVoussoirs:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:1/ClimbingVine:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:1/ClimbingVine:1
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:1/VineLeaves:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/OldMasonryArch:1/VineLeaves:1
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/SolidMasonryWalls:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/VineLeaves:0
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/VineLeaves:1
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/VineLeaves:2
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/VineLeaves:3
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/VineLeaves:4
+  - F2_Room_3_2_12x12_Ports9%28Clone%29:0/VineLeaves:5
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/AncientVaultRibs:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/AstaScenicVista:0/Beyond%20the%20high%20arcade:0/Bridge%20archwork%20and%20stepped%20masonry:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/AstaScenicVista:0/Beyond%20the%20high%20arcade:0/Old%20towers%20in%20olive%20haze:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/AstaScenicVista:0/Beyond%20the%20high%20arcade:0/Recessed%20limestone%20jambs%20and%20near%20silhouettes:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/BroadGroundLeaves:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/BroadGroundLeaves:1
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/BroadGroundLeaves:2
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/BroadGroundLeaves:3
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/BroadGroundLeaves:4
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/BroadGroundLeaves:5
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/BrokenPavingOverSoftEarth:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:1
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:10
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:11
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:2
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:3
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:4
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:5
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:6
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:7
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:8
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClimbingVine:9
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/ClosedStoneBarrelVault:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/EarthAndStoneFoundation:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:1
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:10
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:11
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:12
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:13
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:14
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:15
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:16
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:17
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:2
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:3
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:4
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:5
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:6
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:7
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:8
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/IrregularMossPatch:9
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/MergedAgedStoneCourses:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:0/ArchVoussoirs:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:0/ClimbingVine:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:0/ClimbingVine:1
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:0/VineLeaves:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:0/VineLeaves:1
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:1/ArchVoussoirs:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:1/ClimbingVine:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:1/ClimbingVine:1
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:1/VineLeaves:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/OldMasonryArch:1/VineLeaves:1
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/SolidMasonryWalls:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:1
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:10
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:11
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:2
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:3
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:4
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:5
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:6
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:7
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:8
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/VineLeaves:9
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/WeatheredStoneColumn:0
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/WeatheredStoneColumn:1
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/WeatheredStoneColumn:2
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/WeatheredStoneColumn:3
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/WeatheredStoneColumn:4
+  - F2_Room_4_6_13x13_Ports6%28Clone%29:0/WeatheredStoneColumn:5
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/AncientVaultRibs:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/BroadGroundLeaves:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/BroadGroundLeaves:1
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/BroadGroundLeaves:2
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/BroadGroundLeaves:3
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/BroadGroundLeaves:4
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/BroadGroundLeaves:5
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/BrokenPavingOverSoftEarth:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:1
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:2
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:3
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:4
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:5
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:6
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:7
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:8
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClimbingVine:9
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/ClosedStoneBarrelVault:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/EarthAndStoneFoundation:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:1
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:10
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:11
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:12
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:13
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:14
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:15
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:2
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:3
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:4
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:5
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:6
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:7
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:8
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/IrregularMossPatch:9
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/MergedAgedStoneCourses:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:0/ArchVoussoirs:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:0/ClimbingVine:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:0/ClimbingVine:1
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:0/VineLeaves:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:0/VineLeaves:1
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:1/ArchVoussoirs:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:1/ClimbingVine:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:1/ClimbingVine:1
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:1/VineLeaves:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/OldMasonryArch:1/VineLeaves:1
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/SolidMasonryWalls:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:1
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:2
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:3
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:4
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:5
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:6
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:7
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:8
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/VineLeaves:9
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/WeatheredStoneColumn:0
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/WeatheredStoneColumn:1
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/WeatheredStoneColumn:2
+  - F2_Room_5_5_13x12_Ports10%28Clone%29:0/WeatheredStoneColumn:3
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/AncientVaultRibs:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/BroadGroundLeaves:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/BroadGroundLeaves:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/BroadGroundLeaves:2
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/BroadGroundLeaves:3
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/BroadGroundLeaves:4
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/BroadGroundLeaves:5
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/BroadGroundLeaves:6
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/BroadGroundLeaves:7
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/BrokenPavingOverSoftEarth:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/ClimbingVine:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/ClimbingVine:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/ClimbingVine:2
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/ClimbingVine:3
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/ClimbingVine:4
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/ClimbingVine:5
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/ClimbingVine:6
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/ClimbingVine:7
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/ClosedStoneBarrelVault:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/EarthAndStoneFoundation:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:10
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:11
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:12
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:13
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:2
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:3
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:4
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:5
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:6
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:7
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:8
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/IrregularMossPatch:9
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/MergedAgedStoneCourses:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:0/ArchVoussoirs:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:0/ClimbingVine:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:0/ClimbingVine:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:0/VineLeaves:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:0/VineLeaves:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:1/ArchVoussoirs:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:1/ClimbingVine:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:1/ClimbingVine:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:1/VineLeaves:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:1/VineLeaves:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:2/ArchVoussoirs:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:2/ClimbingVine:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:2/ClimbingVine:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:2/VineLeaves:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/OldMasonryArch:2/VineLeaves:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/SmallOchreFlowers:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/SmallOchreFlowers:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/SmallOchreFlowers:2
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/SmallOchreFlowers:3
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/SmallOchreFlowers:4
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/SmallOchreFlowers:5
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/SmallOchreFlowers:6
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/SmallOchreFlowers:7
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/SolidMasonryWalls:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/VineLeaves:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/VineLeaves:1
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/VineLeaves:2
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/VineLeaves:3
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/VineLeaves:4
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/VineLeaves:5
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/VineLeaves:6
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/VineLeaves:7
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/WeatheredStoneColumn:0
+  - F2_Room_6_4_10x11_Ports13%28Clone%29:0/WeatheredStoneColumn:1
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/AncientVaultRibs:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/BroadGroundLeaves:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/BroadGroundLeaves:1
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/BroadGroundLeaves:2
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/BroadGroundLeaves:3
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/BroadGroundLeaves:4
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/BroadGroundLeaves:5
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/BrokenPavingOverSoftEarth:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/ClimbingVine:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/ClimbingVine:1
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/ClimbingVine:2
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/ClimbingVine:3
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/ClimbingVine:4
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/ClimbingVine:5
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/ClosedStoneBarrelVault:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/EarthAndStoneFoundation:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:1
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:10
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:11
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:2
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:3
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:4
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:5
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:6
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:7
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:8
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/IrregularMossPatch:9
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/MergedAgedStoneCourses:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/OldMasonryArch:0/ArchVoussoirs:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/OldMasonryArch:0/ClimbingVine:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/OldMasonryArch:0/ClimbingVine:1
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/OldMasonryArch:0/VineLeaves:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/OldMasonryArch:0/VineLeaves:1
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/SolidMasonryWalls:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/VineLeaves:0
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/VineLeaves:1
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/VineLeaves:2
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/VineLeaves:3
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/VineLeaves:4
+  - F2_Room_7_7_11x12_Ports4%28Clone%29:0/VineLeaves:5
+--- !u!1001 &459557318707606932
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5810262033424952922}
+    m_Modifications:
+    - target: {fileID: 6506046089978483628, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_Name
+      value: Room_07
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+--- !u!4 &7801860160262279692 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 7648636676667598744, guid: 6c8092a31b05cd04e8c6219ac026b78c, type: 3}
+  m_PrefabInstance: {fileID: 459557318707606932}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &1890654718882119060
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5810262033424952922}
+    m_Modifications:
+    - target: {fileID: 6481553095280399085, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_Name
+      value: Room_01
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+--- !u!4 &8612180525538323398 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 7906184577823921746, guid: 3fa9e079f3de10d4b870eab107e8d9a1, type: 3}
+  m_PrefabInstance: {fileID: 1890654718882119060}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &2346646287651697678
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5810262033424952922}
+    m_Modifications:
+    - target: {fileID: 366560226264676487, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_Name
+      value: Room_00
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+--- !u!4 &2099367093104598497 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 4445762438546270703, guid: 5bef8b78566b9d448a60878a39099a8a, type: 3}
+  m_PrefabInstance: {fileID: 2346646287651697678}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &4064289943644243629
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5810262033424952922}
+    m_Modifications:
+    - target: {fileID: 3822077770826094278, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_Name
+      value: Room_06
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+--- !u!4 &5500176559448312594 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 8373264122376310207, guid: 8471eb4943647634987a474a08d564a0, type: 3}
+  m_PrefabInstance: {fileID: 4064289943644243629}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &4582169377755691355
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5810262033424952922}
+    m_Modifications:
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8424520111858200487, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+      propertyPath: m_Name
+      value: Room_05
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+--- !u!4 &8087531524394899266 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 5740838108473601561, guid: fa05168afba210f4b83c5901efa170fe, type: 3}
+  m_PrefabInstance: {fileID: 4582169377755691355}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &5222060054033446837
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5810262033424952922}
+    m_Modifications:
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5821601336974724842, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+      propertyPath: m_Name
+      value: Room_04
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+--- !u!4 &420935053689184706 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 5597707984035436151, guid: bef5fdb5c78a31740b2d0a1be41b997d, type: 3}
+  m_PrefabInstance: {fileID: 5222060054033446837}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &5330282514195208689
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5810262033424952922}
+    m_Modifications:
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8180913687750927745, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+      propertyPath: m_Name
+      value: Background
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+--- !u!4 &8752186508828289796 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 3499003300491686645, guid: e6bc3779a1c6aea45844db7eaeee6218, type: 3}
+  m_PrefabInstance: {fileID: 5330282514195208689}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &6958018722379203963
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5810262033424952922}
+    m_Modifications:
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4325961040120251584, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+      propertyPath: m_Name
+      value: Room_03
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+--- !u!4 &7522179778537673403 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 642888357914040256, guid: eea4c73d8aee61b469ff4a6791843e73, type: 3}
+  m_PrefabInstance: {fileID: 6958018722379203963}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &7960507965352163671
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5810262033424952922}
+    m_Modifications:
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6345435666224998729, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+      propertyPath: m_Name
+      value: Room_02
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+--- !u!4 &7445895388553251287 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 660979895569232000, guid: 09194bad30e1df44fb08c1667a3e496f, type: 3}
+  m_PrefabInstance: {fileID: 7960507965352163671}
+  m_PrefabAsset: {fileID: 0}

@@ -22,6 +22,11 @@ namespace Podz
                     _atlas.SetVector("_AtlasA",_world.TransformPoint(hall.center+new Vector3(3.2f,2.4f,2.56f)));
                 _atlas.SetVector("_AtlasB",_world.TransformPoint(new Vector3(C.x-2.8f,9.3f,Max.z+19.5f)));
 
+                if (_panorama == null) FortressTerraces();
+            }
+
+            void FortressTerraces()
+            {
                 // Continuous roof ribs now land on FortressReference capitals in FortVault.
                 // Long view through either side of the stronghold. Two
                 // offset terrace lines read as construction on bedrock, not
@@ -43,6 +48,7 @@ namespace Podz
                     CaveScan(foot-Vector3.up*10,new Vector3(19.2f,32.8f,16.3f),side*78,rockBlue);
                     CaveScan(foot+new Vector3(side*6f,10f,6f),
                         new Vector3(16f,34f,17f),side*32,rockBlue*.86f);
+                    CaptureFortPiece("Скала под галереей", foot);
                     for(int bay=0;bay<5;bay++){
                         float x=bankX+side*(bay-2)*4.3f;
                         // Wall has a short depth from front lip to the
@@ -62,6 +68,7 @@ namespace Podz
                             LitSlit(lantern+new Vector3(0,.255f,-.21f),.30f,.44f);
                         }
                     }
+                    CaptureFortPiece("Верхний ярус галереи", new Vector3(bankX,y,bankZ));
                     // Window wall and a pilastered corner climb behind the
                     // outer bridgehead. A second shelf obscures its footing.
                     var outwork=new Vector3(bankX+side*7.9f,y-.25f,bankZ+5.25f);
@@ -74,6 +81,7 @@ namespace Podz
                     // arched gap but not physically shining into the route.
                     LitSlit(outwork+new Vector3(0,5.15f,-2.14f),.46f,1.65f);
                     LitSlit(outwork+new Vector3(-side*1.16f,6.7f,-2.14f),.29f,.83f);
+                    CaptureFortPiece("Дальняя надстройка", outwork);
                 }
             }
         }
