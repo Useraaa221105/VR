@@ -398,6 +398,12 @@ namespace Podz
         Color _oldAmbient;
         SphericalHarmonicsL2 _oldAmbientProbe;
         bool _active,_hadFog; Camera _camera; float _oldFar,_fogStart,_fogEnd; Color _fogColor,_oldBackground; static RedesignView Current;
+        internal static void ReleaseBeforeExit(Transform floor)
+        {
+            if (Current != null && Current.transform.IsChildOf(floor))
+                Current.Switch(false);
+        }
+
         internal void Switch(bool on) {
             if(_active==on)return;
             _active=on;

@@ -83,8 +83,7 @@ namespace Podz
         {
             var tool = hand != null ? hand.HeldTool : null;
             if (tool == null || Allowed(tool.Type)) return;
-            hand.ForceRelease();
-            tool.ReturnHome();
+            hand.ForceRelease(); // Also returns a held Tool to its assigned holder.
             Check(tool.Type);
         }
     }

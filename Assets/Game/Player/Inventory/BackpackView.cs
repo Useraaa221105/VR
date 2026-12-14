@@ -176,6 +176,6 @@ namespace Podz
             }
         }
         void OnDestroy() { if(I==this) { I=null; ClosePanel(); } }
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Reset() { I=null; _pcPanel=null; }
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetStatics() { I=null; _pcPanel=null; }
     }
 }

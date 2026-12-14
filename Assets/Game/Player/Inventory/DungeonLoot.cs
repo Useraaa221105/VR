@@ -183,6 +183,6 @@ namespace Podz
                 collected ? "stored" : Id == ItemId.DragonScale ? "scale-unavailable" : "full");
         }
         void OnDestroy() { All.Remove(this); if (Holder != null) Holder.ClearIfHolding(this); }
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Reset() { All.Clear(); }
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetStatics() { All.Clear(); }
     }
 }

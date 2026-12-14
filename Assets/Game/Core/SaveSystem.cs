@@ -107,15 +107,43 @@ namespace Podz
             save.backpack.Clear();
             foreach(var item in Inventory.Backpack.All)save.backpack.Add(new ItemCount { id=item.Key, n=item.Value });
         }
-        public static void Save(SaveData d, ItemStore fridge)
+        static void SnapshotInventory(SaveData save, ItemStore fridge)
         {
-            SnapshotBackpack(d);
-            d.fridge.Clear();
-            foreach (var kv in fridge.All) d.fridge.Add(new ItemCount { id = kv.Key, n = kv.Value });
+            SnapshotBackpack(save);
+            if (save.fridge == null) save.fridge = new List<ItemCount>();
+            save.fridge.Clear();
+            foreach (var item in fridge.All)
+                save.fridge.Add(new ItemCount { id = item.Key, n = item.Value });
+        }
+
+        // The temporary file lives beside the target so replacement stays on the same volume.
+        static void WriteAtomically(string path, SaveData save)
+        {
+            var json = JsonUtility.ToJson(save, true);
+            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllText(PathFile, JsonUtility.ToJson(d, true));
-                Debug.Log("[Save] сохранено: " + PathFile);
+                File.WriteAllText(temporary, json);
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+            }
+            finally
+            {
+                // Do not turn a failed cleanup into a successful save being reported as failed.
+                try { if (File.Exists(temporary)) File.Delete(temporary); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        public static void Save(SaveData d, ItemStore fridge)
+        {
+            try
+            {
+                SnapshotInventory(d, fridge);
+                var path = PathFile;
+                WriteAtomically(path, d);
+                Debug.Log("[Save] сохранено: " + path);
             }
             catch (Exception e) { Debug.LogWarning("[Save] ошибка: " + e.Message); }
         }
@@ -124,16 +152,11 @@ namespace Podz
         public static bool TryClaimDragonScale(SaveData save, ItemStore fridge)
         {
             if (save == null || !save.dragonDefeated || save.dragonScaleCollected) return false;
-            string temporary = PathFile+".scale.tmp";
-            save.dragonScaleCollected=true;
+            save.dragonScaleCollected = true;
             try
             {
-                SnapshotBackpack(save);
-                save.fridge.Clear();
-                foreach(var item in fridge.All)save.fridge.Add(new ItemCount { id=item.Key, n=item.Value });
-                File.WriteAllText(temporary,JsonUtility.ToJson(save,true));
-                if(File.Exists(PathFile))File.Replace(temporary,PathFile,null);
-                else File.Move(temporary,PathFile);
+                SnapshotInventory(save, fridge);
+                WriteAtomically(PathFile, save);
                 return true;
             }
             catch(Exception e)

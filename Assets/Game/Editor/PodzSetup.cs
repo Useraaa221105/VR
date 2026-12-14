@@ -16,6 +16,23 @@ namespace Podz.EditorTools
         [MenuItem("Podz/1. Создать сцену и ассеты")]
         public static void Setup()
         {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            // An existing Main is an authored scene, not a generated starter file.
+            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) != null || File.Exists(ScenePath))
+            {
+                if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+                if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) == null)
+                {
+                    Debug.LogError("[Podz] Main существует на диске, но Unity не импортировала сцену. Файл оставлен без изменений.");
+                    return;
+                }
+                EnableMainInBuildSettings();
+                if (SceneManager.GetActiveScene().path != ScenePath)
+                    EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                Debug.Log("[Podz] Открыта существующая Main; сцена, её ссылки и ассеты не перезаписаны.");
+                return;
+            }
+
             Directory.CreateDirectory(ResourcesPath);
             Directory.CreateDirectory(Root + "/Shared/Materials");
             Directory.CreateDirectory(Root + "/Scenes");
@@ -42,12 +59,19 @@ namespace Podz.EditorTools
             new GameObject("GameBootstrap").AddComponent<GameBootstrap>();
             EditorSceneManager.SaveScene(scene, ScenePath);
 
-            var scenes = new System.Collections.Generic.List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(ScenePath, true) };
-            foreach (var s in EditorBuildSettings.scenes) if (s.path != ScenePath) scenes.Add(s);
-            EditorBuildSettings.scenes = scenes.ToArray();
+            EnableMainInBuildSettings();
 
             Debug.Log("[Podz] Готово: сцена " + ScenePath + " создана и добавлена в Build Settings. Нажмите Play.");
             if (!Application.isBatchMode) EditorUtility.DisplayDialog("Подземелье вкусностей", "Сцена и ассеты созданы.\nОткройте Assets/Game/Scenes/Main.unity и нажмите Play.\nB — бестиарий, I — рюкзак, F2 — настройки подсказок подземелья.", "OK");
+        }
+
+        static void EnableMainInBuildSettings()
+        {
+            var scenes = EditorBuildSettings.scenes;
+            if (scenes.Length > 0 && scenes[0].path == ScenePath && scenes[0].enabled) return;
+            var updated = new System.Collections.Generic.List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(ScenePath, true) };
+            foreach (var scene in scenes) if (scene.path != ScenePath) updated.Add(scene);
+            EditorBuildSettings.scenes = updated.ToArray();
         }
 
         static Material CreateMaterial(string path, string shader, string fallback, bool emission)

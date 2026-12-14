@@ -1042,7 +1042,11 @@ namespace Podz
             _mine.Clear();
             _roomOf.Clear(); _refillDue.Clear(); // кеш комнат чистится вместе с этажом
             Unsubscribe();
-            if (_root != null) Destroy(_root.gameObject);
+            if (_root != null)
+            {
+                RedesignView.ReleaseBeforeExit(_root);
+                Destroy(_root.gameObject);
+            }
             _root = null;
             Arena = null;
             _layout = null;
