@@ -34,7 +34,6 @@ namespace Podz
         TextMesh _vrStatus;
         float _stickHeld;
         bool _stickConsumed;
-        Vector2 _desktopScroll;
         TextMesh _text;
         Renderer _bg;
         public static bool Visible; // скрыта по умолчанию (F1), чтобы не закрывать игру и скриншоты

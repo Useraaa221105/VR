@@ -82,10 +82,11 @@ namespace Podz
                 } else Rooms=new[]{all};
                 Min=all.min;Max=all.max;C=all.center;
             }
-            sealed class Chunk {
+            internal sealed class Chunk {
                 internal List<Vector3> V=new List<Vector3>();
                 internal List<Color> C=new List<Color>();
                 internal List<Vector3> N=new List<Vector3>();
+                internal List<Vector2> U; // Allocated only for custom material chunks.
             }
             Chunk At(Vector3 point) {
                 var k=new Vector2Int(Mathf.FloorToInt(point.x/25),Mathf.FloorToInt(point.z/25));
@@ -104,9 +105,9 @@ namespace Podz
                 if (_oneProp!=null) RecordProp(a,b,c,normal,normal,normal,color,color,color);
                 o.N.Add(normal);o.N.Add(normal);o.N.Add(normal);
             }
-            internal void CaveTriangle(Vector3 a,Vector3 b,Vector3 c,Vector3 na,Vector3 nb,Vector3 nc,Color ca,Color cb,Color cc) {
+            internal Chunk CaveTriangle(Vector3 a,Vector3 b,Vector3 c,Vector3 na,Vector3 nb,Vector3 nc,Color ca,Color cb,Color cc) {
                 var face=Vector3.Cross(b-a,c-a);
-                if(face.sqrMagnitude<1e-10f)return;
+                if(face.sqrMagnitude<1e-10f)return null;
                 face.Normalize();
                 Vector3 Orient(Vector3 v)=>v.sqrMagnitude<.01f?face:(Vector3.Dot(v,face)<0?-v:v);
                 var o=At((a+b+c)/3);
@@ -114,6 +115,7 @@ namespace Podz
                 var x=Orient(na);var y=Orient(nb);var z=Orient(nc);
                 o.N.Add(x);o.N.Add(y);o.N.Add(z);
                 if (_oneProp!=null) RecordProp(a,b,c,x,y,z,ca,cb,cc);
+                return o;
             }
             void RecordProp(Vector3 a,Vector3 b,Vector3 c,Vector3 x,Vector3 y,Vector3 z,Color ca,Color cb,Color cc)
             {

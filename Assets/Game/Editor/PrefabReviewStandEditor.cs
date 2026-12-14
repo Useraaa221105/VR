@@ -95,7 +95,7 @@ namespace Podz.EditorTools
             if (stand.ModelAnchor == null || stand.ModelAnchor.gameObject.scene != stand.gameObject.scene)
                 throw new InvalidOperationException("Нужен ModelAnchor в этой сцене.");
             if (stand.PlacedMonster != null || stand.ModelAnchor.childCount != 0 ||
-                Object.FindObjectsByType<Monster>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length != 0)
+                Object.FindObjectsByType<Monster>(FindObjectsInactive.Include).Length != 0)
                 throw new InvalidOperationException("Место уже занято. Ручной объект не удаляется: создай НОВУЮ сцену/вариант.");
             GameObject instance = null;
             try

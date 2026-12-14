@@ -75,6 +75,7 @@ namespace Podz
             _stateLabel = Prim.Text(transform, new Vector3(0, Height + 0.25f, 0), "", 0.06f, new Color(1, 1, 1, 0.8f));
             Id = MonsterRegistry.Register(this);
             _cache = MonsterCache.Build(this, Id);
+            BindBodyContacts();
             NoGlow(); // сразу зелёный свет «бить нельзя»
             // исправление 5: кольцо на полу цвета нужного инструмента (мимик — золотое, как у сундука: не выдаём его)
             if (Kind == MonsterKind.Mimic) GlowRing.Create(transform, transform.position, 0.75f, GlowRing.Gold, RingKind.Loot);
@@ -228,13 +229,16 @@ namespace Podz
             StateTime += dt;
             _deferGlow = Kind != MonsterKind.Dragon;
             Tick(dt);
+            if (HasGroundBody && Kind != MonsterKind.Mandrake && !Disguised && WaitingTurn &&
+                _walkFrame != Time.frameCount && Dungeon != null &&
+                Dungeon.TryDoorwayYield(transform.position, P.Feet, Id, out var retreat))
+                Move(retreat, 1.0f, dt);
             if (!Dead && (Kind == MonsterKind.Dragon ? Hunt().Strike : ExtraStrikeGlow)) Window();
             if (_deferGlow)
             {
                 _deferGlow = false;
                 if (!Dead) ApplyGlow();
             }
-            if (_bar != null && _barFrame != Time.frameCount && _bar.gameObject.activeSelf) { _bar.gameObject.SetActive(false); WindowLeft = 0; }
             if (!Dead && !Disguised && !Bestiary.Seen(Kind) && DistToPlayer < CardDistance && CanSeePlayer(CardDistance)) Bestiary.MarkSeen(Kind);
         }
 
@@ -282,17 +286,15 @@ namespace Podz
         protected string CrouchCmd => IsXR ? "пригнись" : $"присядь ({Tools.CrouchKey})";
 
         // ---------- таймер-полоска окна над монстром ----------
-        Transform _bar, _barFill; TextMesh _barText; int _barFrame = -1;
         /// <summary>Сколько секунд осталось в текущем окне (для подсказок и автотеста); 0 — окна нет.</summary>
         public float WindowLeft { get; private set; }
         public float WindowTotal { get; private set; }
-        public bool WindowBarVisible => _bar != null && _bar.gameObject.activeSelf;
+        public bool WindowBarVisible => false; // Compatibility: world-space timer labels stay disabled.
         /// <summary>Показать над монстром полоску «сколько осталось» (вызывать каждый кадр, пока идёт окно).</summary>
         protected void WindowTimer(float left, float total)
         {
             // Внутреннее окно механики сохранено; таймеры/секунды над монстрами запрещены.
-            WindowLeft = Mathf.Max(0, left); WindowTotal = total; _barFrame = Time.frameCount;
-            if (_bar != null) _bar.gameObject.SetActive(false);
+            WindowLeft = Mathf.Max(0, left); WindowTotal = total;
         }
 
         /// <summary>Пункт 8: детали тела для портрета на карточке (меш, положение относительно монстра, цвет).</summary>
@@ -398,6 +400,67 @@ namespace Podz
         bool HasGroundBody => _registered && !Dead && isActiveAndEnabled && Kind != MonsterKind.Dragon &&
             (Kind != MonsterKind.Slime || (State != "Прыжок" && State != "На лице" && State != "В руке" && State != "Падает"));
 
+        readonly List<BoxCollider> _bodyContacts = new List<BoxCollider>(2);
+        float _bodyExtent;
+
+        void BindBodyContacts()
+        {
+            if (Kind == MonsterKind.Dragon) return;
+            _bodyExtent = Radius * (Kind == MonsterKind.Basilisk ? 1.36f : 1f);
+            foreach (var collider in _cache.Colliders)
+            {
+                if (collider is not BoxCollider box || !box.TryGetComponent<HitZone>(out var hit) ||
+                    (hit.Zone != Zone.Body && !(Kind == MonsterKind.Mushroom && hit.Zone == Zone.Head) &&
+                     !(Kind == MonsterKind.Mandrake && hit.Zone == Zone.Leaves))) continue;
+                _bodyContacts.Add(box);
+                var half = box.size * .5f;
+                var t = box.transform;
+                float extent = Flat(t.TransformPoint(box.center) - transform.position).magnitude +
+                    t.TransformVector(Vector3.right * half.x).magnitude +
+                    t.TransformVector(Vector3.up * half.y).magnitude +
+                    t.TransformVector(Vector3.forward * half.z).magnitude;
+                _bodyExtent = Mathf.Max(_bodyExtent, extent);
+            }
+            _bodyExtent += .35f; // bounded margin for the rotating animated parts.
+        }
+
+        float ContactRadius(Vector3 towardActor, float feetY, float headY)
+        {
+            // Do not count a basilisk's tail or a weapon as its solid body.
+            float r = Radius * (Kind == MonsterKind.Basilisk ? 1.36f : 1f);
+            foreach (var box in _bodyContacts)
+            {
+                if (box == null || !box.enabled || !box.gameObject.activeInHierarchy) continue;
+                var half = box.size * .5f;
+                var t = box.transform;
+                var center = t.TransformPoint(box.center);
+                var x = t.TransformVector(Vector3.right * half.x);
+                var y = t.TransformVector(Vector3.up * half.y);
+                var z = t.TransformVector(Vector3.forward * half.z);
+                float reachY = Mathf.Abs(x.y) + Mathf.Abs(y.y) + Mathf.Abs(z.y);
+                if (center.y - reachY >= headY || center.y + reachY <= feetY) continue;
+                float reach = Vector3.Dot(center - transform.position, towardActor) +
+                    Mathf.Abs(Vector3.Dot(x, towardActor)) + Mathf.Abs(Vector3.Dot(y, towardActor)) +
+                    Mathf.Abs(Vector3.Dot(z, towardActor));
+                r = Mathf.Max(r, reach);
+            }
+            return r;
+        }
+
+        internal bool OverlapsGroundBody(Vector3 feet, float actorRadius, float actorHeight)
+        {
+            if (!HasGroundBody) return false;
+            var toward = feet - transform.position;
+            if (toward.y >= Height || toward.y + actorHeight <= 0f) return false;
+            toward.y = 0f;
+            float squared = toward.sqrMagnitude;
+            float broad = actorRadius + _bodyExtent;
+            if (squared >= broad * broad) return false;
+            if (squared < 1e-9f) return true;
+            float keep = actorRadius + ContactRadius(toward.normalized, feet.y, feet.y + actorHeight);
+            return squared < keep * keep;
+        }
+
         internal bool LimitBodyStep(Vector3 feet, float playerRadius, float playerHeight,
             ref Vector3 step, bool shortenOnly)
         {
@@ -405,14 +468,14 @@ namespace Podz
             var toward = transform.position - feet;
             if (toward.y >= playerHeight || toward.y + Height <= 0f) return false;
             toward.y = 0f;
-            // The basilisk's brow projects beyond its chest. Do not use the full
-            // spawn footprint (includes the tail) or the player cannot reach the neck.
-            float keep = playerRadius + Radius * (Kind == MonsterKind.Basilisk ? 1.36f : 1f);
             float squared = toward.sqrMagnitude;
             if (squared < 1e-9f) return false; // allow escape from a coincident spawn
             float projection = Vector3.Dot(toward, step);
             if (projection <= 0f) return false; // backing out and sidesteps are free
+            float broad = playerRadius + _bodyExtent + Mathf.Abs(step.x) + Mathf.Abs(step.z);
+            if (squared >= broad * broad) return false;
             float distance = Mathf.Sqrt(squared);
+            float keep = playerRadius + ContactRadius(-toward / distance, feet.y, feet.y + playerHeight);
             float allowed = Mathf.Max(0f, distance - keep) * distance;
             if (projection <= allowed + 1e-7f) return false;
             if (shortenOnly)
@@ -450,6 +513,21 @@ namespace Podz
                 }
             }
             if (Dungeon != null && Dungeon.BlocksPortalStep(Kind, transform.position, transform.position + dir * dist)) return false;
+            if (HasGroundBody)
+            {
+                // An enemy's combat hitboxes can be triggers while it waits,
+                // but neighbours still cannot walk straight through its body.
+                var monsters = MonsterRegistry.Alive;
+                for (int i = 0; i < monsters.Count; ++i)
+                {
+                    var other = monsters[i];
+                    if (other == null || other == this) continue;
+                    var displacement = dir * dist;
+                    if (!other.LimitBodyStep(transform.position, Radius, Height, ref displacement, true)) continue;
+                    _walkingSpeed = 0f;
+                    return false;
+                }
+            }
             var origin = transform.position + Vector3.up * Mathf.Min(0.3f, Height * 0.5f);
             int n = Physics.SphereCastNonAlloc(origin, Radius * 0.9f, dir, _hits, dist + 0.08f, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)

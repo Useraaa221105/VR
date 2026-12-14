@@ -242,46 +242,62 @@ namespace Podz
         public static void ShowKind(MonsterKind kind, Monster m, bool reopen)
         {
             if (PlayerRig.I == null) return;
-            bool wasPaused = _i != null;
-            if (_i != null) _i.CloseQuiet();
+            var previous = _i;
             Bestiary.MarkSeen(kind);
-            if (reopen) Reopened++; else Shown++;
-            LastKind = kind;
             var cam = PlayerRig.I.Cam.transform;
             var template = SavedDungeonAssets.Active?.BestiaryCanvas;
-            var go = template != null ? Instantiate(template) : BuildCanvas();
-            // карточка ровно перед глазами (даже если смотришь вниз на слайма) — целиком в кадре
-            var fwd = Prim.PanelForward(cam, PlayerRig.I.transform, .35f);
-            // Панель здоровья скрыта, поэтому карточка располагается прямо перед глазами.
-            HidesHud = true;
-            go.transform.position = cam.position + fwd * 1.4f + Vector3.up * .05f;
-            float scale = Mathf.Min(ControlHints.XR ? .98f : .88f, HudPanel.HalfW * 1.12f);
-            go.transform.localScale = Vector3.one * scale;
-            go.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
-            _i = go.AddComponent<BestiaryCard>();
-            _i._target = m;
-            _i._kind = kind;
-            _i._reopen = reopen;
-            _i._openedAt = Time.unscaledTime;
-            // пункт 8: лицевая страница с картинками (портрет, шаги со значками, светофор, «Понятно (Enter)») + подробная (Tab)
-            var face = go.transform.Find("Face");
-            var details = go.transform.Find("Details");
-            var info0 = Bestiary.Get(kind);
-            var dc = info0.Danger >= 3 ? new Color(1f, 0.3f, 0.2f) : info0.Danger == 2 ? new Color(1f, 0.7f, 0.2f) : new Color(0.5f, 0.95f, 0.45f);
-            Prim.SetColor(face.Find("Frame").GetComponent<Renderer>(), dc * 0.8f);
-            Prim.SetColor(details.Find("Frame").GetComponent<Renderer>(), dc * 0.8f);
-            var seen = Bestiary.SeenOrdered();
-            string faceText = MonsterCard.BuildFace(face, kind, m, reopen, seen.IndexOf(kind) + 1, seen.Count);
-            Build(details, kind, reopen);
+            GameObject go = null;
+            BestiaryCard card = null;
+            string faceText = null;
+            string oldText = LastText;
+            bool built = false;
+            try
+            {
+                go = template != null ? Instantiate(template) : BuildCanvas();
+                var fwd = Prim.PanelForward(cam, PlayerRig.I.transform, .35f);
+                go.transform.position = cam.position + fwd * 1.4f + Vector3.up * .05f;
+                float scale = Mathf.Min(ControlHints.XR ? .98f : .88f, HudPanel.HalfW * 1.12f);
+                go.transform.localScale = Vector3.one * scale;
+                go.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+                card = go.AddComponent<BestiaryCard>();
+                card._kind = kind;
+                card._reopen = reopen;
+                card._openedAt = Time.unscaledTime;
+                var face = go.transform.Find("Face");
+                var details = go.transform.Find("Details");
+                var info0 = Bestiary.Get(kind);
+                var dc = info0.Danger >= 3 ? new Color(1f, 0.3f, 0.2f) : info0.Danger == 2 ? new Color(1f, 0.7f, 0.2f) : new Color(0.5f, 0.95f, 0.45f);
+                Prim.SetColor(face.Find("Frame").GetComponent<Renderer>(), dc * 0.8f);
+                Prim.SetColor(details.Find("Frame").GetComponent<Renderer>(), dc * 0.8f);
+                var seen = Bestiary.SeenOrdered();
+                faceText = MonsterCard.BuildFace(face, kind, m, reopen, seen.IndexOf(kind) + 1, seen.Count);
+                Build(details, kind, reopen);
+                Prim.OnTop(go.transform);
+                details.gameObject.SetActive(false);
+                card._face = face.gameObject;
+                card._details = details.gameObject;
+                built = true;
+            }
+            finally
+            {
+                // An incomplete page must not become the current modal or hide the existing one.
+                if (!built)
+                {
+                    LastText = oldText;
+                    if (go != null) { go.SetActive(false); Destroy(go); }
+                }
+            }
+            if (previous != null) previous.CloseQuiet();
+            _i = card;
+            if (reopen) Reopened++; else Shown++;
+            LastKind = kind;
             LastFace = faceText;
             LastText = faceText + "\n" + LastText;
-            Prim.OnTop(go.transform); // пункт 6: карточка поверх стен, монстров и инструмента в руке
-            details.gameObject.SetActive(false);
-            _i._face = face.gameObject; _i._details = details.gameObject;
-            if (!wasPaused) Sfx.Play(SfxId.Card);
+            HidesHud = true;
             DTime.Paused = true;
-            if (m != null) m.Highlight(true);
-            GameEvents.MonsterDied += _i.OnMonsterDied;
+            if (previous == null) Sfx.Play(SfxId.Card);
+            if (m != null && !m.Dead) { card._target = m; m.Highlight(true); }
+            GameEvents.MonsterDied += card.OnMonsterDied;
         }
 
         public static GameObject BuildCanvas()
@@ -450,13 +466,14 @@ namespace Podz
         void Close()
         {
             CloseQuiet();
+            HidesHud = false;
             DTime.Paused = false;
         }
 
         void OnDestroy()
         {
             GameEvents.MonsterDied -= OnMonsterDied;
-            if (_i == this) { _i = null; DTime.Paused = false; }
+            if (_i == this) { _i = null; HidesHud = false; DTime.Paused = false; }
         }
     }
 

@@ -55,6 +55,7 @@ namespace Podz {
             Reserved.Clear();var L=new FloorLayout{Origin=origin,Start=0,Stairs=7};_current=L;
             for(int i=0;i<8;i++){var p=origin+new Vector3(Cells[i].x*16,0,Cells[i].y*16);L.Cells.Add(Cells[i]);L.Depth.Add(new[]{0,1,2,3,2,3,4,5}[i]);L.Rooms.Add(new Bounds(p+Vector3.up*2,new Vector3(Sizes[i].x,4,Sizes[i].y)));}
             L.TransitionForward=Vector3.back;L.TransitionEntrance=new Vector3(L.Rooms[7].center.x,origin.y,L.Rooms[7].max.z);
+            for(int k=0;k<7;k++) L.RememberPassage(Links[k,0],Links[k,1]);
             if(SavedDungeonAssets.TryBuildFixed(SavedDungeonAssets.Active?.Caves,1,root,L,Links)) {
                 RootWaterTrail.Install(root,L);
                 return L;

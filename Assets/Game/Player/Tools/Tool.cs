@@ -341,9 +341,10 @@ namespace Podz
 
         void LateUpdate()
         {
-            if (Holder == null || !Holder.TrackingAvailable || Type == ToolType.Shield || DebugOverlay.VrMenuOpen || (Fader.I != null && Fader.I.Busy))
+            if (Holder == null || !Holder.TrackingAvailable || Tip == null || Type == ToolType.Shield ||
+                ToolRules.HuntActionsBlocked || DebugOverlay.VrMenuOpen || (Fader.I != null && Fader.I.Busy))
             {
-                if (_hasLast) ResetHitTracking();
+                if (_hasLast || _sampleCount != 0) ResetHitTracking();
                 return;
             }
             var player = PlayerRig.I;

@@ -76,23 +76,85 @@ namespace Podz
 
         // ---------- портрет ----------
         static readonly Dictionary<MonsterKind, List<CardPart>> _portraits = new Dictionary<MonsterKind, List<CardPart>>();
+        static readonly HashSet<MonsterKind> _remembered = new HashSet<MonsterKind>();
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => _portraits.Clear();
-        public static bool HasPortrait(MonsterKind k) => _portraits.ContainsKey(k);
+        static void ResetStatics()
+        {
+            _portraits.Clear();
+            _remembered.Clear();
+        }
+        static bool Drawable(CardPart part) => part.Mesh != null && part.Material != null;
+
+        static bool TryGetPortrait(MonsterKind kind, out List<CardPart> parts)
+        {
+            if (!_portraits.TryGetValue(kind, out parts)) return false;
+            if (parts.Count > 0 && parts.TrueForAll(Drawable)) return true;
+            // Unity's null comparison detects a destroyed instance mesh or material even while
+            // its managed wrapper remains in our list (e.g. the animated neck after leaving the lair).
+            _portraits.Remove(kind);
+            parts = null;
+            return false;
+        }
+
+        public static bool HasPortrait(MonsterKind k) => TryGetPortrait(k, out _);
 
         public static void Remember(Monster m)
         {
-            if (m == null || _portraits.ContainsKey(m.Kind)) return;
-            var l = new List<CardPart>(); m.PortraitParts(l);
-            if (l.Count > 0) _portraits[m.Kind] = l;
+            if (m == null || m.Dead || TryGetPortrait(m.Kind, out _)) return;
+            var parts = new List<CardPart>();
+            m.PortraitParts(parts);
+            parts.RemoveAll(part => !Drawable(part));
+            if (parts.Count > 0)
+            {
+                _portraits[m.Kind] = parts;
+                _remembered.Add(m.Kind);
+            }
+        }
+
+        static bool TrySavedPortrait(MonsterKind kind, out List<CardPart> parts)
+        {
+            parts = null;
+            var prefab = DungeonManager.I?.SavedMonsters?.Get(kind);
+            if (prefab == null) return false;
+            var inv = prefab.transform.worldToLocalMatrix;
+            var saved = new List<CardPart>();
+            foreach (var renderer in prefab.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (!renderer.enabled || !VisibleInPrefab(renderer.transform, prefab.transform)) continue;
+                var mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                var material = renderer.sharedMaterial;
+                if (mesh == null || material == null) continue;
+                var col = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") :
+                    material.HasProperty("_Color") ? material.GetColor("_Color") : Color.white;
+                saved.Add(new CardPart { Mesh = mesh, Material = material, Mat = inv * renderer.transform.localToWorldMatrix, Col = col });
+            }
+            if (saved.Count == 0) return false;
+            _portraits[kind] = parts = saved;
+            return true;
+        }
+
+        static bool VisibleInPrefab(Transform node, Transform root)
+        {
+            for (var t = node; t != null; t = t.parent)
+            {
+                if (!t.gameObject.activeSelf) return false;
+                if (t == root) return true;
+            }
+            return false;
         }
 
         /// <summary>Нарисовать монстра в рамке (size — сторона квадрата). Нет портрета — силуэт цвета инструмента с буквой.</summary>
         public static bool Portrait(Transform root, MonsterKind k, Monster m, Vector3 center, float size)
         {
-            if (m != null) Remember(m);
-            if (!_portraits.ContainsKey(k)) foreach (var a in MonsterRegistry.Alive) if (a != null && !a.Dead && a.Kind == k) { Remember(a); break; }
-            if (!_portraits.TryGetValue(k, out var parts))
+            if (m != null && m.Kind == k) Remember(m);
+            if (!TryGetPortrait(k, out var parts))
+                foreach (var a in MonsterRegistry.Alive)
+                {
+                    if (a == null || a.Dead || a.Kind != k) continue;
+                    Remember(a);
+                    if (TryGetPortrait(k, out parts)) break;
+                }
+            if (parts == null && !(_remembered.Contains(k) && TrySavedPortrait(k, out parts)))
             {
                 var t = Prim.Text(root, center, Bestiary.Get(k).Name.Substring(0, 1), size * 0.6f, Tools.ColorOf(Bestiary.Get(k).Tool));
                 t.GetComponent<MeshRenderer>().sortingOrder = 5;

@@ -13,7 +13,6 @@ namespace Podz
         float _depositGlowUntil;
         public const float GrabReach = .18f;
         const float SideReach = .29f, ReachHeight = .14f, ReachForward = .10f;
-        TextMesh _title;
         int _shown = -1; string _signature = "";
         public static bool Open => _pcPanel != null;
         public Vector3 Opening => transform.TransformPoint(new Vector3(0,.13f,0));

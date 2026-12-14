@@ -26,6 +26,16 @@ namespace Podz
             return -1;
         }
 
+        internal static Vector3[] LayoutOffsets(Vector3 min, Vector3 max, Vector3 centre, Vector3 eye) => new[]
+        {
+            centre,
+            new Vector3(Mathf.Lerp(centre.x, eye.x, .48f), 0, max.z - 18f),
+            new Vector3(max.x - 18f, 0, centre.z),
+            new Vector3(min.x + 18f, 0, centre.z),
+            new Vector3(eye.x, 0, min.z + 18f),
+            new Vector3(centre.x, 0, max.z - 18f)
+        };
+
         internal Vector3 Offset(Transform t, Vector3[] offsets)
         {
             while (t.parent != null && t.parent != transform) t = t.parent;
@@ -71,6 +81,33 @@ namespace Podz
             }
         }
 
+        public void PlaceOverview(Bounds footprint, Vector3 arrival, Vector3 hall)
+        {
+            int variant = Variant(footprint.size.z * .5f + 8f);
+            if (variant < 0) throw new ArgumentOutOfRangeException(nameof(footprint));
+            ApplyPreview(variant);
+            var offsets = LayoutOffsets(footprint.min, footprint.max, footprint.center, arrival);
+            for (int i = 0; i < anchors.Length; i++)
+            {
+                var anchor = anchors[i];
+                if (anchor == null) continue;
+                anchor.localPosition += offsets[i];
+                UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(anchor);
+            }
+            if (shaft != null)
+            {
+                shaft.localPosition += hall;
+                UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(shaft);
+            }
+            RecordVariant(east);
+            RecordVariant(west);
+            static void RecordVariant(Transform[] variants)
+            {
+                foreach (var variantRoot in variants)
+                    if (variantRoot != null) UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(variantRoot.gameObject);
+            }
+        }
+
         public int CheckTemplate() => RHEnvironment.Backdrop.CheckPanorama(this);
 #endif
     }
@@ -92,15 +129,7 @@ namespace Podz
                 if (asset != null && asset.TryGetComponent<FortressPanorama>(out var source) && source.Preview != null)
                 {
                     _panorama = source;
-                    var offsets = new[]
-                    {
-                        C,
-                        new Vector3(Mathf.Lerp(C.x, Eye.x, .48f), 0, Max.z - 18f),
-                        new Vector3(Max.x - 18f, 0, C.z),
-                        new Vector3(Min.x + 18f, 0, C.z),
-                        new Vector3(Eye.x, 0, Min.z + 18f),
-                        new Vector3(C.x, 0, Max.z - 18f)
-                    };
+                    var offsets = FortressPanorama.LayoutOffsets(Min, Max, C, Eye);
                     int count = AppendPrefabMeshes(source.transform, source.Preview, Vector3.zero,
                         t => source.Includes(t, index), t => source.Offset(t, offsets));
                     Debug.Log($"[Fortress authored panorama] variant={index}; reach={reach}; objects={count}");

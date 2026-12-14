@@ -11,6 +11,8 @@ namespace Podz
     public static class ToolRules
     {
         public static bool InDungeon => DungeonManager.I != null && DungeonManager.I.InDungeon;
+        internal static bool HuntActionsBlocked => InDungeon &&
+            (DTime.Paused || HudPanel.ModalOpen || DebugOverlay.DesktopMenuOpen || (Fader.I != null && Fader.I.Busy));
         public static int Blocked;
         public static string LastWhy = "";
 

@@ -31,6 +31,8 @@ namespace Podz
         Quaternion _tailRest;
         bool _gazeLit, _drawnGaze;
         Light3 _drawnLight;
+        [SerializeField, Tooltip("Уязвимая середина шеи. Пусто в старых префабах: создаётся прежний коллайдер.")]
+        BoxCollider authoredWeakNeck;
         BoxCollider _weakNeck;
         Renderer _peckCue;
         GameObject _neckCue;
@@ -79,15 +81,32 @@ namespace Podz
 
         void BindHuntZones()
         {
-            var target = new GameObject("BasiliskWeakNeck");
-            target.transform.SetParent(_neck, false);
             var neckBox = _neck.GetComponent<BoxCollider>();
-            _weakNeck = target.AddComponent<BoxCollider>();
-            _weakNeck.center = neckBox != null ? neckBox.center : Vector3.zero;
-            _weakNeck.size = Vector3.Scale(neckBox != null ? neckBox.size : Vector3.one, new Vector3(.85f, .65f, .85f));
-            _weakNeck.isTrigger = true;
-            _weakNeck.enabled = false;
-            HitZone.Add(target, this, Zone.Neck);
+            // New recipe prefabs serialize the exact same shape; legacy prefabs keep the fallback.
+            // Reuse a legacy named child when the previous generator already created it.
+            var previous = _neck.Find("BasiliskWeakNeck");
+            _weakNeck = authoredWeakNeck != null ? authoredWeakNeck : previous?.GetComponent<BoxCollider>();
+            if (_weakNeck == null && previous != null)
+                throw new System.InvalidOperationException("Василиск: BasiliskWeakNeck без BoxCollider.");
+            if (_weakNeck == null)
+            {
+                var target = new GameObject("BasiliskWeakNeck");
+                target.transform.SetParent(_neck, false);
+                _weakNeck = target.AddComponent<BoxCollider>();
+                _weakNeck.center = neckBox != null ? neckBox.center : Vector3.zero;
+                _weakNeck.size = Vector3.Scale(neckBox != null ? neckBox.size : Vector3.one, new Vector3(.85f, .65f, .85f));
+                _weakNeck.isTrigger = true;
+                HitZone.Add(target, this, Zone.Neck);
+            }
+            var zone = _weakNeck.GetComponent<HitZone>();
+            if (_weakNeck.transform == _neck || !_weakNeck.transform.IsChildOf(_neck) ||
+                (_weakNeck.transform != previous && previous != null) ||
+                !_weakNeck.isTrigger || zone == null || zone.Owner != this || zone.Zone != Zone.Neck)
+                throw new System.InvalidOperationException("Василиск: отдельная уязвимая зона должна находиться под Neck и иметь свой HitZone.");
+            _weakNeck.enabled = false; // Only the stuck-peck state opens it.
+#if UNITY_EDITOR
+            if (!Application.isPlaying) authoredWeakNeck = _weakNeck;
+#endif
             _grab.GrabFilter = hand => State == "Оглушён" && StateTime < stunTime;
             _tail = transform.Find("TailSnake");
             if (_tail != null) _tailRest = _tail.localRotation;

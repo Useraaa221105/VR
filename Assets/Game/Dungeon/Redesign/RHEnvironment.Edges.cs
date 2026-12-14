@@ -7,6 +7,18 @@ namespace Podz
     {
         internal sealed partial class Backdrop
         {
+            bool _searchedFortressEdge;
+            FortressEdgeProfile _fortressEdge;
+            FortressEdgeProfile GetFortressEdge()
+            {
+                if (!_searchedFortressEdge)
+                {
+                    _searchedFortressEdge = true;
+                    _fortressEdge = Resources.Load<FortressEdgeProfile>(FortressEdgeProfile.ResourceKey);
+                }
+                return _fortressEdge;
+            }
+
             struct EdgeSpan
             {
                 internal Vector3 A, B, Out;
@@ -86,12 +98,13 @@ namespace Podz
                 float used = 0;
                 foreach (var span in raw) used += span.Size;
                 if (used < .48f) return false;
+                var edge = floor == 3 ? GetFortressEdge() : null;
 
                 foreach (var span in raw)
                 {
                     float len = span.Size;
                     if (len < .05f) continue;
-                    int sections = Mathf.Max(1, Mathf.CeilToInt(len / 1.85f));
+                    int sections = Mathf.Max(1, Mathf.CeilToInt(len / (edge != null ? edge.SegmentLength : 1.85f)));
                     for (int j = 0; j < sections; j++)
                     {
                         var a = Vector3.Lerp(span.A, span.B, j/(float)sections);
@@ -110,15 +123,15 @@ namespace Podz
 
                         if(floor==1) { if(OpenFirstFloor) { CaveRim(a,b,outward);continue; } if(filter.name=="OrganicRockWalls" && IsLakeSection(_world.InverseTransformPoint(owner.position)+Vector3.forward*2f)) CaveRim(a,b,outward); continue; }
                         var tone = floor == 1 ? new Color(.125f, .196f, .154f) : floor == 2 ? new Color(.27f, .235f, .146f) :
-                            floor == 3 ? new Color(.216f, .192f, .168f) : new Color(.195f, .136f, .108f);
+                            floor == 3 ? (edge != null ? edge.Stone : new Color(.216f, .192f, .168f)) : new Color(.195f, .136f, .108f);
                         var y = (a+b)*.5f;
                         var kindWas = _surfaceStyle;
                         _surfaceStyle = floor <= 2 ? 2 : floor == 3 ? 4 : 1;
-                        MakeSkirt(a, b, outward, tone, floor);
+                        MakeSkirt(a, b, outward, tone, floor,edge);
                         if (len / sections >= .45f)
                         {
                             if (floor <= 2) NatureEdge(this, floor, a, b, outward, tone, seed);
-                            else UrbanEdge(this, floor, a, b, outward, tone, seed);
+                            else if (edge == null || edge.Trim) UrbanEdge(this, floor, a, b, outward, tone, seed);
                         }
                         else {
                             var lip = outward*.075f; var heel = outward*.27f; var up = Vector3.up*.54f;
@@ -160,13 +173,13 @@ namespace Podz
                 return _world.position.y;
             }
 
-            void MakeSkirt(Vector3 a, Vector3 b, Vector3 forw, Color tone, int floor)
+            void MakeSkirt(Vector3 a, Vector3 b, Vector3 forw, Color tone, int floor, FortressEdgeProfile edge)
             {
-                float Width(Vector3 p) => .28f + .23f * Mathf.PerlinNoise(19+p.x*.91f, 13+p.z*.79f);
+                float Width(Vector3 p) => (edge != null ? edge.Width : .28f) + (edge != null ? edge.Variation : .23f) * Mathf.PerlinNoise(19+p.x*.91f, 13+p.z*.79f);
                 Vector3 Inner(Vector3 p) => p - forw*Width(p)*.44f + Vector3.up*.012f;
                 Vector3 Lip(Vector3 p) => p + forw*.115f + Vector3.up*(.035f + .07f*Mathf.PerlinNoise(25+p.x, 12+p.z));
                 Vector3 Bank(Vector3 p) => p + forw*(floor == 4 ? .39f : .64f + Width(p)*.51f) - Vector3.up*.18f;
-                Vector3 Toe(Vector3 p) => p + forw*(floor == 4 ? .56f : 1.05f + Width(p)*.88f) - Vector3.up*(floor == 3 ? 1.17f : .48f+Width(p)*.51f);
+                Vector3 Toe(Vector3 p) => p + forw*(floor == 4 ? .56f : 1.05f + Width(p)*.88f) - Vector3.up*(floor == 3 ? (edge != null ? edge.Drop : 1.17f) : .48f+Width(p)*.51f);
                 var c = (a+b)*.5f;
                 var light = tone * (.83f + .33f*Mathf.PerlinNoise(c.x*.54f+11,c.z*.5f+4));
                 Quad(Inner(a), Inner(b), Lip(b), Lip(a), light*.82f);

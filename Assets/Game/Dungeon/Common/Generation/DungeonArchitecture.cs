@@ -45,7 +45,7 @@ namespace Podz {
         static bool IsSavedDecor(Transform part)
         {
             for (var parent = part.parent; parent != null; parent = parent.parent)
-                if (parent.name == "SavedDecor") return true;
+                if (parent.name == "SavedDecor" || parent.name == DungeonStairVisuals.RuntimeName) return true;
             return false;
         }
 

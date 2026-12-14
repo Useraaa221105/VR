@@ -26,7 +26,7 @@ namespace Podz.EditorTools
             if (!Application.isPlaying || dungeon == null || !dungeon.InDungeon || Fader.I.Busy)
                 throw new InvalidOperationException("Войди на нужный этаж в Play Mode и дождись загрузки.");
             var floor = dungeon.Level;
-            var stage = Object.FindObjectsByType<AuthoredFloorProps>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var stage = Object.FindObjectsByType<AuthoredFloorProps>(FindObjectsInactive.Include);
             var source = Array.Find(stage, p => p.gameObject.name == $"Atlas props authoring capture {floor:00}");
             if (source == null) throw new InvalidOperationException("Подготовь перенос в меню, затем войди на этаж заново. Локации переменной крепости пока не поддерживаются.");
             if (source.GetComponentsInChildren<MeshFilter>(true).Length == 0)

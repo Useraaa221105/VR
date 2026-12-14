@@ -239,7 +239,11 @@ namespace Podz
         {
             if (DebugOverlay.ClaimsDesktopClick) return;
             if (DIn.Down(Key.Escape)) Capture(false);
-            else if (!MouseCaptured && (DIn.LMB || DIn.RMB)) Capture(true); // щелчок по игре — снова управляем мышью
+            else if (!MouseCaptured && (DIn.LMB || DIn.RMB))
+            {
+                _captureClickFrame = Time.frameCount; // This click locks the cursor; it is not an attack.
+                Capture(true);
+            }
             if (MouseCaptured && Health.MoveMultiplier > 0)
             {
                 var d = DIn.MouseDelta * 0.12f;
@@ -322,6 +326,34 @@ namespace Podz
             return delta;
         }
 
+        CollisionFlags MoveWithBodies(Vector3 before, Vector3 delta)
+        {
+            var requested = LimitMonsterStep(before, delta);
+            var flags = _cc.Move(requested);
+            var actual = Feet - before;
+            // Unity may redirect a step when sliding along a wall. Check that
+            // redirected segment too; leave head pose and normal movement alone.
+            if (!DifferentHorizontal(requested, actual)) return flags;
+            var safe = LimitMonsterStep(before, actual);
+            if (!DifferentHorizontal(safe, actual)) return flags;
+            _cc.transform.position = before;
+            Physics.SyncTransforms();
+            flags = _cc.Move(new Vector3(safe.x, delta.y, safe.z));
+            actual = Feet - before;
+            if (!DifferentHorizontal(LimitMonsterStep(before, actual), actual)) return flags;
+
+            // Two opposing contacts left no safe horizontal movement this frame.
+            _cc.transform.position = before;
+            Physics.SyncTransforms();
+            return _cc.Move(Vector3.up * delta.y);
+        }
+
+        static bool DifferentHorizontal(Vector3 a, Vector3 b)
+        {
+            float x = a.x - b.x, z = a.z - b.z;
+            return x * x + z * z > .002f * .002f;
+        }
+
         void MoveRoomScale()
         {
             var before = Feet;
@@ -329,7 +361,7 @@ namespace Podz
             delta.y = 0;
             if (delta.sqrMagnitude < .000001f) return;
             bool supported = _cc.isGrounded || (_vy <= 0f && FindFloor(before, .10f, out _));
-            _cc.Move(LimitMonsterStep(before, delta));
+            MoveWithBodies(before, delta);
             if (supported && !FindFloor(Feet, StepProbe, out _))
             {
                 _cc.transform.position = before;
@@ -348,7 +380,7 @@ namespace Podz
         void MoveOrigin(Vector3 delta)
         {
             var before = Feet;
-            var flags = _cc.Move(LimitMonsterStep(before, delta));
+            var flags = MoveWithBodies(before, delta);
             var after = Feet;
             var displacement = after - before;
             // A horizontal room-scale Move can step the child capsule up before this Move.
@@ -408,7 +440,8 @@ namespace Podz
             for (int i = 0; i < count; i++)
             {
                 var hit = _surfaceHits[i];
-                if (!IsWorldCollider(hit.collider) || hit.normal.y < .65f || hit.distance >= nearest ||
+                if (!IsWorldCollider(hit.collider) || MonsterCache.TryGetMonster(hit.collider, out _) ||
+                    hit.normal.y < .65f || hit.distance >= nearest ||
                     (world != null && !hit.collider.transform.IsChildOf(world))) continue;
                 nearest = hit.distance;
                 floor = hit;
@@ -434,6 +467,11 @@ namespace Podz
             if (count == _overlaps.Length) return false;
             for (int i = 0; i < count; i++)
                 if (IsWorldCollider(_overlaps[i])) return false;
+            var monsters = MonsterRegistry.Alive;
+            for (int i = 0; i < monsters.Count; ++i)
+                if (monsters[i] != null && monsters[i].OverlapsGroundBody(feet, clearance, Mathf.Max(_cc.height, 1.75f)))
+                    return false;
+
             floorCollider = floor.collider;
             return true;
         }
@@ -551,6 +589,8 @@ namespace Podz
 
         // ---------- захват мыши (исправление 6) ----------
         bool _wantLock;
+        int _captureClickFrame = -1;
+        internal bool HuntMouseAvailable => MouseCaptured && _captureClickFrame != Time.frameCount && !DIn.Down(Key.Escape);
         /// <summary>Сколько раз игра захватывала мышь и сколько раз переключался присед (для автотеста).</summary>
         public static int LockRequests, CrouchToggles;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

@@ -1,5 +1,7 @@
 using System;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using UnityEditor;
@@ -42,12 +44,12 @@ namespace Podz.EditorTools
         {
             var text=new StringBuilder(material.shader.name+"|"+material.renderQueue+"|"+material.enableInstancing+"|"+material.doubleSidedGI+"|"+material.globalIlluminationFlags);
             var keywords=(string[])material.shaderKeywords.Clone();Array.Sort(keywords,StringComparer.Ordinal);text.Append("|"+string.Join(",",keywords));
-            for(int i=0;i<ShaderUtil.GetPropertyCount(material.shader);i++)
+            for(int i=0;i<material.shader.GetPropertyCount();i++)
             {
-                string name=ShaderUtil.GetPropertyName(material.shader,i);var type=ShaderUtil.GetPropertyType(material.shader,i);text.Append("|"+name+":"+type+":");
-                if(type==ShaderUtil.ShaderPropertyType.TexEnv) {text.Append(TextureKey(material.GetTexture(name)));var a=material.GetTextureScale(name);var b=material.GetTextureOffset(name);text.Append(V(new Vector4(a.x,a.y,b.x,b.y)));}
-                else if(type==ShaderUtil.ShaderPropertyType.Color) {var c=material.GetColor(name);text.Append(V(new Vector4(c.r,c.g,c.b,c.a)));}
-                else if(type==ShaderUtil.ShaderPropertyType.Vector)text.Append(V(material.GetVector(name)));
+                string name=material.shader.GetPropertyName(i);var type=material.shader.GetPropertyType(i);text.Append("|"+name+":"+(type==UnityEngine.Rendering.ShaderPropertyType.Texture ? "TexEnv" : type.ToString())+":");
+                if(type==UnityEngine.Rendering.ShaderPropertyType.Texture) {text.Append(TextureKey(material.GetTexture(name)));var a=material.GetTextureScale(name);var b=material.GetTextureOffset(name);text.Append(V(new Vector4(a.x,a.y,b.x,b.y)));}
+                else if(type==UnityEngine.Rendering.ShaderPropertyType.Color) {var c=material.GetColor(name);text.Append(V(new Vector4(c.r,c.g,c.b,c.a)));}
+                else if(type==UnityEngine.Rendering.ShaderPropertyType.Vector)text.Append(V(material.GetVector(name)));
                 else if(type.ToString()=="Int")text.Append(material.GetInt(name));
                 else text.Append(N(material.GetFloat(name)));
             }
@@ -55,11 +57,32 @@ namespace Podz.EditorTools
         }
         public static Material SaveMaterial(Material candidate)
         {
-            DungeonPrefabCatalogEditor.Folder(Root);string key=MaterialKey(candidate),path=Root+"/Material_"+Hash(key)+".mat";
+            DungeonPrefabCatalogEditor.Folder(Root);
+            var key=MaterialKey(candidate);
+            var stem="Material_"+Hash(key);
+            var path=Root+"/"+stem+".mat";
             var existing=AssetDatabase.LoadAssetAtPath<Material>(path);
-            if(existing!=null && MaterialKey(existing)==key){Object.DestroyImmediate(candidate);return existing;}
-            if(existing!=null)path=AssetDatabase.GenerateUniqueAssetPath(path);
-            AssetDatabase.CreateAsset(candidate,path);return candidate;
+            if(existing!=null && MaterialKey(existing)==key)
+            {
+                if(existing!=candidate)Object.DestroyImmediate(candidate);
+                return existing;
+            }
+
+            // The first asset can have been hand-edited. Reuse an identical numbered fallback
+            // instead of creating " 67", " 68", ... forever. Never merge an asset by its name only.
+            foreach(var file in Directory.EnumerateFiles(Root,stem+" *.mat").OrderBy(p=>p,StringComparer.Ordinal))
+            {
+                var label=Path.GetFileNameWithoutExtension(file);
+                if(label.Length<=stem.Length+1 || !int.TryParse(label.Substring(stem.Length+1),NumberStyles.None,CultureInfo.InvariantCulture,out _))
+                    continue;
+                var saved=AssetDatabase.LoadAssetAtPath<Material>(Root+"/"+Path.GetFileName(file));
+                if(saved==null||MaterialKey(saved)!=key)continue;
+                if(saved!=candidate)Object.DestroyImmediate(candidate);
+                return saved;
+            }
+            if(existing!=null||File.Exists(path))path=AssetDatabase.GenerateUniqueAssetPath(path);
+            AssetDatabase.CreateAsset(candidate,path);
+            return candidate;
         }
     }
 }

@@ -33,6 +33,10 @@ namespace Podz
         static bool InDungeonNow => DungeonManager.I != null && DungeonManager.I.InDungeon;
         bool _xr;
         Vector3 _deskRest;
+        Coroutine _desktopSwing;
+        Tool _swingTool;
+        DragonFinisher _desktopFinisher;
+        bool _swingInDungeon;
         readonly Vector3[] _pos = new Vector3[8];
         readonly float[] _t = new float[8];
         int _i;
@@ -59,6 +63,7 @@ namespace Podz
 
         public void SetMode(bool xr)
         {
+            CancelHuntSwing();
             _xr = xr;
             if (xr)
             {
@@ -104,6 +109,8 @@ namespace Podz
             else if (!IsLeft) DesktopUpdate();
             if (TrackingAvailable) TrackVelocity();
         }
+
+        void OnDisable() => CancelHuntSwing();
 
         void TrackVelocity()
         {
@@ -393,6 +400,8 @@ namespace Podz
         void GrabAt(IGrabbable g, Vector3? point)
         {
             if (g == null || !g.CanGrab(this)) return;
+            if (IsLeft && !_xr && InDungeonNow)
+                OtherHand?.HeldTool?.GetComponent<DragonFinisher>()?.EndDesktop();
             if (Held != null) Release(Vector3.zero);
             if (ElixirOut) ShowElixir(false);
             Held = g;
@@ -402,6 +411,7 @@ namespace Podz
 
         public void Release(Vector3 v)
         {
+            CancelHuntSwing();
             var g = Held;
             Held = null;
             if (g == null || (g as Object) == null) return;
@@ -412,6 +422,7 @@ namespace Podz
         /// <summary>Отпустить без броска (телепорт, смерть монстра и т.п.). Инструменты возвращаются в кобуру.</summary>
         public void ForceRelease()
         {
+            CancelHuntSwing();
             var g = Held;
             Held = null;
             if (g == null || (g as Object) == null) return;
@@ -422,7 +433,12 @@ namespace Podz
         }
 
         /// <summary>Вызывается объектом, если он уничтожен/забран, чтобы рука не держала «мёртвую» ссылку.</summary>
-        public void ClearIfHolding(IGrabbable g) { if (Held == g) Held = null; }
+        public void ClearIfHolding(IGrabbable g)
+        {
+            if (Held != g) return;
+            CancelHuntSwing();
+            Held = null;
+        }
 
         internal void ClearForDeath()
         {
@@ -448,21 +464,24 @@ namespace Podz
                 if (DIn.Down(Key.Digit2)) DragonAdventure.I?.ChooseDeathAction(false);
                 return;
             }
+            bool blocked = ToolRules.HuntActionsBlocked;
+            if (_swingInDungeon && (blocked || !InDungeonNow || _swingTool == null || HeldTool != _swingTool || _swingTool.Broken))
+                CancelHuntSwing();
+            if (blocked) return;
+            // Menu/launcher and the click that claims mouse focus do not also attack or drink.
+            bool mouse = !InDungeonNow || (_rig.HuntMouseAvailable && !DebugOverlay.ClaimsDesktopClick);
             if (ElixirOut && !InDungeonNow) ShowElixir(false);
             for (int n = 1; n <= 7; n++)
                 if (DIn.Down(Key.Digit1 + (n - 1))) PcKey(n);
             if (DIn.Down(Key.Digit0) || DIn.Down(Key.Backquote)) { if (HeldTool != null || Held is LiquidVessel || Held is Firewood || Held is Bowl { IsEmpty: true }) ForceRelease(); if (ElixirOut) ShowElixir(false); }
-            if (ElixirOut && DIn.LMB) { PcDrinkElixir(); return; }
+            if (ElixirOut && mouse && DIn.LMB) { PcDrinkElixir(); return; }
 
             if (DIn.Down(Key.E)) DesktopInteract(left);
             if (DIn.Down(Key.Q)) DesktopThrow(left);
 
-            if (!Swinging && HeldTool != null && HeldTool.Type != ToolType.Shield)
-            {
-                if (DIn.LMB) StartCoroutine(Chop());
-                else if (DIn.RMB) StartCoroutine(Slash());
-                else if (DIn.MMB || DIn.Down(Key.F)) StartCoroutine(Poke());
-            }
+            if (mouse && DIn.LMB) PcSwing(0);
+            else if (mouse && DIn.RMB) PcSwing(1);
+            else if ((mouse && DIn.MMB) || DIn.Down(Key.F)) PcSwing(2);
         }
 
         // ---- публичные действия ПК (те же, что клавиши) — для автотеста и обучения ----
@@ -470,8 +489,12 @@ namespace Podz
         /// <summary>0 — ЛКМ (сверху вниз), 1 — ПКМ (горизонтально), 2 — F (медленный тычок).</summary>
         public bool PcSwing(int kind)
         {
-            if (Swinging || HeldTool == null || HeldTool.Type == ToolType.Shield) return false;
-            StartCoroutine(kind == 0 ? Chop() : kind == 1 ? Slash() : Poke());
+            var tool = HeldTool;
+            if (Swinging || tool == null || tool.Type == ToolType.Shield || ToolRules.HuntActionsBlocked ||
+                (InDungeonNow && (tool.Broken || tool.Tip == null))) return false;
+            _swingTool = tool;
+            _swingInDungeon = InDungeonNow;
+            _desktopSwing = StartCoroutine(kind == 0 ? Chop() : kind == 1 ? Slash() : Poke());
             return true;
         }
         public void PcInteract() => DesktopInteract(_rig.Left);
@@ -686,8 +709,29 @@ namespace Podz
             return f.normalized;
         }
 
+        // Read the authorable Tip in the hand's rotation frame. It need not be an immediate
+        // child of the tool and may be under a rotated or scaled node in the saved prefab.
+        Vector3 HuntTipOffset(Tool tool)
+        {
+            return Quaternion.Inverse(transform.rotation) * (tool.Tip.position - transform.position);
+        }
+
+        void CancelHuntSwing()
+        {
+            if (!_swingInDungeon) return;
+            if (_desktopSwing != null) StopCoroutine(_desktopSwing);
+            EndSwing();
+        }
+
         void EndSwing()
         {
+            if (_desktopFinisher != null) _desktopFinisher.EndDesktop();
+            _desktopFinisher = null;
+            // Restoring the hand is a teleport, not another strike on the way back.
+            if (_swingInDungeon && _swingTool != null) _swingTool.ResetHitTracking();
+            _desktopSwing = null;
+            _swingTool = null;
+            _swingInDungeon = false;
             transform.localPosition = _deskRest;
             transform.localRotation = Quaternion.identity;
             Swinging = false;
@@ -759,7 +803,7 @@ namespace Podz
                         aim = fungus.CaptureCap.transform.TransformPoint(fungus.CaptureCap.center);
                 }
                 var rotation = Quaternion.LookRotation(FlatForward(), Vector3.up);
-                var center = aim - rotation * tool.Tip.localPosition;
+                var center = aim - rotation * (InDungeonNow ? HuntTipOffset(tool) : tool.Tip.localPosition);
                 transform.SetPositionAndRotation(center + Vector3.up * .35f, rotation);
                 yield return new WaitForSeconds(.12f);
                 for (float t = 0; t < .20f; t += Time.deltaTime)
@@ -775,7 +819,7 @@ namespace Podz
             var f = FlatForward();
             var r = Vector3.Cross(Vector3.up, f);
             var baseRot = Quaternion.LookRotation(f, Vector3.up);
-            var tipLocal = tool != null ? tool.Tip.localPosition : new Vector3(0, 0, 0.3f);
+            var tipLocal = tool != null ? (InDungeonNow ? HuntTipOffset(tool) : tool.Tip.localPosition) : new Vector3(0, 0, 0.3f);
             // рука стоит так, чтобы при наклоне +40° кончик оказался в точке цели
             var handPos = target - (Quaternion.AngleAxis(40f, r) * baseRot) * tipLocal;
             yield return Sweep(handPos, a => Quaternion.AngleAxis(a, r) * baseRot, -60f, -60f, 0.08f);
@@ -815,7 +859,7 @@ namespace Podz
                 {
                     var rotation = Quaternion.LookRotation(f, Vector3.up) * Quaternion.Euler(0, 0, 90);
                     var center = mandrake.CutZone.transform.TransformPoint(mandrake.CutZone.center)
-                        - rotation * tool.Tip.localPosition;
+                        - rotation * HuntTipOffset(tool);
                     var side = Vector3.Cross(Vector3.up, f);
                     transform.SetPositionAndRotation(center + side * .45f, rotation);
                     yield return new WaitForSeconds(.12f);
@@ -832,7 +876,7 @@ namespace Podz
             // целимся чуть «внутрь» предмета: дуга кончика должна пройти СКВОЗЬ цель, а не скользнуть по её поверхности
             var target = AimPoint() + f * 0.1f;
             var baseRot = Quaternion.LookRotation(f, Vector3.up) * Quaternion.Euler(0, 0, 90);
-            var tipLocal = tool != null ? tool.Tip.localPosition : new Vector3(0, 0, 0.3f);
+            var tipLocal = tool != null ? (InDungeonNow ? HuntTipOffset(tool) : tool.Tip.localPosition) : new Vector3(0, 0, 0.3f);
             var handPos = target - baseRot * tipLocal;
             // замах начинается дальше сбоку (130°), чтобы тесак успел разогнаться ДО касания цели:
             // скорость считается за последние 0,1 с, и с короткого замаха маленькая мандрагора задевалась «медленно»
@@ -847,16 +891,17 @@ namespace Podz
         {
             Swinging = true;
             var tool = HeldTool;
-            var finisher = DragonFinisher.BeginDesktop(tool);
+            var finisher = _desktopFinisher = DragonFinisher.BeginDesktop(tool);
             var target = AimPoint();
             var start = _rig.Cam.transform.position + Vector3.down * 0.2f;
             var d = target - start;
             if (d.sqrMagnitude < 1e-4f) d = FlatForward();
             d.Normalize();
             var rot = Quaternion.LookRotation(d, Vector3.up);
-            float len = tool != null ? tool.Tip.localPosition.magnitude : 0.3f;
-            var from = target - d * (len + (finisher != null ? .50f : .25f));
-            var to = target - d * (len - (finisher != null ? .10f : .05f));
+            var offset = tool != null && InDungeonNow ? rot * HuntTipOffset(tool) :
+                d * (tool != null ? tool.Tip.localPosition.magnitude : .3f);
+            var from = target - offset - d * (finisher != null ? .50f : .25f);
+            var to = target - offset + d * (finisher != null ? .10f : .05f);
             transform.rotation = rot;
             // Boss-only Shift+F: settle before a real fast forward stroke. Other pokes stay unchanged.
             if (finisher != null)
@@ -864,7 +909,6 @@ namespace Podz
             float duration = finisher != null ? .14f : .7f;
             for (float t = 0; t < duration; t += Time.deltaTime) { transform.position = Vector3.Lerp(from, to, t / duration); transform.rotation = rot; yield return null; }
             for (float t = 0; t < 0.2f; t += Time.deltaTime) { transform.position = Vector3.Lerp(to, from, t / 0.2f); transform.rotation = rot; yield return null; }
-            if (finisher != null) finisher.EndDesktop();
             EndSwing();
         }
 

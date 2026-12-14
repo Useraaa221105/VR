@@ -207,6 +207,25 @@ namespace Podz.EditorTools
                         throw new InvalidOperationException("Неверный коллайдер среза мандрагоры.");
                     zoneCount++;
                 }
+                var weak = monster is Basilisk ? serialized.FindProperty("authoredWeakNeck")?.objectReferenceValue as BoxCollider : null;
+                if (monster is Basilisk)
+                {
+                    var neck = serialized.FindProperty("_neck").objectReferenceValue as Transform;
+                    var broadZone = neck.GetComponent<HitZone>();
+                    if (broadZone == null || broadZone.Owner != monster || broadZone.Zone != Zone.Neck || neck.GetComponent<BoxCollider>() == null)
+                        throw new InvalidOperationException("Василиск: отсутствует основная зона шеи.");
+                    var marker = neck.Find("BasiliskWeakNeck");
+                    if (marker != null && (weak == null || marker != weak.transform))
+                        throw new InvalidOperationException("Василиск: найди потерянную ссылку на BasiliskWeakNeck или убери лишний объект.");
+                    if (weak != null)
+                    {
+                        var weakZone = weak.GetComponent<HitZone>();
+                        if (weak.transform == neck || !weak.transform.IsChildOf(neck) || !weak.isTrigger || weak.enabled ||
+                            weakZone == null || weakZone.Owner != monster || weakZone.Zone != Zone.Neck)
+                            throw new InvalidOperationException("Василиск: нужна отдельная закрытая зона под Neck (BoxCollider Trigger и HitZone).");
+                        zoneCount++;
+                    }
+                }
                 var zones = root.GetComponentsInChildren<HitZone>(true);
                 if (zones.Length != zoneCount) throw new InvalidOperationException("Не совпадает число зон: " + zones.Length);
                 foreach (var zone in zones)
@@ -221,7 +240,8 @@ namespace Podz.EditorTools
                 foreach (var expectedZone in expected)
                 {
                     int count = 0; foreach (var zone in zones) if (zone.Zone == expectedZone) count++;
-                    int expectedCount = cut != null && expectedZone == Zone.Leaves ? 2 : 1;
+                    bool hasSpecializedZone = (cut != null && expectedZone == Zone.Leaves) || (weak != null && expectedZone == Zone.Neck);
+                    int expectedCount = hasSpecializedZone ? 2 : 1;
                     if (count != expectedCount) throw new InvalidOperationException("Неверная зона: " + expectedZone);
                 }
                 var animation = root.GetComponent<MonsterAnim>();

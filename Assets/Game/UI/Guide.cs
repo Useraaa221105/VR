@@ -37,7 +37,7 @@ namespace Podz
         /// <summary>Стрелка «куда идти» к монстру в подземелье видна (пункт 10: выключается H).</summary>
         public bool ArrowShown => _arrow != null && _arrow.gameObject.activeSelf;
         [SerializeField] Renderer _objBg;
-        float _idleT, _coachT;
+        float _idleT;
         Vector3 _lastFeet; Quaternion _lastLook;
         readonly Dictionary<MonsterKind, float> _coachSeen = new Dictionary<MonsterKind, float>();
         string _lastWindowMonster;

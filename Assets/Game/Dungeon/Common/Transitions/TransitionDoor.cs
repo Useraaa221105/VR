@@ -11,7 +11,7 @@ namespace Podz
         public bool UsesSavedAsset { get; private set; }
         public bool Transitioned { get; private set; }
         [field: SerializeField] public Collider LeafCollider { get; private set; }
-        [SerializeField] Transform _hinge; float _angle, _createdAt; Vector3 _previous; bool _approached, _havePrevious;
+        [SerializeField] Transform _hinge; float _angle;
         [SerializeField] Pressable _handle;
         [SerializeField, HideInInspector] bool _savedBindings;
 #if UNITY_EDITOR
@@ -33,7 +33,6 @@ namespace Podz
                 instance.name = "DoorToFloor_" + next;
                 instance._savedBindings = false;
                 instance.UsesSavedAsset = true;
-                instance._createdAt = Time.time;
                 foreach (var handle in instance._hinge.GetComponentsInChildren<Pressable>(true))
                     handle.OnPress = instance.ToggleFromHandle;
                 SavedDungeonAssets.RestoreText(instance.gameObject);
@@ -41,7 +40,7 @@ namespace Podz
                 return instance;
             }
             var go=new GameObject("DoorToFloor_"+next); go.transform.SetParent(parent,true); go.transform.position=pos;
-            var door=go.AddComponent<TransitionDoor>(); door.NextLevel=next; door._createdAt=Time.time;
+            var door=go.AddComponent<TransitionDoor>(); door.NextLevel=next;
             var t=go.transform;
             Prim.Cube("ArchL",t,new Vector3(-1.2f,1.3f,0),new Vector3(.3f,2.6f,.4f),b.Wall);
             Prim.Cube("ArchR",t,new Vector3(1.2f,1.3f,0),new Vector3(.3f,2.6f,.4f),b.Wall);
@@ -65,7 +64,7 @@ namespace Podz
                 // Не начинаем закрытие, пока игрок в проёме/зоне движения створки.
                 if(Mathf.Abs(p.x)<1.5f && p.z>-.6f && p.z<2f) { Banner.Show(false,"Дверь не закрыта","Проём занят","");return false; }
             }
-            IsOpen=!IsOpen; _approached=false;
+            IsOpen=!IsOpen;
             InteractionFeedback.Emit(_handle.transform.position,NearestHand());
             return true;
         }
@@ -88,9 +87,6 @@ namespace Podz
             }
             _angle=Mathf.MoveTowards(_angle,IsOpen?105f:0f,150f*Time.deltaTime);
             _hinge.localRotation=Quaternion.Euler(0,-_angle,0);
-            var feet=p.Feet;
-
-            _previous=feet;_havePrevious=true;
         }
         void OnDestroy(){All.Remove(this);}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Reset(){All.Clear();}

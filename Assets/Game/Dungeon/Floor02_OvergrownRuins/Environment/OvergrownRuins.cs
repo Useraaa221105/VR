@@ -44,6 +44,7 @@ namespace Podz {
         public static FloorLayout Build(Transform root,Vector3 origin){Reserved.Clear();var L=new FloorLayout{Origin=origin,Start=0,Stairs=7,TransitionForward=Vector3.forward};_layout=L;
             for(int i=0;i<8;i++){L.Cells.Add(Cells[i]);L.Depth.Add(new[]{0,1,2,3,2,3,4,5}[i]);L.Rooms.Add(new Bounds(origin+new Vector3(Cells[i].x*20,2,Cells[i].y*20),new Vector3(Sizes[i].x,4,Sizes[i].y)));}
             L.TransitionEntrance=new Vector3(L.Rooms[7].center.x,origin.y,L.Rooms[7].min.z);
+            for(int k=0;k<8;k++) L.RememberPassage(Links[k,0],Links[k,1]);
             if(SavedDungeonAssets.TryBuildFixed(SavedDungeonAssets.Active?.Ruins,2,root,L,Links))return L;
             for(int i=0;i<8;i++){var t=Node("RuinsRoom_"+i+"_"+Names[i],root,Vector3.zero);t.position=new Vector3(L.Rooms[i].center.x,origin.y,L.Rooms[i].center.z);var exits=new List<Vector3>();for(int k=0;k<8;k++){int a=Links[k,0],b=Links[k,1];if(a==i || b==i)exits.Add((L.Rooms[a==i?b:a].center-L.Rooms[i].center).normalized);}Room(t,Sizes[i],exits,i);Decor(t,Sizes[i],i);}
             for(int k=0;k<8;k++){int a=Links[k,0],b=Links[k,1];var d=L.Rooms[b].center-L.Rooms[a].center;d.y=0;d.Normalize();float ah=Mathf.Abs(d.x)>.5f?L.Rooms[a].extents.x:L.Rooms[a].extents.z,bh=Mathf.Abs(d.x)>.5f?L.Rooms[b].extents.x:L.Rooms[b].extents.z;var p=L.Rooms[a].center+d*ah;var q=L.Rooms[b].center-d*bh;p.y=q.y=origin.y;Passage(root,p,q,k);}
@@ -90,7 +91,7 @@ namespace Podz {
             if(kind==2){for(int side=-1;side<=1;side+=2){Column(t,new Vector3(side*5.5f,0,2.7f),1.6f);TreeRoot(t,new Vector3(side*6.8f,0,2.2f),side+2);}Box("SupportedLowSideBeam",t,new Vector3(0,1.7f,dz-.8f),new Vector3(4.8f,.26f,.24f),Wood);for(int side=-1;side<=1;side+=2)Box("BeamSideSupport",t,new Vector3(side*2.35f,.8f,dz-.8f),new Vector3(.23f,1.6f,.23f),Stone);}
             if(kind==3)for(int j=0;j<4;j++){int side=j%2==0?-1:1;Statue(t,new Vector3(side*(wx-1.6f),0,-2.8f+(j/2)*4.6f),j%2);}
             if(kind==4)for(int side=-1;side<=1;side+=2)for(int j=0;j<3;j++)Column(t,new Vector3(side*3.7f,0,-3.5f+j*3.5f),3.1f);
-            if(kind==5){for(int side=-1;side<=1;side+=2){Column(t,new Vector3(side*3.7f,0,-2.8f),side<0?1.4f:2.1f);Column(t,new Vector3(side*3.7f,0,2.8f),2.5f);for(int j=0;j<4;j++){var g=Box("FallenMasonry",t,new Vector3(side*(wx-1.2f),.18f+j*.10f,-2.2f+j*1.4f),new Vector3(.8f,.35f,.7f),Stone);g.transform.localRotation=Quaternion.Euler(0,j*23,8);}}}
+            if(kind==5){for(int side=-1;side<=1;side+=2){Column(t,new Vector3(side*3.7f,0,-2.8f),side<0?1.4f:2.1f);Column(t,new Vector3(side*3.7f,0,2.8f),2.5f);for(int j=0;j<4;j++){var g=Box("FallenMasonry",t,new Vector3(side*(wx-1.2f),.18f+j*.10f,j==2?1.22f:-2.2f+j*1.4f),new Vector3(.8f,.35f,.7f),Stone);g.transform.localRotation=Quaternion.Euler(0,j*23,8);}}}
             if(kind==6){for(int side=-1;side<=1;side+=2){Column(t,new Vector3(side*3.2f,0,2.5f),2.3f);Plant(t,new Vector3(side*2.6f,0,-1.8f),side,true);}}
         }
     }

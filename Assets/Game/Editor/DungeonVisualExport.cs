@@ -45,7 +45,7 @@ namespace Podz.EditorTools
                 return null;
             var visualType = typeof(DungeonManager).Assembly.GetType("Podz.RedesignView");
             if (visualType == null) return null;
-            var view = Object.FindFirstObjectByType(visualType, FindObjectsInactive.Include) as Component;
+            var view = dungeon.WorldRoot?.GetComponentInChildren(visualType, true) as Component;
             return view != null ? view.transform : null;
         }
 

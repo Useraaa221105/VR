@@ -34,7 +34,7 @@ namespace Podz
 #endif
 
         static bool Exists<T>() where T : UnityEngine.Object =>
-            UnityEngine.Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length > 0;
+            UnityEngine.Object.FindObjectsByType<T>(FindObjectsInactive.Include).Length > 0;
 
         /// <summary>Called only by the explicit Inspector button while playing; real Init, rig and hands.</summary>
         public void StartInteraction()
@@ -49,7 +49,7 @@ namespace Podz
                 ModelAnchor == null || PlayerStart == null || Ground == null || ReviewCamera == null ||
                 !_placedMonster.transform.IsChildOf(ModelAnchor))
                 throw new InvalidOperationException("Сначала размести один поддержанный prefab и проверь ссылки стенда.");
-            var monsters = UnityEngine.Object.FindObjectsByType<Monster>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var monsters = UnityEngine.Object.FindObjectsByType<Monster>(FindObjectsInactive.Include);
             if (monsters.Length != 1) throw new InvalidOperationException("В сцене должен быть ровно один Monster, включая неактивные.");
             MonsterKind kind;
             if (_placedMonster is Slime slime && slime.HasSavedModel) kind = MonsterKind.Slime;

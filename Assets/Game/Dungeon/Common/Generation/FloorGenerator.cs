@@ -10,6 +10,31 @@ namespace Podz
         public readonly List<int> Depth = new List<int>();
         public int Start, Stairs;
         public Vector3 Origin, TransitionEntrance, TransitionForward;
+
+        internal readonly List<PassageMouth> Mouths = new List<PassageMouth>(16);
+
+        internal readonly struct PassageMouth
+        {
+            internal readonly Vector3 Center, Outward;
+            internal PassageMouth(Vector3 center, Vector3 outward) { Center = center; Outward = outward; }
+        }
+
+        internal void RememberPassage(int a, int b)
+        {
+            var direction = Rooms[b].center - Rooms[a].center;
+            direction.y = 0f;
+            direction.Normalize();
+            AddMouth(Rooms[a], direction);
+            AddMouth(Rooms[b], -direction);
+        }
+
+        void AddMouth(Bounds room, Vector3 outward)
+        {
+            float reach = Mathf.Abs(outward.x) > .5f ? room.extents.x : room.extents.z;
+            var center = room.center + outward * reach;
+            center.y = Origin.y;
+            Mouths.Add(new PassageMouth(center, outward));
+        }
     }
 
     /// <summary>
@@ -64,6 +89,7 @@ namespace Podz
             foreach (var l in links)
             {
                 if (l.Item1.x > l.Item2.x || l.Item1.y > l.Item2.y) continue; // каждый коридор один раз
+                L.RememberPassage(cells.IndexOf(l.Item1), cells.IndexOf(l.Item2));
                 BuildCorridor(root, origin, l.Item1, l.Item2, b, L);
             }
             var tc=cells[best];

@@ -299,12 +299,7 @@ namespace Podz
             int next = level + 1;
             var door=TransitionDoor.Create(_root,_layout.TransitionEntrance,next,b);
             door.transform.rotation=Quaternion.LookRotation(_layout.TransitionForward);
-            var landing=new GameObject("ThreeStepsAndPlatform").transform;landing.SetParent(_root,true);landing.position=stairsC;landing.rotation=door.transform.rotation;
-            for(int step=0;step<3;step++) {
-                float height=.2f*(step+1);
-                Prim.Cube("Step_"+(step+1),landing,new Vector3(0,height*.5f,-1.6f+step*.6f),new Vector3(2.6f,height,.6f),new Color(.4f,.38f,.33f));
-            }
-            Prim.Cube("FlatUpperPlatform",landing,new Vector3(0,.3f,.9f),new Vector3(3.2f,.6f,2f),new Color(.4f,.38f,.33f));
+            var landing = DungeonStairVisuals.CreateLanding(_root, stairsC, door.transform.rotation, 3);
             RegisterStairAccess(door, landing);
             Portal.Create(_root,landing.TransformPoint(new Vector3(0,.6f,1.15f)),next==4?"В логово":"На −"+next,new Color(.48f,.6f,.85f),()=>UseFloorPortal(next),()=>CanEnter(next,true));
 
@@ -357,9 +352,8 @@ namespace Podz
             Portal.Create(_root,back,"В таверну",new Color(.65f,.53f,.32f),()=>UseFloorPortal(0));
             var door=TransitionDoor.Create(_root,_layout.TransitionEntrance,3,b);door.transform.rotation=Quaternion.LookRotation(_layout.TransitionForward);
             if (!door.UsesSavedAsset) foreach(var n in new[]{"ArchL","ArchR","ArchTop"}){var r=door.transform.Find(n).GetComponent<Renderer>();r.sharedMaterial=OvergrownRuins.Stone;r.SetPropertyBlock(null);}
-            var landing=new GameObject("RuinsThreeStepsAndWallLanding").transform;landing.SetParent(_root,true);landing.position=RoomCenter(7)+_layout.TransitionForward*(_layout.Rooms[7].extents.z-2.1f);landing.rotation=door.transform.rotation;
-            for(int step=0;step<3;step++){float h=.2f*(step+1);OvergrownRuins.Box("Step_"+(step+1),landing,new Vector3(0,h*.5f,-1.6f+step*.6f),new Vector3(2.6f,h,.6f),OvergrownRuins.Stone);}
-            OvergrownRuins.Box("FlatWallLanding",landing,new Vector3(0,.3f,.9f),new Vector3(3.2f,.6f,2),OvergrownRuins.Stone);
+            var landingPosition = RoomCenter(7) + _layout.TransitionForward * (_layout.Rooms[7].extents.z - 2.1f);
+            var landing = DungeonStairVisuals.CreateLanding(_root, landingPosition, door.transform.rotation, 2);
             RegisterStairAccess(door, landing);
             var down=landing.TransformPoint(new Vector3(0,.6f,1.15f));OvergrownRuins.Reserve(down);
             Portal.Create(_root,down,"На −3",new Color(.61f,.47f,.26f),()=>UseFloorPortal(3),()=>CanEnter(3,true));
@@ -396,10 +390,8 @@ namespace Podz
             var door = TransitionDoor.Create(_root,_layout.TransitionEntrance,2,b);
             door.transform.rotation = Quaternion.LookRotation(_layout.TransitionForward);
             if (!door.UsesSavedAsset) foreach(var n in new[]{"ArchL","ArchR","ArchTop"}){var r=door.transform.Find(n).GetComponent<Renderer>();r.sharedMaterial=CavePrototype.Rock;r.SetPropertyBlock(null);}
-            var landing = new GameObject("ThreeStepsAndPlatform").transform;
-            landing.SetParent(_root,true); landing.position=RoomCenter(7)+_layout.TransitionForward*(_layout.Rooms[7].extents.z-2.1f); landing.rotation=door.transform.rotation;
-            for(int k=0;k<3;k++){float h=.2f*(k+1);UpperStone("Step_"+(k+1),landing,new Vector3(0,h*.5f,-1.6f+k*.6f),new Vector3(2.6f,h,.6f));}
-            UpperStone("FlatUpperPlatform",landing,new Vector3(0,.3f,.9f),new Vector3(3.2f,.6f,2));
+            var landingPosition = RoomCenter(7) + _layout.TransitionForward * (_layout.Rooms[7].extents.z - 2.1f);
+            var landing = DungeonStairVisuals.CreateLanding(_root, landingPosition, door.transform.rotation, 1);
             RegisterStairAccess(door, landing);
             var down=landing.TransformPoint(new Vector3(0,.6f,1.15f)); UpperCaves.Reserve(down);
             Portal.Create(_root,down,"На −2",new Color(.35f,.47f,.58f),()=>UseFloorPortal(2),()=>CanEnter(2,true));
@@ -426,7 +418,6 @@ namespace Podz
             UpperCaveWaterAudio.Install(_root);
             return _arrival;
         }
-        static GameObject UpperStone(string name,Transform parent,Vector3 pos,Vector3 size){var g=Prim.Cube(name,parent,pos,size,Color.white);var r=g.GetComponent<Renderer>();r.sharedMaterial=CavePrototype.Rock;r.SetPropertyBlock(null);return g;}
 
         void Decorate(int level, Biome b, Vector3 c, bool start, bool stairs, int type)
         {
@@ -619,6 +610,38 @@ namespace Podz
         }
 
         static Vector2 Horizontal(Vector3 v) => new Vector2(v.x, v.z);
+
+        // Only a queued enemy in an ordinary room mouth yields. An attacking or
+        // unopposed enemy can still pass through the corridor under its usual AI.
+        internal bool TryDoorwayYield(Vector3 from, Vector3 playerFeet, int id, out Vector3 direction)
+        {
+            direction = default;
+            if (!InDungeon || _layout == null || Level >= 4) return false;
+            float nearest = float.PositiveInfinity;
+            foreach (var mouth in _layout.Mouths)
+            {
+                var toPlayer = playerFeet - mouth.Center;
+                toPlayer.y = 0f;
+                if (toPlayer.sqrMagnitude > 3.2f * 3.2f) continue;
+
+                var at = from - mouth.Center;
+                float along = Vector3.Dot(at, mouth.Outward);
+                var right = Vector3.Cross(Vector3.up, mouth.Outward);
+                float side = Vector3.Dot(at, right);
+                if (along < -1.2f || along > .55f || Mathf.Abs(side) > 1.1f) continue;
+                if (at.sqrMagnitude >= nearest) continue;
+
+                // Move back into the actual room, off the centre line. Keep the
+                // same side when already offset, so enemies don't sway between sides.
+                float playerSide = Vector3.Dot(toPlayer, right);
+                float sign = Mathf.Abs(side) > .25f ? Mathf.Sign(side) :
+                    Mathf.Abs(playerSide) > .25f ? -Mathf.Sign(playerSide) : (id % 2 == 0 ? 1f : -1f);
+                var recess = mouth.Center - mouth.Outward * 1.75f + right * (sign * 1.35f);
+                direction = recess - from;
+                nearest = at.sqrMagnitude;
+            }
+            return nearest < float.PositiveInfinity;
+        }
 
         internal bool BlocksPortalStep(MonsterKind kind, Vector3 from, Vector3 to)
         {

@@ -27,7 +27,7 @@ namespace Podz {
             var chosen=clip!=null?clip:_instance._defaultClip;
             if(_instance._source.clip!=chosen)_instance._source.clip=chosen;
             _instance.transform.position=position;_instance._source.volume=Mathf.Clamp01(volume);_instance._source.Play();
-            int listeners=Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Length;
+            int listeners=Object.FindObjectsByType<AudioListener>().Length;
             Debug.Log($"[MandrakeVoice] Play pos={position}; listeners={listeners}; listenerVolume={AudioListener.volume}; listenerPause={AudioListener.pause}; sourceMute={_instance._source.mute}; mixer=direct; DSP={AudioSettings.dspTime:F3}");
             return true;
         }

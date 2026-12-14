@@ -25,7 +25,7 @@ namespace Podz
         public static HintsToggle I;
         TextMesh _corner, _toast;
         Renderer _cornerBg, _toastBg;
-        float _toastUntil, _cornerW = 0.4f;
+        float _toastUntil;
         Edge _stick;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
