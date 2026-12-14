@@ -93,6 +93,25 @@ Shader "Podz/Redesign Atmosphere" {
     // Only FloodedCave emits these codes. The other three floors keep their original shading paths.
     half role=i.color.a;
 
+    if(_AtlasFloor>1.5 && role>.911h && role<.917h)
+    {
+       // Color and sediment are world-locked. They do not wash out the near geometry.
+       float3 q=i.world-_AtlasOrigin.xyz;
+       float az=atan2(q.x,q.z);
+       float2 broad=float2(az*5.1,q.y*.082);
+       half strata=GrottoNoise(broad+float2(.075*q.y,0));
+       half folded=GrottoNoise(q.xz*.082+q.y*float2(.032,.096));
+       half mineral=GrottoNoise(float2(az*32,q.y*.54)+folded*.75);
+       half ribs=smoothstep(.12h,.84h,folded*.68h+strata*.46h);
+       half rift=exp2(-pow((az-.25)*2.34,2)-pow((q.y-29)*.050,2));
+       half farRim=exp2(-pow((az+.53)*1.95,2)-pow((q.y-43)*.048,2));
+       half3 shade=half3(.023h,.034h,.051h), rock=half3(.115h,.17h,.24h), bright=half3(.25h,.46h,.63h);
+       if(_AtlasFloor<2.5){shade=half3(.027h,.042h,.034h);rock=half3(.19h,.228h,.137h);bright=half3(.58h,.56h,.289h);}
+       else if(_AtlasFloor>3.5){shade=half3(.037h,.027h,.041h);rock=half3(.188h,.111h,.092h);bright=half3(.44h,.247h,.14h);}
+       half3 output=lerp(shade,rock,ribs*.85h)+bright*(rift*.53h+farRim*.34h)*(.58h+strata*.42h);
+       output*=.66h+.34h*mineral+.13h*strata;
+       return half4(output,1);
+    }
     float3 toCamp=_OpenCaveCamp.xyz+float3(0,.33,0)-i.world;
     half campPower=0;
     if(_OpenFirstFloor>.5&&_OpenCaveCamp.w>.5)
@@ -278,7 +297,7 @@ Shader "Podz/Redesign Atmosphere" {
 
     // Atlas: the same material response on four floors; location and light direction
     // (not a uniform grading pass) set the atmosphere. All math is stereo safe.
-    if(_AtlasFloor > .5 && ((role<.85h && (role>.135h || _AtlasFloor<1.5)) || role>.95h))
+    if(_AtlasFloor > .5 && ((role<.85h && (role>.09h || _AtlasFloor<1.5)) || role>.95h))
     {
        const half3 luma=half3(.27h,.56h,.17h);
        float3 p=i.world, eye=GetCameraPositionWS();
@@ -344,6 +363,9 @@ Shader "Podz/Redesign Atmosphere" {
           half steep=.36h+.58h*saturate(dot(lifted,overhead));
           half wet=pow(saturate(dot(reflect(-v,lifted),overhead)),18);
           half3 materialLight=half3(.41h,.46h,.47h)+cold*(.26h+rake*.37h+b*1.05h)+warm*(a*1.18h+d*1.08h);
+          if(f>1.5h&&f<2.5h) materialLight=half3(.24h,.30h,.23h)+cold*(.21h+rake*.34h+b*.85h)+warm*(a*1.30h+d*.84h);
+          else if(f>2.5h&&f<3.5h) materialLight=half3(.235h,.29h,.40h)+cold*(.16h+rake*.44h+b*.79h)+warm*(a*1.32h+d*.80h);
+          else if(f>3.5h) materialLight=half3(.255h,.230h,.263h)+cold*(.18h+rake*.45h+b*.62h)+warm*(a*1.25h+d*.74h);
           c=body*steep*materialLight+wet*lerp(.047h,.19h,paving)*(cold*.58h+warm*(a+d));
           if(f>1.5h && f<2.5h){
              float2 sun=float2((hall.x+hall.y*.49+1.6)*.29,(hall.z-1.25)*.22);
@@ -351,11 +373,23 @@ Shader "Podz/Redesign Atmosphere" {
              half weather=GrottoNoise(uv*1.9);
              c+=body*half3(1.00h,.76h,.30h)*sunspot*(.50h+weather*.85h);
              c+=body*half3(.28h,.20h,.065h)*sunspot*saturate(lifted.y);
+             float along=(hall.x-1.27*hall.y+1.6)*.52;
+             half lace=smoothstep(.44h,.80h,GrottoNoise(float2(along,hall.z*.44)+weather*.16));
+             half window=exp2(-pow((hall.x+.61*hall.y-1.74)*.25,2)-pow((hall.z-.65)*.17,2));
+             half facing=.26h+.74h*saturate(dot(lifted,normalize(half3(-.41h,.79h,.48h))));
+             c+=body*half3(1,.73h,.36h)*window*facing*(.45h+lace*1.27h);
+             c+=wet*half3(.55h,.41h,.18h)*window*.23h*paving;
           }
           if(f>2.5h && f<3.5h){
              half blue=exp2(-dot(hall*float3(.15,.10,.144),hall*float3(.15,.10,.144)));
              half sconce=exp2(-abs(abs(hall.x)-3.3)*.85-abs(hall.y-2.7)*.44-abs(hall.z-1.2)*.26);
-             c+=body*(half3(.27h,.50h,.84h)*blue*.69h+half3(1.0h,.46h,.117h)*sconce*.62h);
+             float archX=hall.x+hall.y*.58f+2.42;
+             half steelRake=exp2(-pow(archX*.40,2)-pow((hall.z-1.95)*.143,2));
+             half pools=exp2(-pow((abs(hall.x)-3.4)*.50,2)-pow(hall.y*.42,2));
+             half torchSpots=saturate(sconce*.7h+pools*(.75h+.25h*cos(hall.z*1.13)));
+             c+=body*(half3(.38h,.56h,.91h)*(blue*.30h+steelRake*.67h)
+                  +half3(1.0h,.47h,.15h)*torchSpots*.89h);
+             c+=wet*half3(.33h,.41h,.54h)*steelRake*.15h*paving;
           }
           if(f>3.5h && paving>.5h){
              // Restricted to the side of the arena; this is an ash-seam initially
@@ -369,7 +403,13 @@ Shader "Podz/Redesign Atmosphere" {
              c+=half3(.32h,.081h,.008h)*ember+half3(.14h,.031h,.004h)*crackGlow;
           }
           // Keep the hottest pockets below masonry and colder smoke above.
-          if(f>3.5h)c+=warm*max(a,b*.67h)*(.14h+.18h*saturate(-location.y*.20h));
+          if(f>3.5h){
+             c+=warm*max(a,b*.67h)*(.12h+.15h*saturate(-location.y*.20h));
+             float2 flank=float2((abs(hall.x)-12.8)*.081,(hall.z-23)*.062);
+             half houseLights=exp2(-dot(flank,flank))*exp2(-abs(hall.y-1.3)*.10);
+             half greyRim=saturate(dot(lifted,normalize(half3(-.27h,.67h,.53h))));
+             c+=body*(half3(.34h,.28h,.415h)*greyRim*.45h+half3(.83h,.33h,.09h)*houseLights*.64h);
+          }
        }
               half3 air=fog*(.49h+.66h*lightVeil);
        if(f>1.5h&&f<2.5h)

@@ -274,8 +274,24 @@ namespace Podz
             for(int a=0;a<slices;a++)for(int h=0;h<layers;h++)
             {
                 float tint=.11f+.41f*Mathf.PerlinNoise(84+a*.28f,13+h*.71f);
-                b.StrataQuad(Escarpment(a,h),Escarpment(a,h+1),Escarpment(a+1,h+1),Escarpment(a+1,h),Color.Lerp(limestone,fault,tint));
+                b.VaultFace(Escarpment(a,h),Escarpment(a,h+1),Escarpment(a+1,h+1),Escarpment(a+1,h),Color.Lerp(limestone,fault,tint));
             }
+            // The long north cliff is the nearest layer. Carry a lower-contrast
+            // cavern shell all around the district, including its lateral views.
+            const int around=50, above=8;
+            Vector3 Wrap(int u,int h)
+            {
+                float az=(u%around)*Mathf.PI*2/around;
+                float t=h/(float)above;
+                float radius=Mathf.Lerp(142f,25f,Mathf.Pow(t,1.35f));
+                float fold=4.2f*Mathf.Sin(az*3+t*4)+3.6f*Mathf.Sin(az*8-t*5);
+                return b.C+new Vector3(Mathf.Sin(az)*(radius+fold),
+                    Mathf.Lerp(-28f,96f,t)+3.7f*Mathf.Sin(az*5+t*3),Mathf.Cos(az)*(radius+fold)*1.13f);
+            }
+            for(int u=0;u<around;u++)for(int h=0;h<above;h++)
+                b.VaultFace(Wrap(u,h),Wrap(u,h+1),Wrap(u+1,h+1),Wrap(u+1,h),limestone);
+            for(int u=0;u<around;u++)
+                b.VaultFace(Wrap(u,above),b.C+Vector3.up*100,Wrap(u+1,above),Wrap(u,above),limestone);
             for(int j=0;j<7;j++)
             {
                 float u=(j-3)*30f;

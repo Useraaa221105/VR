@@ -127,6 +127,36 @@ namespace Podz
                 _atlas.SetVector("_AtlasA",a);_atlas.SetVector("_AtlasB",b);_atlas.SetVector("_AtlasC",c);
             }
 
+            internal void AddAtlasAccentLights(int floor)
+            {
+                // At most three local, unshadowed accent lights per floor;
+                // no global light objects, billboards or new render targets.
+                void Lamp(string label, Vector3 position,Color color,float radius,float strength)
+                {
+                    var light=Prim.PointLight(_host,position,color,radius,strength);
+                    light.name=label;
+                    light.shadows=LightShadows.None;
+                }
+                if(floor==2){
+                    Lamp("Ruin opening – warm daylight",_atlasHall+new Vector3(-2,4.35f,1.4f),
+                        new Color(1f,.77f,.43f),9.2f,2.1f);
+                    if(Rooms.Length==8)Lamp("Well opening – filtered light",Rooms[6].center+new Vector3(3.1f,4.8f,1.6f),
+                        new Color(.83f,.92f,.65f),9.1f,1.35f);
+                } else if(floor==3){
+                    Lamp("Knight hall – cold opening",_atlasHall+new Vector3(-1.3f,4.46f,3.8f),
+                        new Color(.60f,.76f,1f),9.5f,1.38f);
+                    Lamp("Knight hall – lanterns",_atlasHall+new Vector3(3.1f,2.28f,-1.7f),
+                        new Color(1f,.53f,.195f),7f,1.26f);
+                } else if(floor==4){
+                    Lamp("Ash city – west embers",new Vector3(-8.2f,1.11f,7.8f),
+                        new Color(1f,.43f,.19f),12f,1.65f);
+                    Lamp("Ash city – east embers",new Vector3(9.4f,1.33f,13.2f),
+                        new Color(1f,.51f,.28f),11f,1.55f);
+                    Lamp("Ash city – cool roof opening",new Vector3(.3f,9f,-3.9f),
+                        new Color(.71f,.79f,.96f),20f,1.12f);
+                }
+            }
+
             void BindAtlas(MeshRenderer renderer)
             {
                 if(_atlas==null)return;

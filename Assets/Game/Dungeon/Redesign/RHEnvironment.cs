@@ -22,6 +22,7 @@ namespace Podz
                 if(floor==2) b.DressPolishedRuins();
                 if(floor==3) b.PolishFortress();
                 if(floor==4) b.DressPolishedCity();
+                if(floor>=2) b.AddAtlasAccentLights(floor);
                 b.IntegrateTerrain(floor); b.BuildNear(floor,view);
                 if(floor==1 && b.OpenFirstFloor) b.DressCamp(view);
                 b.Flush(view);
@@ -91,6 +92,13 @@ namespace Podz
                 color.a=role;
                 CaveTriangle(a,b,c,Vector3.zero,Vector3.zero,Vector3.zero,color,color,color);
                 CaveTriangle(a,c,d,Vector3.zero,Vector3.zero,Vector3.zero,color,color,color);
+            }
+            internal void VaultFace(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color tint)
+            {
+                // A distinct material role for the enclosing bedrock, not the playable walls.
+                tint.a=.914f;
+                CaveTriangle(a,b,c,Vector3.zero,Vector3.zero,Vector3.zero,tint,tint,tint);
+                CaveTriangle(a,c,d,Vector3.zero,Vector3.zero,Vector3.zero,tint,tint,tint);
             }
             internal void Quad(Vector3 a,Vector3 c,Vector3 d,Vector3 e,Color color) { Tri(a,c,d,color);Tri(a,d,e,color); }
             internal void StrataBlock(Vector3 center,Vector3 size,Color color,float yaw) {
@@ -344,12 +352,15 @@ namespace Podz
         internal int Triangles;
         internal int Level;
         internal bool ClearCaveAir;
+        Color _oldAmbient;
+        SphericalHarmonicsL2 _oldAmbientProbe;
         bool _active,_hadFog; Camera _camera; float _oldFar,_fogStart,_fogEnd; Color _fogColor,_oldBackground; static RedesignView Current;
         internal void Switch(bool on) {
             if(_active==on)return;
             _active=on;
             foreach(var r in Hidden)if(r!=null)r.enabled=!on;
             foreach(var r in GetComponentsInChildren<MeshRenderer>(true))r.enabled=on;
+            foreach(var lamp in GetComponentsInChildren<Light>(true))lamp.enabled=on;
             if(on){
                 _camera=PlayerRig.I?.Cam; if(_camera==null)_camera=Camera.main;
                 _fogStart=RenderSettings.fogStartDistance;_fogEnd=RenderSettings.fogEndDistance;_fogColor=RenderSettings.fogColor;
@@ -357,6 +368,17 @@ namespace Podz
                 if(Level==1) RenderSettings.fogColor=new Color(.10f,.167f,.142f);
                 _hadFog=RenderSettings.fog;
                 if(ClearCaveAir) RenderSettings.fog=false;
+                if(Level>=2){
+                    _oldAmbient=RenderSettings.ambientLight;
+                    _oldAmbientProbe=RenderSettings.ambientProbe;
+                    var ambient=Level switch {
+                        2 => new Color(.32f,.34f,.255f),
+                        3 => new Color(.275f,.315f,.385f),
+                        _ => new Color(.33f,.284f,.258f)
+                    };
+                    RenderSettings.ambientLight=ambient;
+                    var sky=new SphericalHarmonicsL2();sky.AddAmbientLight(ambient);RenderSettings.ambientProbe=sky;
+                }
                 if(Level==2) RenderSettings.fogColor=new Color(.198f,.224f,.192f);
                 if(_camera!=null){_oldFar=Current!=null&&Current!=this&&Current._camera==_camera?Current._oldFar:_camera.farClipPlane;
                     _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=ClearCaveAir?(Level switch {
@@ -369,6 +391,7 @@ namespace Podz
             }
             else {
                 if(ClearCaveAir) RenderSettings.fog=_hadFog;
+                if(Level>=2){RenderSettings.ambientLight=_oldAmbient;RenderSettings.ambientProbe=_oldAmbientProbe;}
                 RenderSettings.fogStartDistance=_fogStart;RenderSettings.fogEndDistance=_fogEnd;RenderSettings.fogColor=_fogColor;
                 if(_camera!=null){_camera.farClipPlane=_oldFar;_camera.backgroundColor=_oldBackground;}
                 if(Current==this)Current=null;

@@ -141,13 +141,10 @@ namespace Podz
                     {
                         float d=.73f+.26f*(.5f+.5f*Mathf.Cos(k*2.37f+r*.53f));
                         var tint=r==4?rim:Color.Lerp(low,high,.22f*r);
-                        b.Quad(rings[r,k],rings[r+1,k],rings[r+1,j],rings[r,j],tint*d);
+                        b.VaultFace(rings[r,k],rings[r+1,k],rings[r+1,j],rings[r,j],tint*d);
                     }
-                    if(k%3==1)continue;
-                    float t=6+(k*23)%14;
-                    var p=rings[k%2==0?3:2,k]+Y*2;
-                    b.Tube(p,p+V(1,-t,2),3.55f,.28f,low*.82f,5);
-                    if(k%2==0)b.Tube(p+V(4,1,-2),p+V(5,-t*.59f,-1),2.05f,.18f,low,5);
+                    // The silhouette is now the continuous textured vault.
+                    // Omit the old detached low-poly pendants.
                 }
                 // A full three-dimensional lip covers the opening if the original
                 // camera uses a solid background rather than an authored sky.
