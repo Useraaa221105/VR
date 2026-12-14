@@ -794,8 +794,16 @@ namespace Podz
                 mandrake.CutZone != null && mandrake.CutZone.enabled)
             {
                 var cam = _rig.Cam.transform;
-                if (mandrake.CutZone.Raycast(new Ray(cam.position, cam.forward), out var cut, 2.4f) &&
-                    !Rays.Blocked(cam.position, cut.point, _rig.transform))
+                var cutCenter = mandrake.CutZone.transform.TransformPoint(mandrake.CutZone.center);
+                var aim = new Ray(cam.position, cam.forward);
+                var toCenter = cutCenter - aim.origin;
+                float depth = Vector3.Dot(toCenter, aim.direction);
+                // A held plant still requires aiming at its base; accept a small
+                // desktop aim margin without enlarging the actual VR cut volume.
+                bool nearBase = depth > 0f && toCenter.sqrMagnitude <= 2.4f * 2.4f &&
+                    (toCenter - aim.direction * depth).sqrMagnitude <= .15f * .15f;
+                if ((mandrake.CutZone.Raycast(aim, out _, 2.4f) || nearBase) &&
+                    !Rays.Blocked(cam.position, cutCenter, _rig.transform))
                 {
                     var rotation = Quaternion.LookRotation(f, Vector3.up) * Quaternion.Euler(0, 0, 90);
                     var center = mandrake.CutZone.transform.TransformPoint(mandrake.CutZone.center)

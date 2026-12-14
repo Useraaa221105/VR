@@ -25,6 +25,7 @@ namespace Podz
             _rootGo.GetComponent<Collider>().enabled = false;
             _root = MonsterGrabPoint.Add(_rootGo, this, false);
             CreateCutZone();
+            PrepareLeafCue();
             SetState("Спит");
         }
 
@@ -35,6 +36,7 @@ namespace Podz
                 !_leavesGo.transform.IsChildOf(transform) || !_rootGo.transform.IsChildOf(transform))
                 throw new System.InvalidOperationException("Mandrake: потеряны ссылки Leaves/Root сохранённой модели.");
             CreateCutZone();
+            PrepareLeafCue();
             SetState("Спит");
         }
 
@@ -47,6 +49,48 @@ namespace Podz
             CutZone.size = new Vector3(.14f, .06f, .14f);
             CutZone.isTrigger = true;
             HitZone.Add(zone, this, Zone.Leaves);
+        }
+
+
+        Transform _leafVisual;
+        Renderer _leafVeins, _leafBlades;
+        Color _veinBase, _bladeBase;
+        Quaternion _leafRest;
+        float _leafCue;
+        void PrepareLeafCue()
+        {
+            _leafVisual = _leavesGo.transform.Find("BroadMandrakeLeafVisual");
+            if (_leafVisual == null) return;
+            _leafRest = _leafVisual.localRotation;
+            _leafVeins = _leafVisual.Find("MergedLeafVeins")?.GetComponent<Renderer>();
+            if (_leafVeins != null && _leafVeins.sharedMaterial != null)
+                _veinBase = _leafVeins.sharedMaterial.color;
+            else _leafVeins = null;
+            _leafBlades = _leafVisual.Find("PointedBroadLeaves")?.GetComponent<Renderer>();
+            if (_leafBlades != null && _leafBlades.sharedMaterial != null)
+                _bladeBase = _leafBlades.sharedMaterial.color;
+            else _leafBlades = null;
+            var mound = _leafVisual.Find("SoftEarthMound")?.GetComponent<Renderer>();
+            if (mound != null) Prim.SetColor(mound, new Color(.255f,.201f,.121f));
+        }
+
+        void UpdateLeafCue(float dt)
+        {
+            if (_leafVisual == null) return;
+            // The silhouette stays camouflaged at a distance. Near the player,
+            // only the rendered leaves rustle; the grip and cut colliders stay put.
+            float target = State == "Настороже" || State == "Спит"
+                ? 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.85f, 2.35f, DistToPlayer)) : 0f;
+            float old = _leafCue;
+            _leafCue = Mathf.MoveTowards(old, target, dt * 3.5f);
+            if (_leafCue == 0 && old == 0) return;
+            float phase = Time.time * 6f + Id * .73f;
+            _leafVisual.localRotation = _leafRest * Quaternion.Euler(
+                Mathf.Sin(phase) * 4.5f * _leafCue, 0f, Mathf.Sin(phase * .64f) * 5.5f * _leafCue);
+            if (_leafVeins != null)
+                Prim.SetColor(_leafVeins, Color.Lerp(_veinBase, new Color(.43f,.63f,.19f), _leafCue * .42f));
+            if (_leafBlades != null)
+                Prim.SetColor(_leafBlades, Color.Lerp(_bladeBase, new Color(.305f,.449f,.156f), _leafCue * .58f));
         }
 
         bool _standingInRange;
@@ -67,6 +111,7 @@ namespace Podz
         protected override void Tick(float dt)
         {
             CheckApproach();
+            UpdateLeafCue(dt);
             switch (State)
             {
                 case "Спит":
