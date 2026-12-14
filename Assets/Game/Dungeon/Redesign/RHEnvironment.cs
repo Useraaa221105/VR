@@ -27,6 +27,7 @@ namespace Podz
                 if(floor==4) b.DressReferenceCity();
                 if(floor==1) b.DressWholeAtlasCave();
                 if(floor==2) b.DressWholeAtlasRuins();
+                if(floor==2) b.DressMandrakeHabitat();
                 if(floor==3) b.DressWholeAtlasFortress();
                 if(floor==4) b.DressWholeCity();
                 if(floor>=2) b.AddAtlasAccentLights(floor);

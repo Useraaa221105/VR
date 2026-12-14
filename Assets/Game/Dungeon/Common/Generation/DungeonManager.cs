@@ -881,10 +881,21 @@ namespace Podz
 
             Physics.SyncTransforms();
             var kind = PickKind(b, ri);
+            bool hiddenPlant = Level == 2 && kind == MonsterKind.Mandrake;
+            if (hiddenPlant)
+            {
+                MandrakeHabitat.AddCandidates(room, Origin.y, cands);
+                if (refill && PlayerRig.I != null)
+                {
+                    var targetFeet = PlayerRig.I.Feet;
+                    cands.Sort((p, q) => (q - targetFeet).sqrMagnitude.CompareTo((p - targetFeet).sqrMagnitude));
+                }
+            }
             foreach (var candidate in cands)
             {
                 if (Level == 1 && !UpperCaves.Free(candidate, ri)) continue;
                 if (Level == 2 && !OvergrownRuins.Free(candidate, ri)) continue;
+                if (hiddenPlant && !MandrakeHabitat.Contains(room, candidate)) continue;
                 if (refill && PlayerRig.I != null && (PlayerRig.I.Feet - candidate).magnitude < 4f) continue;
                 if (!TryPlaceMonster(candidate, kind, out var pos) || !CanReachRoom(pos, r)) continue;
                 var direction = new Vector3(r.center.x - pos.x, 0f, r.center.z - pos.z);
@@ -892,7 +903,7 @@ namespace Podz
                 room.min = new Vector3(room.min.x, pos.y, room.min.z);
                 var m = Spawn(kind, pos, room, yaw);
                 _roomOf[m] = ri;
-                if (refill)
+                if (refill && !hiddenPlant)
                 {
                     SpawnFx(pos);
                     if (PlayerRig.I != null && RoomIndexAt(PlayerRig.I.Feet) == ri) Hints.Show($"Из тёмного угла выполз новый монстр — {Bestiary.Get(m.Kind).Name}!", HintPri.Action, 2.5f);
