@@ -45,7 +45,7 @@ namespace Podz
         {
             if (_root == null) return;
             var P = PlayerRig.I;
-            bool show = P != null && !P.IsXR && !P.MouseCaptured && !BestiaryCard.Open;
+            bool show = P != null && !P.IsXR && !P.MouseCaptured && !BestiaryCard.Open && !DebugOverlay.DesktopMenuOpen;
             if (_root.gameObject.activeSelf != show) _root.gameObject.SetActive(show);
             if (show) _frame.transform.localScale = new Vector3(1.02f, 0.2f, 1) * (1f + 0.015f * Mathf.Sin(Time.unscaledTime * 4f)); // мягко «дышит»
         }

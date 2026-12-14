@@ -24,6 +24,10 @@ namespace Podz
             || UnityEditor.SessionState.GetBool("Podz.CheatDesktopRun", false);
 #endif
         bool _desktopOpened;
+        bool _captureAfterMenu;
+        bool _guiF1Held, _guiMHeld;
+        KeyCode _lastMenuKey;
+        float _lastMenuKeyTime = -1f;
         bool _kitchenToolsPage;
         static readonly ToolType[] HuntKit = { ToolType.Spatula, ToolType.Net, ToolType.Cleaver, ToolType.Hammer, ToolType.Shield };
 
@@ -86,7 +90,12 @@ namespace Podz
         [UnityEditor.MenuItem("Podz/Запустить Desktop с читами", priority = 1)]
         static void StartDesktopCheats()
         {
-            if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode) return;
+            if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                if (UnityEditor.EditorApplication.isPlaying && DesktopEditorTest) FocusCheatGameView();
+                else Debug.Log("[Test profile] Stop Play before launching Desktop with cheats.");
+                return;
+            }
             if (UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().path != "Assets/Game/Scenes/Main.unity")
             {
                 if (!UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
@@ -105,9 +114,19 @@ namespace Podz
             UnityEditor.EditorApplication.playModeStateChanged += ClearOneShot;
         }
 
+        static void FocusCheatGameView()
+        {
+            if (!UnityEditor.EditorApplication.isPlaying || !DesktopEditorTest) return;
+            var gameView = typeof(UnityEditor.EditorWindow).Assembly.GetType("UnityEditor.GameView");
+            if (gameView != null) UnityEditor.EditorWindow.GetWindow(gameView).Focus();
+        }
+
         static void ClearOneShot(UnityEditor.PlayModeStateChange state)
         {
+            if (state == UnityEditor.PlayModeStateChange.EnteredPlayMode && DesktopEditorTest)
+                UnityEditor.EditorApplication.delayCall += FocusCheatGameView;
             if (state != UnityEditor.PlayModeStateChange.EnteredEditMode) return;
+            UnityEditor.EditorApplication.delayCall -= FocusCheatGameView;
             UnityEditor.SessionState.EraseBool("Podz.CheatDesktopRun");
             UnityEditor.SessionState.EraseBool("Podz.CheatDesktopOnce");
         }
@@ -294,12 +313,45 @@ namespace Podz
             }
         }
 
-        void SetDesktopVisible(bool value)
+        void SetDesktopVisible(bool value, bool launched = false)
         {
+            if (Visible == value) return;
+            var rig = PlayerRig.I;
+            if (value) _captureAfterMenu = launched || (rig != null && rig.MouseCaptured);
             Visible = value;
             if (!value) _kitchenToolsPage = false;
-            if (DesktopReady) PlayerRig.I.Capture(!value);
+            if (DesktopReady)
+                rig.Capture(!value && _captureAfterMenu && Application.isFocused &&
+                    !HudPanel.ModalOpen && !DTime.Paused);
             Debug.Log("[B Cheats UI] " + (value ? "open" : "close"));
+        }
+
+        void MenuKey(KeyCode key)
+        {
+            // A native key can arrive through both Input System and IMGUI.
+            if (key == _lastMenuKey && Time.realtimeSinceStartup - _lastMenuKeyTime < .09f) return;
+            _lastMenuKey = key;
+            _lastMenuKeyTime = Time.realtimeSinceStartup;
+            SetDesktopVisible(!Visible);
+        }
+
+        void MenuGuiKeys(Event input)
+        {
+            if (input.type != EventType.KeyDown && input.type != EventType.KeyUp) return;
+            if (input.keyCode != KeyCode.F1 && input.keyCode != KeyCode.M) return;
+            if (input.alt || input.control || input.command) return;
+            bool f1 = input.keyCode == KeyCode.F1;
+            bool held = f1 ? _guiF1Held : _guiMHeld;
+            bool down = input.type == EventType.KeyDown;
+            if (f1) _guiF1Held = down; else _guiMHeld = down;
+            if (down && !held && _desktopOpened) MenuKey(input.keyCode);
+            input.Use();
+        }
+
+        void OnApplicationFocus(bool focused)
+        {
+            if (!focused) _guiF1Held = _guiMHeld = false;
+            else if (DesktopReady && Visible) PlayerRig.I.Capture(false);
         }
 
         void GiveAllTools()
@@ -377,43 +429,52 @@ namespace Podz
 
         void OnGUI()
         {
-            if (!DesktopReady || Event.current.type != EventType.Repaint) return;
-            var fill = new Color(.07f,.12f,.17f,.97f);
-            var accent = new Color(.17f,.37f,.39f,1f);
+            if (!DesktopReady) return;
+            MenuGuiKeys(Event.current);
             var old = GUI.color;
-            if (!Visible)
+            var oldEnabled = GUI.enabled;
+            var oldDepth = GUI.depth;
+            GUI.depth = -100;
+            try
             {
-                GUI.color = fill;
-                GUI.DrawTexture(LauncherRect, Texture2D.whiteTexture);
+                if (!Visible)
+                {
+                    if (_desktopOpened && GUI.Button(LauncherRect, "Тестовое меню · M / F1") && !AutomaticQa)
+                        SetDesktopVisible(true);
+                    return;
+                }
+                var p = PanelRect;
+                GUI.color = new Color(.07f,.12f,.17f,.97f);
+                GUI.DrawTexture(p, Texture2D.whiteTexture);
                 GUI.color = Color.white;
-                GUI.Label(LauncherRect, "  Тестовое меню · M / F1");
-                GUI.color = old;
-                return;
+                GUI.Label(new Rect(p.x + 12, p.y + 7, p.width - 24, 24), "ТЕСТОВЫЙ ПРОФИЛЬ B · обычный прогресс не меняется");
+                var dm = DungeonManager.I;
+                var rig = PlayerRig.I;
+                var status = dm != null && dm.InDungeon ? "Этаж −" + dm.Level : "Таверна";
+                GUI.Label(new Rect(p.x + 12, p.y + 33, p.width - 24, 24),
+                    $"{status} · {Wallet.Coins} монет · HP {rig.Health.HP:0} · инструменты {rig.Tools.Count}/7");
+                for (int i = 0; i <= 10; i++)
+                {
+                    var label = DesktopLabel(i);
+                    if (label == null) continue;
+                    GUI.enabled = oldEnabled && ButtonEnabled(i);
+                    if (GUI.Button(DesktopButtonRect(i), label) && !AutomaticQa)
+                    {
+                        RunDesktopButton(i);
+                        // Close/sub-page changes the control tree after this event.
+                        return;
+                    }
+                }
+                GUI.enabled = oldEnabled;
+                GUI.Label(new Rect(p.x + 12, p.yMax - 28, p.width - 24, 23),
+                    _kitchenToolsPage ? "Темп и правила кухни не изменены" : "M / F1 — меню · Esc освобождает курсор");
             }
-            var p = PanelRect;
-            GUI.color = fill;
-            GUI.DrawTexture(p, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            GUI.Label(new Rect(p.x + 12, p.y + 7, p.width - 24, 24), "ТЕСТОВЫЙ ПРОФИЛЬ B · обычный прогресс не меняется");
-            var dm = DungeonManager.I;
-            var status = dm.InDungeon ? "Этаж −" + dm.Level : "Таверна";
-            GUI.Label(new Rect(p.x + 12, p.y + 33, p.width - 24, 24),
-                $"{status}   ·   {Wallet.Coins} монет   ·   HP {PlayerRig.I.Health.HP:0}");
-            for (int i = 0; i <= 10; i++)
+            finally
             {
-                var label = DesktopLabel(i);
-                if (label == null) continue;
-                var rect = DesktopButtonRect(i);
-                var enabled = ButtonEnabled(i);
-                GUI.color = enabled ? accent : new Color(.18f,.20f,.22f,1f);
-                GUI.DrawTexture(rect, Texture2D.whiteTexture);
-                GUI.color = enabled ? Color.white : new Color(.63f,.68f,.73f);
-                GUI.Label(new Rect(rect.x + 7, rect.y + 3, rect.width - 10, rect.height), label);
+                GUI.depth = oldDepth;
+                GUI.enabled = oldEnabled;
+                GUI.color = old;
             }
-            GUI.color = Color.white;
-            GUI.Label(new Rect(p.x + 12, p.yMax - 28, p.width - 24, 23),
-                _kitchenToolsPage ? "Темп и правила кухни не изменены" : "M / F1 — меню · Esc освобождает курсор");
-            GUI.color = old;
         }
 
         void Update()
@@ -431,11 +492,15 @@ namespace Podz
                 if (!_desktopOpened)
                 {
                     _desktopOpened = true;
-                    SetDesktopVisible(true);
+                    SetDesktopVisible(true, launched: true);
                     if (AutomaticQa) StartCoroutine(CheatUiQa.Run(this));
                 }
-                if (DIn.Down(Key.F1) || DIn.Down(Key.M)) SetDesktopVisible(!Visible);
-                if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+                else if (DIn.Down(Key.F1)) MenuKey(KeyCode.F1);
+                else if (DIn.Down(Key.M)) MenuKey(KeyCode.M);
+
+                // Legacy headless QA uses virtual Input System devices which do not
+                // generate native IMGUI pointer events. Never poll this path in play.
+                if (AutomaticQa && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
                 {
                     var pos = Mouse.current.position.ReadValue();
                     var top = new Vector2(pos.x, Screen.height - pos.y);
