@@ -50,7 +50,7 @@ namespace Podz
         float _dropMinY;
         [SerializeField] Renderer[] _rends;
         [SerializeField] Color[] _baseColors;
-        bool _greyed;
+        bool _greyed, _restoreAuthoredMaterials;
 
         readonly Vector3[] _bufPos = new Vector3[10];
         readonly float[] _bufT = new float[10];
@@ -76,6 +76,13 @@ namespace Podz
             {
                 var saved = Instantiate(prefab, home, false);
                 saved.Home = home;
+                if ((int)t >= (int)ToolType.Spatula && (int)t <= (int)ToolType.Shield)
+                {
+                    // Include any renderer added/replaced in the authored hunting prefab, but not
+                    // the tavern model that KitchenToolBelt adds later. The asset owns normal colours.
+                    saved._rends = saved.GetComponentsInChildren<Renderer>(true);
+                    saved._restoreAuthoredMaterials = true;
+                }
                 saved.ReturnHome();
                 if (worldTool) _worldTools.Add(saved);
                 _all.Add(saved);
@@ -310,7 +317,16 @@ namespace Podz
             if (grey != _greyed)
             {
                 _greyed = grey;
-                for (int i = 0; i < _rends.Length; i++) Prim.SetColor(_rends[i], grey ? new Color(0.25f, 0.25f, 0.25f) : _baseColors[i], grey ? Color.black : _partE[i]);
+                if (_rends == null) return;
+                for (int i = 0; i < _rends.Length; i++)
+                {
+                    var renderer = _rends[i];
+                    if (renderer == null) continue;
+                    if (grey) Prim.SetColor(renderer, new Color(.25f, .25f, .25f), Color.black);
+                    else if (_restoreAuthoredMaterials) renderer.SetPropertyBlock(null);
+                    else if (_baseColors != null && _partE != null && i < _baseColors.Length && i < _partE.Count)
+                        Prim.SetColor(renderer, _baseColors[i], _partE[i]);
+                }
             }
         }
 

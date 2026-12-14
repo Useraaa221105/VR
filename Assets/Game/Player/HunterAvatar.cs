@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 namespace Podz
 {
@@ -78,6 +78,16 @@ namespace Podz
         Transform packHome;
         readonly Quaternion[] handBase=new Quaternion[30];
 
+        // Visual accessories may be removed in Prefab Mode; core pose
+        // anchors must remain so PC and tracked controller poses still bind.
+        public bool HasPoseBindings => waist != null && chest != null && midriff != null &&
+            head != null && neck != null && Ready(left) && Ready(right) && Ready(leftLeg) && Ready(rightLeg);
+
+        static bool Ready(Hand hand) => hand != null && hand.wrist != null && hand.palm != null &&
+            hand.upper != null && hand.lower != null && hand.elbow != null;
+        static bool Ready(Leg leg) => leg != null && leg.upper != null && leg.lower != null &&
+            leg.foot != null && leg.knee != null;
+
         public void Bind(PlayerRig owner)
         {
             rig=owner;
@@ -139,7 +149,8 @@ namespace Podz
 
         void Remember(Hand hand,int start)
         {
-            for(int i=0;i<hand.fingerBones.Length;i++)
+            int count = hand.fingerBones != null ? Mathf.Min(15, hand.fingerBones.Length) : 0;
+            for(int i=0;i<count;i++)
                 if(hand.fingerBones[i]!=null)handBase[start+i]=hand.fingerBones[i].localRotation;
         }
 
@@ -147,9 +158,8 @@ namespace Podz
         {
             if(packVisual==null || packMount==null)return false;
             packHome=home;
+            // Keep the local offset from the authored wardrobe.
             packVisual.SetParent(bag,false);
-            packVisual.localPosition=Vector3.zero;
-            packVisual.localRotation=Quaternion.identity;
             return true;
         }
 
@@ -170,8 +180,10 @@ namespace Podz
             bool show=rig.IsXR || showOnDesktop;
             SetVisible(show);
             bool move=rig.IsXR && useAvatarMounts;
-            foreach(var socket in sockets)
-                if(rig.Tools.TryGetValue(socket.tool,out var tool) && tool.Home!=null)AlignMount(tool.Home,socket.mount,move);
+            if (sockets != null)
+                foreach (var socket in sockets)
+                    if (socket != null && rig.Tools.TryGetValue(socket.tool, out var tool) && tool != null && tool.Home != null)
+                        AlignMount(tool.Home, socket.mount, move && socket.mount != null);
             if(packHome!=null)AlignMount(packHome,packMount,move);
         }
 
@@ -362,7 +374,8 @@ namespace Podz
             if (tool != null && (tool.Type == ToolType.Knife || tool.Type == ToolType.Ladle))
                 closedGrip = .82f;
             float curled = profile == 0 ? grip : Mathf.Max(grip, closedGrip);
-            for(int i=0;i<arm.fingerBones.Length;i++)
+            int count = arm.fingerBones != null ? Mathf.Min(15, arm.fingerBones.Length) : 0;
+            for(int i=0;i<count;i++)
             {
                 var joint=arm.fingerBones[i];
                 if(joint==null)continue;

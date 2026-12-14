@@ -13,13 +13,23 @@ namespace Podz
     {
         public static PlayerRig I;
 
-        public Camera Cam { get; private set; }
-        public Transform Offset { get; private set; }
-        public Transform Body { get; private set; }
-        public HandController Left { get; private set; }
-        public HandController Right { get; private set; }
+        public const string PrefabResource = "Hunter/PlayableHunter";
+        public const string AvatarResource = "Hunter/HunterAvatar";
+        [field: SerializeField] public Camera Cam { get; private set; }
+        [field: SerializeField] public Transform Offset { get; private set; }
+        [field: SerializeField] public Transform Body { get; private set; }
+        [field: SerializeField] public HandController Left { get; private set; }
+        [field: SerializeField] public HandController Right { get; private set; }
         public PlayerHealth Health { get; private set; }
-        public HunterAvatar Avatar { get; private set; }
+        [field: SerializeField] public HunterAvatar Avatar { get; private set; }
+        [SerializeField] BackpackView _backpack;
+        internal BackpackView AuthoredBackpack => _backpack != null &&
+            _backpack.transform != Body && _backpack.transform.IsChildOf(Body) ? _backpack : null;
+        [SerializeField, Tooltip("Порядок: лопатка, сачок, тесак, молоток, щит. VR-крепления на одежде настраиваются в HunterAvatar.")]
+        Transform[] _toolHomes;
+        [SerializeField, Min(.1f), Tooltip("Высота камеры сидя только на ПК. В VR положение задаёт гарнитура.")]
+        float _desktopCrouchHeight = 1f;
+        Vector3 _desktopCameraRest;
         public bool IsXR { get; private set; }
         public bool Crouched { get; private set; }
         public float Speed { get; private set; }
@@ -33,7 +43,7 @@ namespace Podz
         internal bool HasValidHeadPose { get; private set; }
 
         public float MoveSpeed = 3f;
-        CharacterController _cc;
+        [SerializeField] CharacterController _cc;
         float _yaw, _pitch, _vy;
         bool _deskCrouch, _modeSet;
         bool _snapReady = true;
@@ -51,21 +61,42 @@ namespace Podz
 
         public static PlayerRig Create(Vector3 pos, float yaw)
         {
-            var go = new GameObject("PlayerRig");
-            go.transform.SetPositionAndRotation(pos, Quaternion.Euler(0, yaw, 0));
-            var r = go.AddComponent<PlayerRig>();
-            r._yaw = yaw;
-            r.Build();
-            return r;
+            var asset = Resources.Load<GameObject>(PrefabResource);
+            var template = asset != null ? asset.GetComponent<PlayerRig>() : null;
+            var rotation = Quaternion.Euler(0, yaw, 0);
+            PlayerRig rig;
+            if (template != null && template.HasAuthoredRig)
+            {
+                rig = Instantiate(template, pos, rotation);
+                rig.name = "PlayerRig";
+            }
+            else
+            {
+                Debug.LogWarning("[PlayerRig] Не найден рабочий префаб Hunter/PlayableHunter. Используются прежние настройки игрока.");
+                var go = new GameObject("PlayerRig");
+                go.transform.SetPositionAndRotation(pos, rotation);
+                rig = go.AddComponent<PlayerRig>();
+                rig.BuildFallbackHierarchy();
+            }
+            rig._yaw = yaw;
+            rig.BindRuntime();
+            return rig;
         }
 
-        void Build()
+        // Check the core hierarchy, not the optional art and equipment nodes.
+        public bool HasAuthoredRig =>
+            gameObject.activeSelf && _cc != null && Own(_cc.transform) &&
+            Own(Body) && Own(Offset) && Cam != null && Cam.transform != Offset &&
+            Cam.transform.IsChildOf(Offset) && Cam.GetComponent<AudioListener>() != null &&
+            Left != null && Right != null && Left != Right && Own(Left.transform) && Own(Right.transform);
+
+        bool Own(Transform part) => part != null && part != transform && part.IsChildOf(transform);
+
+        void BuildFallbackHierarchy()
         {
-            I = this;
             var collisionBody = new GameObject("PlayerCollisionBody").transform;
             collisionBody.SetParent(transform, false);
             _cc = collisionBody.gameObject.AddComponent<CharacterController>();
-            _spawnFeet = Feet;
             _cc.height = 1.7f; _cc.radius = 0.25f; _cc.center = new Vector3(0, 0.85f, 0);
             _cc.stepOffset = 0.3f; _cc.skinWidth = 0.02f;
 
@@ -82,17 +113,32 @@ namespace Podz
 
             Body = new GameObject("Body").transform;
             Body.SetParent(transform, false);
+        }
+
+        void BindRuntime()
+        {
+            I = this;
+            _spawnFeet = Feet;
+            _desktopCameraRest = Cam.transform.localPosition;
+
+            if (Avatar == null || !Own(Avatar.transform))
+            {
+                var asset = Resources.Load<GameObject>(AvatarResource);
+                var visual = asset != null ? asset.GetComponent<HunterAvatar>() : null;
+                if (visual != null) Avatar = Instantiate(visual, transform);
+            }
+            if (Avatar != null && !Avatar.HasPoseBindings)
+            {
+                Debug.LogWarning("[PlayerRig] В модели охотника отсутствует обязательный сустав. Проверьте ссылки в HunterAvatar.", Avatar);
+                Avatar.gameObject.SetActive(false);
+                Avatar = null;
+            }
 
             Health = gameObject.AddComponent<PlayerHealth>();
             Health.Init(this);
-            Left = HandController.Create(this, true);
-            Right = HandController.Create(this, false);
-            var visual=Resources.Load<HunterAvatar>("Hunter/HunterAvatar");
-            if(visual!=null)
-            {
-                Avatar=Instantiate(visual,transform);
-                Avatar.Bind(this);
-            }
+            if (Left == null) Left = HandController.Create(this, true); else Left.BindRig(this, true);
+            if (Right == null) Right = HandController.Create(this, false); else Right.BindRig(this, false);
+            if (Avatar != null) Avatar.Bind(this);
             if (Kitchen.I != null) _kitchenBelt = KitchenToolBelt.Equip(this);
             Application.onBeforeRender += OnBeforeRender;
         }
@@ -107,23 +153,29 @@ namespace Podz
         public Tool GiveTool(ToolType t)
         {
             if (Tools.TryGetValue(t, out var existing)) return existing;
-            var holster = new GameObject("Holster_" + t).transform;
-            holster.SetParent(Body, false);
-            switch (t)
+            int index = (int)t;
+            var holster = _toolHomes != null && index >= 0 && index < _toolHomes.Length ? _toolHomes[index] : null;
+            if (holster == null || holster == Body || !holster.IsChildOf(Body))
             {
-                case ToolType.Spatula: holster.localPosition = new Vector3(-0.22f, 0.95f, 0.05f); break; // левое бедро
-                case ToolType.Cleaver: holster.localPosition = new Vector3(0.22f, 0.95f, 0.05f); break;  // правое бедро
-                case ToolType.Net: holster.localPosition = new Vector3(-0.32f, 1.5f, -0.3f); break;      // за спиной
-                case ToolType.Hammer: holster.localPosition = new Vector3(0f, 0.9f, -0.2f); break;       // пояс сзади
-                default: holster.localPosition = new Vector3(-0.28f, 1.15f, -0.12f); break;              // щит — левая рука/спина
+                holster = new GameObject("Holster_" + t).transform;
+                holster.SetParent(Body, false);
+                holster.SetLocalPositionAndRotation(DefaultToolHome(t), Quaternion.Euler(90, 0, 0));
+                Prim.Cube("Mount", holster, new Vector3(0,0,.06f), new Vector3(.08f,.06f,.04f), Podz.Tools.ColorOf(t)*.5f, false);
             }
-            holster.localRotation = Quaternion.Euler(90, 0, 0); // висит вниз
-            Prim.Cube("Mount", holster, new Vector3(0,0,.06f), new Vector3(.08f,.06f,.04f), Podz.Tools.ColorOf(t)*.5f, false);
             var tool = Tool.Create(t, holster);
             Tools[t] = tool;
             _kitchenBelt?.Dress(tool);
             return tool;
         }
+
+        public static Vector3 DefaultToolHome(ToolType type) => type switch
+        {
+            ToolType.Spatula => new Vector3(-.22f, .95f, .05f),
+            ToolType.Net => new Vector3(-.32f, 1.50f, -.30f),
+            ToolType.Cleaver => new Vector3(.22f, .95f, .05f),
+            ToolType.Hammer => new Vector3(0, .90f, -.20f),
+            _ => new Vector3(-.28f, 1.15f, -.12f),
+        };
 
         public bool Has(ToolType t) => Tools.ContainsKey(t);
 
@@ -196,7 +248,9 @@ namespace Podz
             }
             if (DIn.Down(Key.C) || DIn.Down(Key.LeftCtrl)) { _deskCrouch = !_deskCrouch; CrouchToggles++; Hints.Show(_deskCrouch ? $"Присел — тише и ниже ({Podz.Tools.CrouchKey} — встать)" : "Встал", HintPri.Action, 1.5f); } // пункт 6: присесть — переключатель на C (основная, без конфликта с Ctrl+S в редакторе) или левый Ctrl (запасная)
             transform.rotation = Quaternion.Euler(0, _yaw, 0);
-            Cam.transform.localPosition = new Vector3(0, _deskCrouch ? 1.0f : 1.6f, 0);
+            var rest = _desktopCameraRest;
+            if (_deskCrouch) rest.y = _desktopCrouchHeight;
+            Cam.transform.localPosition = rest;
             Cam.transform.localRotation = Quaternion.Euler(_pitch, 0, 0);
         }
 

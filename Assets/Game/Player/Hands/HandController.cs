@@ -21,7 +21,7 @@ namespace Podz
         public bool Swinging { get; private set; }
 
         PlayerRig _rig;
-        Renderer _vis;
+        [SerializeField] Renderer _vis;
         Edge _grip, _trig, _sec;
         Transform _equipmentCue;
         TextMesh _equipmentCueText;
@@ -42,11 +42,19 @@ namespace Podz
         {
             var go = new GameObject(left ? "LeftHand" : "RightHand");
             var h = go.AddComponent<HandController>();
-            h._rig = rig;
-            h.IsLeft = left;
-            h.Node = left ? XRNode.LeftHand : XRNode.RightHand;
-            h._vis = Prim.Cube("HandVis", go.transform, Vector3.zero, new Vector3(0.07f, 0.04f, 0.1f), new Color(0.95f, 0.78f, 0.62f), false).GetComponent<Renderer>();
+            h.BindRig(rig, left);
             return h;
+        }
+
+        internal void BindRig(PlayerRig rig, bool left)
+        {
+            _rig = rig;
+            IsLeft = left;
+            Node = left ? XRNode.LeftHand : XRNode.RightHand;
+            if (_vis == null && rig.Avatar == null)
+                _vis = Prim.Cube("HandVis", transform, Vector3.zero, new Vector3(0.07f, 0.04f, 0.1f),
+                                new Color(0.95f, 0.78f, 0.62f), false).GetComponent<Renderer>();
+            if (_vis != null) _vis.enabled = false;
         }
 
         public void SetMode(bool xr)
@@ -65,7 +73,7 @@ namespace Podz
                 transform.localPosition = _deskRest;
                 transform.localRotation = Quaternion.identity;
             }
-            _vis.enabled = xr && _rig.Avatar == null;
+            if (_vis != null) _vis.enabled = xr && _rig.Avatar == null;
             if (!xr && _equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
         }
 
