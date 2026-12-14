@@ -11,6 +11,7 @@ Shader "Podz/Redesign Atmosphere" {
    [HideInInspector] _GrottoShore("Grotto origin", Vector) = (0,0,0,0)
    [HideInInspector] _CompositionStudy("Atlas gallery study", Float) = 0
    [HideInInspector] _OpenFirstFloor("Open cave panorama", Float) = 0
+   [HideInInspector] _OpenCaveCamp("Open cave camp position", Vector) = (0,0,0,0)
    [HideInInspector] _GrottoActive("Grotto use", Float) = 0
    [HideInInspector] _AtlasFloor("Atlas floor", Float) = 0
    [HideInInspector] _AtlasHall("Atlas interior origin", Vector) = (0,0,0,0)
@@ -41,11 +42,12 @@ Shader "Podz/Redesign Atmosphere" {
  TEXTURE2D(_GrottoWallArm); SAMPLER(sampler_GrottoWallArm);
  TEXTURE2D(_GrottoFloorArm); SAMPLER(sampler_GrottoFloorArm);
  TEXTURE2D(_GrottoRock); SAMPLER(sampler_GrottoRock);
- float4 _GrottoShore;
+ float4 _GrottoShore, _OpenCaveCamp;
  float _GrottoActive, _CompositionStudy, _OpenFirstFloor;
  float _AtlasFloor; float4 _AtlasOrigin,_AtlasA,_AtlasB,_AtlasC,_AtlasHall;
  half3 GrottoHaze(half3 color, float3 p, float3 eye)
  {
+     if(_OpenFirstFloor>.5) return color;
      float3 ray=p-eye;
      float len=length(ray);
      half back=smoothstep(7.0,53.0,len);
@@ -56,12 +58,6 @@ Shader "Podz/Redesign Atmosphere" {
      if(_CompositionStudy>.5){
         half opening=exp2(-dot((p.xz-float2(-9,38))*float2(.038,.031),(p.xz-float2(-9,38))*float2(.038,.031)));
         mist=lerp(half3(.007h,.018h,.029h),half3(.082h,.40h,.52h),opening*smoothstep(-5,14,p.y)*.92h);
-        if(_OpenFirstFloor>.5){
-           float2 farDir=normalize(ray.xz+float2(.002,.001));
-           half edgeGlow=saturate(.50h+.29h*farDir.x+.17h*farDir.y);
-           half strata=smoothstep(-2,19,p.y)*(1-smoothstep(28,57,p.y));
-           mist+=half3(.017h,.10h,.144h)*edgeGlow*strata;
-        }
         return lerp(color,mist,back*(.24h+opening*.43h));
      }
      return lerp(color,mist,back*(.26h+shaft*.30h));
@@ -82,6 +78,11 @@ Shader "Podz/Redesign Atmosphere" {
  Varyings vert(Attributes i) {
     Varyings o=(Varyings)0; UNITY_SETUP_INSTANCE_ID(i); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
     o.world=TransformObjectToWorld(i.positionOS.xyz);
+    if(_OpenFirstFloor>.5 && i.color.a>.953h && i.color.a<.960h){
+        float height=saturate((o.world.y-_OpenCaveCamp.y-.14)/.47);
+        float time=_Time.y;
+        o.world+=float3(.044*sin(time*7.5+height*5.1),.051*sin(time*6.9+o.world.x*6),.03*sin(time*8.3+height*7))*height;
+    }
     o.positionHCS=TransformWorldToHClip(o.world); o.normalWS=TransformObjectToWorldNormal(i.normalOS);
     o.color=i.color; o.fog=ComputeFogFactor(o.positionHCS.z); return o;
  }
@@ -91,6 +92,20 @@ Shader "Podz/Redesign Atmosphere" {
 
     // Only FloodedCave emits these codes. The other three floors keep their original shading paths.
     half role=i.color.a;
+
+    float3 toCamp=_OpenCaveCamp.xyz+float3(0,.33,0)-i.world;
+    half campPower=0;
+    if(_OpenFirstFloor>.5&&_OpenCaveCamp.w>.5)
+       campPower=(.93h+.07h*sin(_Time.y*7.25)+.035h*sin(_Time.y*11.1))
+          *rcp(1+dot(toCamp,toCamp)*1.25)*(1-smoothstep(1.1,4.6,length(toCamp)));
+    if(_OpenFirstFloor>.5 && role>.953h && role<.960h){
+       half ember=.94h+.09h*sin(i.world.y*13+_Time.y*7.3);
+       return half4(i.color.rgb*ember,1);
+    }
+    if(_OpenFirstFloor>.5 && role>.961h && role<.969h){
+       half bark=GrottoNoise((i.world.xz-_OpenCaveCamp.xz)*float2(21,43));
+       return half4(i.color.rgb*(.57h+bark*.40h)+campPower*half3(.20h,.073h,.020h),1);
+    }
 
     if(_GrottoActive > .5 && (role < .135h || (role>.70h && role<.805h) || (role>.922h && role<.947h)))
     {
@@ -186,8 +201,10 @@ Shader "Podz/Redesign Atmosphere" {
           half feather=GrottoNoise(p.xz*.092-p.y*.072);
           half dim=smoothstep(1,24,p.y);
           half sideGlow=saturate((.52h+.48h*normalize(p+float3(.001,.001,.001)).z));
-          half3 farColor=lerp(half3(.008h,.035h,.049h),half3(.059h,.24h,.32h),saturate(bed*.47h+feather*.13h+sideGlow*.31h));
-          farColor*=lerp(.76h,1.04h,dim)*(.59h+bed*.45h+feather*.33h);
+          half reach=GrottoNoise(float2(atan2(p.x,p.z)*2.95,p.y*.037));
+          half opening=smoothstep(.30h,.82h,reach*.63h+sideGlow*.32h)*smoothstep(-5,12,p.y);
+          half3 farColor=lerp(half3(.009h,.045h,.067h),half3(.123h,.43h,.55h),opening);
+          farColor*=lerp(.80h,1.04h,dim)*(.68h+bed*.34h+feather*.29h);
           return half4(GrottoHaze(farColor,p,eye),1);
       }
       half masonry=step(.126h,role);
@@ -245,12 +262,13 @@ Shader "Podz/Redesign Atmosphere" {
                 float2 lightMaze=float2(p.x+2.4*sin(p.z*.23),p.z+.75*cos(p.x*.16));
                 half mistBounce=.43h+.27h*GrottoNoise(lightMaze*.10);
                 c+=baseColor*ice*mistBounce*(.24h+rim*.42h);
-                half distanceColor=smoothstep(15,53,length(eye-p))*(1-isFloor);
-                c=lerp(c,c*.54h+i.color.rgb*half3(.038h,.18h,.23h),distanceColor*.92h);
+                half coolFace=(1-isFloor)*smoothstep(10,48,length(p.xz));
+                c+=baseColor*ice*coolFace*(.27h+.55h*rim);
                 c+=wet*ice*(.05h+mistBounce*.17h);
              }
              c+=wet*(ice*(.04h+basin*.21h)+amber*lamp*.15h);
           }
+          c+=baseColor*half3(1.43h,.71h,.29h)*campPower*(.36h+.98h*saturate(dot(bumped,normalize(toCamp+float3(0,.001,0)))));
           if(masonry>.5h)c*=i.color.rgb;
           if(masonry<.5h && isFloor<.5h){half flank=GrottoNoise(p.xz*.31+p.y*.33); c*=lerp(.48h,.91h,flank)*lerp(.18h,.91h,(1-smoothstep(7,38,p.y)));}
           return half4(GrottoHaze(c,p,eye),1);
@@ -367,7 +385,7 @@ Shader "Podz/Redesign Atmosphere" {
           half shaft=exp2(-dot(glade,glade)*1.45)*smoothstep(.8,6,hall.y);
           air+=half3(.16h,.124h,.055h)*shaft;
        }
-       return half4(lerp(c,air,cavern*(.56h+.22h*lightVeil)),1);
+       return half4(_OpenFirstFloor>.5?c:lerp(c,air,cavern*(.56h+.22h*lightVeil)),1);
     }
 
     if(role < .135h || (role > .700h && role < .805h) || (role > .85h && role < .91h))
@@ -409,7 +427,7 @@ Shader "Podz/Redesign Atmosphere" {
             +half3(.035h,.073h,.057h)*glint*(.34h+.66h*sheen);
        }
        half haze=(1.0h-exp2(-max(0.0,distanceToEye-11)*.0128))*.82h;
-       return half4(lerp(result*half3(1.18h,1.08h,.73h),half3(.032h,.078h,.049h),haze),1);
+       return half4(lerp(result*half3(1.18h,1.08h,.73h),half3(.032h,.078h,.049h),_OpenFirstFloor>.5?0:haze),1);
     }
 
     half3 nn=abs(n);

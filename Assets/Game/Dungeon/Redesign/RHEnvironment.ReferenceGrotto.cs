@@ -147,6 +147,7 @@ namespace Podz
                 props.SetTexture("_GrottoRock",_pilotRock);
                 props.SetFloat("_GrottoActive",1);
                 props.SetFloat("_OpenFirstFloor",OpenFirstFloor?1:0);
+                if(_hasCampFire){var p=_world.TransformPoint(_campFire);props.SetVector("_OpenCaveCamp",new Vector4(p.x,p.y,p.z,1));}
                 props.SetFloat("_CompositionStudy",_compositionStudy?1:0);
                 renderer.SetPropertyBlock(props);
             }

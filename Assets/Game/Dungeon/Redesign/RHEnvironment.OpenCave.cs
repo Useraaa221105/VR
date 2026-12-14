@@ -10,6 +10,77 @@ namespace Podz
             // bays below share a lake and a cavern horizon; none are colliders.
             internal bool OpenFirstFloor => HasReferencePilot && Rooms.Length == 8;
 
+
+            Vector3 _campFire;
+            bool _hasCampFire;
+
+            internal void DressCamp(RedesignView view)
+            {
+                Transform camp=null;
+                foreach(var child in _world.GetComponentsInChildren<Transform>())
+                    if(child.name=="AdventurerCamp"){camp=child;break;}
+                if(camp==null)return;
+                _campFire=_world.InverseTransformPoint(camp.position);
+                _hasCampFire=true;
+                // Replace only the renderers of the old camp, never the room or its physics.
+                foreach(var r in camp.GetComponentsInChildren<MeshRenderer>())
+                    if(r.enabled&&!view.Hidden.Contains(r))view.Hidden.Add(r);
+
+                Vector3 P(float x,float y,float z)=>_campFire+new Vector3(x,y,z);
+                // Angled, individually grounded flints with a break toward the trail.
+                for(int i=0;i<8;i++){
+                    float a=(i+.11f*Mathf.Sin(33*i))*Mathf.PI/4f;
+                    CaveScan(P(Mathf.Cos(a)*.415f,-.035f,Mathf.Sin(a)*.35f),
+                        new Vector3(.235f+(i%3)*.032f,.18f+(i%2)*.055f,.23f),i*49,
+                        Color.Lerp(new Color(.30f,.30f,.26f),new Color(.48f,.42f,.32f),(i%3)*.5f));
+                }
+                // Charred bark, split exposed ends and a charcoal bed under the flame.
+                void Log(Vector3 a,Vector3 b,float thickness)
+                {
+                    var d=(b-a).normalized;
+                    var side=Vector3.Cross(d,Vector3.up).normalized;
+                    var up=Vector3.Cross(side,d);
+                    const float role=.964f; const int sides=9;
+                    Vector3 Rim(Vector3 at,int i,float r){
+                        float k=i*Mathf.PI*2/sides;
+                        return at+(side*Mathf.Cos(k)+up*Mathf.Sin(k))*r*(.92f+.12f*Mathf.Sin(i*2.3f));
+                    }
+                    Color bark=new Color(.22f,.092f,.038f,role);
+                    Color cut=new Color(.40f,.237f,.111f,role);
+                    Color coal=new Color(.073f,.037f,.023f,role);
+                    for(int i=0;i<sides;i++){
+                        var a0=Rim(a,i,thickness);var a1=Rim(a,(i+1)%sides,thickness);
+                        var b0=Rim(b,i,thickness*.87f);var b1=Rim(b,(i+1)%sides,thickness*.87f);
+                        CaveTriangle(a0,b0,b1,Vector3.zero,Vector3.zero,Vector3.zero,bark,coal,coal);
+                        CaveTriangle(a0,b1,a1,Vector3.zero,Vector3.zero,Vector3.zero,bark,coal,bark);
+                        CaveTriangle(a,a0,a1,Vector3.zero,Vector3.zero,Vector3.zero,cut,bark,bark);
+                        CaveTriangle(b,b1,b0,Vector3.zero,Vector3.zero,Vector3.zero,cut,coal,coal);
+                    }
+                }
+                Log(P(-.29f,.10f,.055f),P(.26f,.12f,-.075f),.067f);
+                Log(P(-.14f,.11f,-.25f),P(.075f,.21f,.26f),.070f);
+                Log(P(.27f,.10f,.16f),P(-.23f,.20f,-.13f),.064f);
+                Log(P(.16f,.105f,-.23f),P(-.09f,.22f,.12f),.059f);
+                void Flame(float x,float z,float h,float width,float lean,float phase)
+                {
+                    Vector3 Form(float u,float v){
+                        float a=u*Mathf.PI*2, f=Mathf.Clamp01(v);
+                        float r=width*(.50f+1.22f*f)*Mathf.Pow(1-f,1.10f);
+                        return P(x+Mathf.Cos(a)*r+lean*f*f,.14f+h*f,
+                            z+Mathf.Sin(a)*r*.72f+.048f*Mathf.Sin(f*5f+phase)*f);
+                    }
+                    CaveSkin(Form,12,10,point=>{
+                        float y=Mathf.Clamp01((point.y-_campFire.y-.14f)/h);
+                        return Color.Lerp(new Color(1.63f,.87f,.24f),new Color(1.15f,.23f,.025f),Mathf.SmoothStep(0,1,y));
+                    },.957f);
+                }
+                Flame(-.04f,.01f,.47f,.15f,-.10f,.40f);
+                Flame(.105f,-.06f,.34f,.10f,.135f,2.25f);
+                Flame(-.105f,.11f,.25f,.098f,-.11f,1.25f);
+                // A weathered stone seat on one side, instead of two rectangular mats.
+                CaveScan(P(-.83f,-.04f,.61f),new Vector3(.78f,.30f,.41f),101,new Color(.34f,.33f,.26f));
+            }
+
             internal void DressOpenFirstFloor()
             {
                 if (!OpenFirstFloor) return;

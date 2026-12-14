@@ -18,8 +18,10 @@ namespace Podz
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
                 b.SetAtlas(floor);
                 if(floor==1) { b.PrepareGrotto(); FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
-                b.AtlasDistrict(floor); b.IntegrateTerrain(floor); b.BuildNear(floor,view); b.Flush(view);
-                view.Level=floor; view.Switch(true);
+                b.AtlasDistrict(floor); b.IntegrateTerrain(floor); b.BuildNear(floor,view);
+                if(floor==1 && b.OpenFirstFloor) b.DressCamp(view);
+                b.Flush(view);
+                view.Level=floor; view.ClearCaveAir=floor==1 && b.OpenFirstFloor; view.Switch(true);
                 return view;
             }
             catch(Exception e) { Debug.LogError("[Redesign] reverting visuals: "+e); UnityEngine.Object.Destroy(host); return null; }
@@ -334,7 +336,8 @@ namespace Podz
         internal float EdgeLength;
         internal int Triangles;
         internal int Level;
-        bool _active; Camera _camera; float _oldFar,_fogStart,_fogEnd; Color _fogColor,_oldBackground; static RedesignView Current;
+        internal bool ClearCaveAir;
+        bool _active,_hadFog; Camera _camera; float _oldFar,_fogStart,_fogEnd; Color _fogColor,_oldBackground; static RedesignView Current;
         internal void Switch(bool on) {
             if(_active==on)return;
             _active=on;
@@ -345,12 +348,15 @@ namespace Podz
                 _fogStart=RenderSettings.fogStartDistance;_fogEnd=RenderSettings.fogEndDistance;_fogColor=RenderSettings.fogColor;
                 RenderSettings.fogStartDistance=Level==4?28:20;RenderSettings.fogEndDistance=Level==4?188:175;
                 if(Level==1) RenderSettings.fogColor=new Color(.10f,.167f,.142f);
+                _hadFog=RenderSettings.fog;
+                if(ClearCaveAir) RenderSettings.fog=false;
                 if(Level==2) RenderSettings.fogColor=new Color(.198f,.224f,.192f);
                 if(_camera!=null){_oldFar=Current!=null&&Current!=this&&Current._camera==_camera?Current._oldFar:_camera.farClipPlane;
-                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=Color.Lerp(_oldBackground,RenderSettings.fogColor,Level<=2?.92f:.7f);}
+                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=ClearCaveAir?new Color(.055f,.16f,.215f):Color.Lerp(_oldBackground,RenderSettings.fogColor,Level<=2?.92f:.7f);}
                 Current=this;
             }
             else {
+                if(ClearCaveAir) RenderSettings.fog=_hadFog;
                 RenderSettings.fogStartDistance=_fogStart;RenderSettings.fogEndDistance=_fogEnd;RenderSettings.fogColor=_fogColor;
                 if(_camera!=null){_camera.farClipPlane=_oldFar;_camera.backgroundColor=_oldBackground;}
                 if(Current==this)Current=null;
