@@ -25,7 +25,8 @@ namespace Podz
                     GrottoModel("wall_archedwindow_open",new Vector3(x,-5.85f,56.15f),new Vector3(7.86f,10.75f,1.95f),0,j==1?honey:worn,AtlasStone);
                     GrottoModel("floor_tile_small_broken_A",new Vector3(x,4.89f,56.15f),new Vector3(7.75f,.39f,2.24f),0,worn,AtlasStone);
                     if(j<2) GrottoModel("pillar",new Vector3(x+3.75f,-6f,55.45f),new Vector3(1.47f,10.6f,2.35f),0,worn,AtlasStone);
-                    if(j!=1) NatureIvy(this,new Vector3(x+(j==0?-2.8f:2.55f),4.8f,54.98f),4.25f,olive,leaf,480+j);
+                    // Keep the first hanging ivy on the viaduct lip, clear of the stair doorway.
+                    if(j!=1) NatureIvy(this,new Vector3(x+(j==0?-.45f:2.55f),4.8f,54.98f),4.25f,olive,leaf,480+j);
                 }
                 CaveScan(new Vector3(55.8f,-5.7f,44.8f),new Vector3(11.9f,9.3f,14.4f),73,bed);
                 CaveScan(new Vector3(49.4f,-7f,72f),new Vector3(27.1f,12.25f,15.4f),28,bed);

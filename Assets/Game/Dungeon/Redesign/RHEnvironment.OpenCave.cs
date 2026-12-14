@@ -223,7 +223,8 @@ namespace Podz
                 // Avoid isolated overhangs: each rib reaches down to a non-walkable bank.
                 var shoulder=new Color(.145f,.202f,.198f);
                 RockBase(0,-8.9f,-2.85f,4.2f,8.4f,18.2f,10.5f,26,shoulder);
-                RockBase(1,-8.0f,-3.92f,6.1f,8.6f,13.9f,10.2f,-32,shoulder);
+                // Keep the west shoulder behind the bank, clear of the 6-to-7 descent corridor.
+                RockBase(1,-8.0f,-3.92f,14.6f,8.6f,13.9f,10.2f,-32,shoulder);
                 RockBase(6,9.2f,-4.12f,11.3f,10.9f,14.1f,11.7f,47,shoulder);
                 RockBase(7,-10.7f,-3.0f,8.0f,11.2f,17.5f,14.8f,59,shoulder);
                 // A once-continuous aqueduct beyond the flooded passage. Its span is visible
