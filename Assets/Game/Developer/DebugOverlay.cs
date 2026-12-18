@@ -17,6 +17,9 @@ namespace Podz
 
         public static bool TestMode { get; private set; }
         internal static bool AutomaticQa => TestMode && Debug.isDebugBuild &&
+#if UNITY_EDITOR
+            !SaveSystem.VrLabProfileActive &&
+#endif
             Array.Exists(Environment.GetCommandLineArgs(), arg => arg == "-podz-qa-cheats");
         internal static bool DesktopMenuOpen => TestMode && !ControlHints.XR && Visible;
 #if UNITY_EDITOR
@@ -80,6 +83,7 @@ namespace Podz
             }
 #else
 #if UNITY_EDITOR
+            if (SaveSystem.VrLabProfileActive) return SaveSystem.VrLabProfileCheats;
             if (DesktopEditorTest || UnityEditor.SessionState.GetBool(EditorKey, false)) return true;
 #endif
             return Array.Exists(Environment.GetCommandLineArgs(), arg => arg == LaunchFlag);

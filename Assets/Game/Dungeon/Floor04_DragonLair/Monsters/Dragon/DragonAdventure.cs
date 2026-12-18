@@ -90,7 +90,7 @@ namespace Podz
         public void EndVisit(){fighting=false;fightSeconds=0;Close();}
         public void BeginDragonAttempt()
         {
-            if(fighting)return;
+            if(fighting || PlayerRig.I?.Health == null || PlayerRig.I.Health.IsDead)return;
             var s=Stats;
             if(s==null)return;
             fighting=true;fightSeconds=0;s.attempts++;
@@ -303,7 +303,7 @@ namespace Podz
             Button("К итогам",0,-.435f,ShowResults);
         }
 
-        public void ShowDeath()
+        public void ShowDeath(int lostItems)
         {
             var rig = PlayerRig.I;
             if (rig == null || DungeonManager.I == null) return;
@@ -320,7 +320,7 @@ namespace Podz
             Prim.Cube("Фон", panel, new Vector3(0, 0, .018f), new Vector3(.84f, .39f, .025f),
                 new Color(.045f, .085f, .10f), false);
             Prim.Text(panel, new Vector3(0, .126f, -.012f), "Попытка окончена", .045f, new Color(1f, .79f, .39f));
-            Prim.Text(panel, new Vector3(0, .064f, -.012f), "Половина рюкзака потеряна", .030f, Color.white);
+            Prim.Text(panel, new Vector3(0, .064f, -.012f), lostItems > 0 ? $"Потеряна половина добычи: {lostItems} шт." : "Добыча не потеряна", .030f, Color.white);
             string left = rig.IsXR ? "Левый курок" : "Клавиша 1";
             string right = rig.IsXR ? "Правый курок" : "Клавиша 2";
             Prim.Text(panel, new Vector3(-.2f, -.035f, -.012f), left, .030f, new Color(.64f, .92f, .84f));

@@ -13,7 +13,7 @@ namespace Podz
         [SerializeField] AudioClip _stunSound;
         [Header("Движение (метры в секунду)")]
         [SerializeField, Min(0f)] float wanderSpeed = .4f;
-        [SerializeField, Min(0f)] float chaseSpeed = 1.1f;
+        [SerializeField, Min(0f)] float chaseSpeed = 1.25f;
         [Header("Атака слайма")]
         [SerializeField, Min(.1f), Tooltip("Задержка перед прыжком, сек.")] float jumpWindup = 1f;
         [SerializeField, Min(.1f), Tooltip("Длительность прыжка, сек.")] float jumpDuration = .5f;
@@ -32,6 +32,9 @@ namespace Podz
                 throw new System.InvalidOperationException("Slime: повреждены ссылки сохранённой модели. Проверьте prefab.");
             _col = _savedBody; _body = _savedBody.transform;
             _visualRest = _savedVisual.localScale;
+            // AnimateBody owns this visual scale; leave the other animation channels live.
+            if (TryGetComponent<MonsterAnim>(out var anim) && anim.Owner == this && anim.Squash == _savedVisual)
+                anim.Squash = null;
             Height = _savedBody.bounds.size.y;
             Radius = .22f * Mathf.Max(_savedBody.bounds.size.x, _savedBody.bounds.size.z) / .4f;
             // PropertyBlock не сериализуется Unity. Сохранённые цвета читаем из реальных материалов
@@ -70,6 +73,7 @@ namespace Podz
         float _stunnedAt = -10f;
         public const float StunTime = 2f;
         public const float MinimumSpatulaSpeed = 1.5f;
+        const float JumpCueAtStart = .12f, JumpCueAtPeak = .28f;
         static readonly float HorizontalBladeDot = Mathf.Cos(45f * Mathf.Deg2Rad);
 
         protected override void Build()
@@ -368,7 +372,8 @@ namespace Podz
             if (_savedVisual == null) return;
             float shape = State switch
             {
-                "Готовится" => .28f * Mathf.Clamp01(StateTime / jumpWindup),
+                // Readable compression from the start; the jump timing and peak pose stay the same.
+                "Готовится" => Mathf.Lerp(JumpCueAtStart, JumpCueAtPeak, StateTime / jumpWindup),
                 "Прыжок" => -.22f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(StateTime / jumpDuration)),
                 "Падает" => -.10f,
                 "Оглушён" => .26f,

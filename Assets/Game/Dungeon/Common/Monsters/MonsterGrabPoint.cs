@@ -18,6 +18,8 @@ namespace Podz
         }
 
         internal System.Predicate<HandController> GrabFilter;
+        // Positive only for grips that distinguish lifting from letting go sideways.
+        internal float VerticalReleasePullHeight;
 
         public bool CanGrab(HandController hand) => Active && _hand == null && Owner != null && !Owner.Dead &&
             (GrabFilter == null || GrabFilter(hand));
@@ -28,7 +30,10 @@ namespace Podz
             var h = _hand;
             _hand = null;
             if (Owner == null || Owner.Dead) return;
-            bool pulled = v.y > 1.5f || (h != null && (h.transform.position - _startHand).magnitude > 0.22f);
+            var offset = h != null ? h.transform.position - _startHand : Vector3.zero;
+            bool pulled = v.y > 1.5f || (VerticalReleasePullHeight > 0f
+                ? offset.y > VerticalReleasePullHeight
+                : offset.sqrMagnitude > 0.22f * 0.22f);
             Owner.OnGrabRelease(this, hand, pulled);
         }
 

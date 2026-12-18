@@ -13,7 +13,9 @@ namespace Podz
         [SerializeField] Transform[] _legs;
         [SerializeField] MonsterGrabPoint _leg;
         [SerializeField] Pressable _open;
-        Vector3 _lidRest;
+        Vector3 _lidRest, _clawLRest, _clawRRest;
+        const float ClawRecovery = .18f;
+        float _clawRecoveryLeft;
         float _nextBreath;
         int _hits, _swings;
         public int Hits => _hits;
@@ -80,6 +82,8 @@ namespace Podz
 
         void BindInteractions()
         {
+            _clawLRest = _clawL.localPosition;
+            _clawRRest = _clawR.localPosition;
             _open.OnPress = Ambush;
             _leg.GrabFilter = hand => hand != null && (!IsXR || hand.Held == null) && CanPullLeg;
             if (!Application.isPlaying) return;
@@ -118,8 +122,22 @@ namespace Podz
 
         protected override bool Disguised => State == "Маскировка";
 
+        // Offsets animate only the claw meshes, relative to their authored rest poses.
+        void PoseClaws(float lift, float strike)
+        {
+            var delta = new Vector3(.05f * strike, .25f * lift - .05f * strike, -.1f * lift + .15f * strike);
+            _clawL.localPosition = _clawLRest + delta;
+            delta.x = -delta.x;
+            _clawR.localPosition = _clawRRest + delta;
+        }
+
         protected override void Tick(float dt)
         {
+            if (_clawRecoveryLeft > 0f)
+            {
+                _clawRecoveryLeft = Mathf.Max(0f, _clawRecoveryLeft - dt);
+                PoseClaws(0f, Mathf.SmoothStep(0f, 1f, _clawRecoveryLeft / ClawRecovery));
+            }
             switch (State)
             {
                 case "Маскировка":
@@ -138,12 +156,12 @@ namespace Podz
                     break;
                 case "Замах":
                     Telegraph();
-                    _clawL.localPosition = new Vector3(-0.25f, 0.6f, 0.2f);
-                    _clawR.localPosition = new Vector3(0.25f, 0.6f, 0.2f);
+                    // Rise through the warning, hold the silhouette briefly, then commit to the locked direction.
+                    PoseClaws(Mathf.SmoothStep(0f, 1f, StateTime / Mathf.Max(.001f, clawWindup * .82f)), 0f);
                     if (StateTime > clawWindup)
                     {
-                        _clawL.localPosition = new Vector3(-0.2f, 0.3f, 0.45f);
-                        _clawR.localPosition = new Vector3(0.2f, 0.3f, 0.45f);
+                        PoseClaws(0f, 1f);
+                        _clawRecoveryLeft = ClawRecovery;
                         if (DistToPlayer < 1.4f && Vector3.Dot(_attackDirection, ToPlayerFlat) > 0.3f) DamagePlayer(clawDamage, "клешни мимика");
                         _swings++;
                         SetState(_swings % 3 == 0 ? "Бегство" : "Раскрыт");
@@ -235,6 +253,7 @@ namespace Podz
 
         protected override void OnStateChanged(string from, string to)
         {
+            if (from == "Замах" && _clawRecoveryLeft <= 0f) PoseClaws(0f, 0f);
             if (to == "Треснул")
             {
                 _flipStart = transform.position;
@@ -252,6 +271,8 @@ namespace Podz
             }
             if (to == "Замах")
             {
+                _clawRecoveryLeft = 0f;
+                PoseClaws(0f, 0f);
                 _attackDirection = transform.forward;
                 TryPlayPrefabCue(clawCueSound, Center, .55f);
                 Hints.Show("Мимик поднял клешни — шагни вбок или назад", HintPri.Danger);

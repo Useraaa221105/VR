@@ -30,6 +30,9 @@ namespace Podz
         [Header("Атака спорами")]
         [SerializeField, Range(0f, Dmg.Max)] float sporeDamage = Dmg.MushroomSpores;
         [SerializeField, Tooltip("Необязательный звук при выбросе спор; пусто = прежнее поведение.")] AudioClip sporeCue;
+        const float SporeRange = 1f, SporeDelay = 3f, SporeWindup = .9f;
+        GameObject _sporeWarning;
+        Transform[] _sporeMotes;
 
         protected override void Build()
         {
@@ -63,8 +66,8 @@ namespace Podz
             {
                 case "Покой":
                     NoGlow();
-                    Wander(wanderSpeed, dt);
                     if (Detects()) StartFlee();
+                    else Wander(wanderSpeed, dt);
                     break;
 
                 case "Бегство":
@@ -100,21 +103,84 @@ namespace Podz
                     break;
             }
 
-            // Споры сохраняют собственный порог и общий лимит атак.
-            _near = DistToPlayer < 1.0f ? _near + dt : 0f;
-            if (_near > 3f)
+            TickSpores(dt);
+        }
+
+        void TickSpores(float dt)
+        {
+            // Don't charge spores behind cover; only cast the sight ray at spore range.
+            if (P.Health.IsDead || P.Health.EntryProtected || DistToPlayer >= SporeRange ||
+                Rays.Blocked(Center, P.HeadPos, transform))
             {
-                _near = 0f;
-                if (AttackGate.MayHurt(this) && CanSeePlayer(2f))
-                {
-                    P.Health.Apply(Status.Spores, 4f);
-                    TryPlayPrefabCue(sporeCue, Center, .65f);
-                }
-                DamagePlayer(sporeDamage, "споры гриба");
-                Hints.Show("Споры! Не стой вплотную к грибу", HintPri.Danger);
-                if (State == "Загнан в угол") StartFlee();
+                ResetSporeWarning();
+                return;
+            }
+
+            _near += dt;
+            const float warningStarts = SporeDelay - SporeWindup;
+            if (_near < warningStarts) return;
+
+            if (_sporeWarning == null || !_sporeWarning.activeSelf)
+            {
+                EnsureSporeWarning();
+                _near = warningStarts; // Даже после длинного кадра остаётся полное окно для уклонения.
+                _sporeWarning.SetActive(true);
+                Sfx.Play(SfxId.Warn, Center, .55f);
+            }
+
+            float progress = Mathf.InverseLerp(warningStarts, SporeDelay, _near);
+            float radius = Mathf.Lerp(.12f, .36f, progress);
+            for (int i = 0; i < _sporeMotes.Length; ++i)
+            {
+                float angle = (i / (float)_sporeMotes.Length + progress * .38f) * 2f * Mathf.PI;
+                float height = Height + Mathf.Lerp(.04f, .32f, progress) + (i % 2) * .06f;
+                _sporeMotes[i].localPosition = new Vector3(Mathf.Cos(angle) * radius, height, Mathf.Sin(angle) * radius);
+            }
+
+            if (_near < SporeDelay) return;
+
+            ResetSporeWarning();
+            // Предупреждение не занимает очередь атак. Только сам выброс запрашивает жетон.
+            if (!AttackGate.MayHurt(this)) return;
+            P.Health.Apply(Status.Spores, 4f);
+            TryPlayPrefabCue(sporeCue, Center, .65f);
+            P.Health.Damage(sporeDamage, "споры гриба");
+            if (P.Health.IsDead) return;
+            Hints.Show("Споры! Не стой вплотную к грибу", HintPri.Danger);
+            if (State == "Загнан в угол") StartFlee();
+        }
+
+        void EnsureSporeWarning()
+        {
+            if (_sporeWarning != null) return;
+
+            // Независимое FX: ни визуальная шляпка, ни коллайдер, по которому ловит сачок, не меняются.
+            _sporeWarning = new GameObject("MushroomSporeWarning");
+            _sporeWarning.transform.SetParent(transform, false);
+            _sporeMotes = new Transform[4];
+            var color = Color.Lerp(DangerRed, Color.white, .4f);
+            for (int i = 0; i < _sporeMotes.Length; ++i)
+            {
+                var mote = Prim.Shape(PrimitiveType.Sphere, "Spore", _sporeWarning.transform, Vector3.zero,
+                    Vector3.one * .09f, color, false);
+                Prim.Glow(mote, color);
+                _sporeMotes[i] = mote.transform;
             }
         }
+
+        void ResetSporeWarning()
+        {
+            _near = 0f;
+            if (_sporeWarning != null && _sporeWarning.activeSelf) _sporeWarning.SetActive(false);
+        }
+
+        protected override void OnPlayerDied()
+        {
+            ResetSporeWarning();
+            base.OnPlayerDied();
+        }
+
+        protected override void OnCleanup() => ResetSporeWarning();
 
         public override HuntStep Hunt()
         {
@@ -160,7 +226,7 @@ namespace Podz
 
         void StartFlee()
         {
-            _fleeTime = 0f; _blocked = 0f;
+            _fleeTime = 0f; _blocked = 0f; _repath = 0f;
             SetState("Бегство");
             Hints.Show("Гриб убегает! Загони в угол или дай устать", HintPri.Action);
         }

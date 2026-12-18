@@ -8,6 +8,7 @@ namespace Podz
         [SerializeField] MonsterGrabPoint _leaves, _root;
         [SerializeField] GameObject _leavesGo, _rootGo;
         HandController _leafHand;
+        const float LeafPullHeight = .25f;
         internal BoxCollider CutZone { get; private set; }
         public const float HoldTime = 3f;   // пункт 12: окно — 3 с держишь листья до среза
         [SerializeField, Min(0)] float holdTime = HoldTime;
@@ -88,6 +89,7 @@ namespace Podz
         float _leafCue;
         void PrepareLeafCue()
         {
+            _leaves.VerticalReleasePullHeight = LeafPullHeight;
             _leafVisual = _leavesGo.transform.Find("BroadMandrakeLeafVisual");
             if (_leafVisual == null) return;
             _leafRest = _leafVisual.localRotation;
@@ -154,7 +156,7 @@ namespace Podz
                 case "Схвачена":
                     Window(); // пункт 9: листья схвачены — жёлтый, режь тесаком (таймер над ней)
                     WindowTimer(holdTime - StateTime, holdTime);
-                    if (_leaves.Held && _leaves.PullUp > 0.25f) { Scream(pulledCryDamage); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); return; }
+                    if (_leaves.Held && _leaves.PullUp > LeafPullHeight) { Scream(pulledCryDamage); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); return; }
                     if (StateTime >= holdTime) ExpireGrip();
                     break;
                 case "Срезана":
@@ -230,7 +232,7 @@ namespace Podz
                     RuinFromHit(h, "leaves-not-held", "Сначала схвати листья свободной рукой");
                     return;
                 }
-                if (_leaves.PullUp > .25f) { Scream(pulledCryDamage); RuinFromHit(h, "leaves-pulled", "Не выдёргивай листья до среза"); return; }
+                if (_leaves.PullUp > LeafPullHeight) { Scream(pulledCryDamage); RuinFromHit(h, "leaves-pulled", "Не выдёргивай листья до среза"); return; }
                 if (StateTime >= holdTime) { ReportHuntHit(h, "window-closed"); ExpireGrip(); return; }
                 var cutter = h.Tool != null ? h.Tool.Holder : null;
                 if (cutter == null || cutter == _leafHand || !ReferenceEquals(cutter.Held, h.Tool))

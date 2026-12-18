@@ -12,6 +12,7 @@ namespace Podz
     {
         public int coins = 0;
         public int day = 1;
+        public int elixirs;
         public bool hasCleaver, hasHammer, hasShield;
         public bool dragonDefeated, finished, dragonScaleCollected;
         public List<string> seenMonsters = new List<string>();
@@ -40,17 +41,58 @@ namespace Podz
             }
         }
 
-        internal static string ProfileDirectory => IsolatedEditorProfile
-            ? Application.temporaryCachePath : Application.persistentDataPath;
+#if UNITY_EDITOR
+        public const string VrLabSessionKey = "Podz.VrLab.IsolatedGuid";
+        public const string VrLabCheatKey = "Podz.VrLab.Cheats";
+        static string VrLabSessionId
+        {
+            get
+            {
+                var value = UnityEditor.SessionState.GetString(VrLabSessionKey, "");
+                return Guid.TryParseExact(value, "N", out var id) && id != Guid.Empty ? id.ToString("N") : null;
+            }
+        }
+        public static bool VrLabProfileActive => VrLabSessionId != null;
+        public static bool VrLabProfileCheats => VrLabProfileActive && UnityEditor.SessionState.GetBool(VrLabCheatKey, false);
+        static string VrLabDirectory => Path.Combine(Application.temporaryCachePath, "podz-vr-lab", VrLabSessionId ?? throw new InvalidOperationException("No valid VR lab session ID."));
+        public static string VrLabIsolatedSavePath => VrLabProfileActive
+            ? Path.Combine(VrLabDirectory, VrLabProfileCheats ? "cheats.json" : "ordinary.json") : null;
+#endif
 
-        static string PathFile => DebugOverlay.AutomaticQa
-            ? Path.Combine(Application.temporaryCachePath, "podz_cheat_qa_" + QaId + ".json")
-            : Path.Combine(ProfileDirectory,
-            IsolatedEditorProfile ? "podz_editor_isolated_save.json"
-            : DebugOverlay.TestMode ? "podz_test_save.json" : "podz_save.json");
+        internal static string ProfileDirectory
+        {
+            get
+            {
+#if UNITY_EDITOR
+                if (VrLabProfileActive) return Directory.CreateDirectory(VrLabDirectory).FullName;
+#endif
+                return IsolatedEditorProfile ? Application.temporaryCachePath : Application.persistentDataPath;
+            }
+        }
 
-        internal static string ProfilePreference(string key) => DebugOverlay.AutomaticQa ? key + "_cheat_qa_" + QaId : IsolatedEditorProfile ? key + "_editor_isolated"
-            : DebugOverlay.TestMode ? key + "_test" : key;
+        static string PathFile
+        {
+            get
+            {
+#if UNITY_EDITOR
+                if (VrLabProfileActive)
+                    return Path.Combine(ProfileDirectory, VrLabProfileCheats ? "cheats.json" : "ordinary.json");
+#endif
+                return DebugOverlay.AutomaticQa
+                    ? Path.Combine(Application.temporaryCachePath, "podz_cheat_qa_" + QaId + ".json")
+                    : Path.Combine(ProfileDirectory, IsolatedEditorProfile ? "podz_editor_isolated_save.json"
+                        : DebugOverlay.TestMode ? "podz_test_save.json" : "podz_save.json");
+            }
+        }
+
+        internal static string ProfilePreference(string key)
+        {
+#if UNITY_EDITOR
+            if (VrLabProfileActive) return key + "_vr_lab_" + VrLabSessionId + (VrLabProfileCheats ? "_cheats" : "_ordinary");
+#endif
+            return DebugOverlay.AutomaticQa ? key + "_cheat_qa_" + QaId : IsolatedEditorProfile ? key + "_editor_isolated"
+                : DebugOverlay.TestMode ? key + "_test" : key;
+        }
 
         static void FillKitchenStock(SaveData data)
         {
@@ -110,6 +152,7 @@ namespace Podz
         static void SnapshotInventory(SaveData save, ItemStore fridge)
         {
             SnapshotBackpack(save);
+            save.elixirs = Mathf.Clamp(Elixirs.Count, 0, Elixirs.Max);
             if (save.fridge == null) save.fridge = new List<ItemCount>();
             save.fridge.Clear();
             foreach (var item in fridge.All)

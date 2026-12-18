@@ -13,7 +13,11 @@ namespace Podz
         float _depositGlowUntil;
         public const float GrabReach = .18f;
         const float SideReach = .29f, ReachHeight = .14f, ReachForward = .10f;
-        int _shown = -1; string _signature = "";
+        BoxCollider _grabCollider;
+        int _bodyVisibility = -1;
+        Transform _listedPanel;
+        int _listedTotal = -1;
+        readonly int[] _listedCounts = new int[Items.MonsterItems.Length];
         public static bool Open => _pcPanel != null;
         public Vector3 Opening => transform.TransformPoint(new Vector3(0,.13f,0));
         public static BackpackView Create(PlayerRig rig)
@@ -38,6 +42,7 @@ namespace Podz
                 c.size=new Vector3(.3f,.33f,.2f);
                 c.isTrigger=true;
             }
+            bag._grabCollider = c;
             if (!bag.TryGetComponent<Rigidbody>(out bag.Rb)) bag.SetupPhysics();
             bag.Rb.isKinematic=true;
             if (bag._view == null)
@@ -105,7 +110,9 @@ namespace Podz
                 var color = new Color(.38f, 1f, .55f);
                 _depositGlow = FX.Disc(transform, Vector3.up * .131f, .12f, color).transform;
                 _depositGlow.name = "Подтверждение сбора в рюкзак";
-                Prim.SetEmission(_depositGlow.GetComponent<Renderer>(), color * 1.4f);
+                var renderer = _depositGlow.GetComponent<Renderer>();
+                Prim.SetEmission(renderer, color * 1.4f);
+                renderer.enabled = _rig.IsXR && Tools.InDungeon;
             }
             _depositGlowUntil = Time.unscaledTime + .32f;
             _depositGlow.gameObject.SetActive(true);
@@ -125,9 +132,19 @@ namespace Podz
         void Update()
         {
             var p=PlayerRig.I; if (p == null) return;
-            GetComponent<Collider>().enabled = p.IsXR && Tools.InDungeon;
-            if (!Tools.InDungeon) { ClosePanel(); _view.gameObject.SetActive(false); }
-            if (!p.IsXR && Tools.InDungeon && !BestiaryCard.Open && !DungeonSettings.Open && !HuntIntro.Open && DIn.Down(Key.I))
+            bool inDungeon = Tools.InDungeon;
+            bool xr = p.IsXR;
+            bool bagVisible = xr && inDungeon;
+            if (_bodyVisibility != (bagVisible ? 1 : 0))
+            {
+                _bodyVisibility = bagVisible ? 1 : 0;
+                _grabCollider.enabled = bagVisible;
+                // Body/strap geometry is attached in Create. Row renderers belong to the separate list.
+                foreach (var r in GetComponentsInChildren<Renderer>(true))
+                    if (!r.transform.IsChildOf(_view)) r.enabled = bagVisible;
+            }
+            if (!inDungeon && Open) ClosePanel();
+            if (!xr && inDungeon && !BestiaryCard.Open && !DungeonSettings.Open && !HuntIntro.Open && DIn.Down(Key.I))
             {
                 if (Open) ClosePanel();
                 else
@@ -136,22 +153,29 @@ namespace Podz
                     _pcPanel.localPosition=new Vector3(0,0,1.2f); BuildPanel(_pcPanel);
                 }
             }
-            foreach (var r in GetComponentsInChildren<Renderer>())
-                if (!r.transform.IsChildOf(_view)) r.enabled=p.IsXR && Tools.InDungeon;
-            _view.gameObject.SetActive(p.IsXR && Tools.InDungeon && IsHeld && !HudPanel.ModalOpen);
-            if (_depositGlow != null && Time.unscaledTime >= _depositGlowUntil)
+            bool showContents = bagVisible && IsHeld && !HudPanel.ModalOpen;
+            if (_view.gameObject.activeSelf != showContents) _view.gameObject.SetActive(showContents);
+            if (_depositGlow != null && _depositGlow.gameObject.activeSelf && Time.unscaledTime >= _depositGlowUntil)
                 _depositGlow.gameObject.SetActive(false);
-            string sig=""; foreach (var kv in Inventory.Backpack.All) sig+=kv.Key+":"+kv.Value+";";
-            if (sig != _signature || _shown != (IsHeld ? 1:0))
+
+            Transform panel = Open ? _pcPanel : showContents ? _view : null;
+            if (panel == null) { _listedPanel = null; return; }
+            var store = Inventory.Backpack;
+            int total = store.Total;
+            bool changed = _listedPanel != panel || _listedTotal != total;
+            _listedPanel = panel;
+            _listedTotal = total;
+            for (int i = 0; i < _listedCounts.Length; ++i)
             {
-                _signature=sig; _shown=IsHeld?1:0;
-                Rebuild(_view); if (Open) Rebuild(_pcPanel);
+                int count = store.Count(Items.MonsterItems[i]);
+                if (_listedCounts[i] != count) changed = true;
+                _listedCounts[i] = count;
             }
+            if (changed) Rebuild(panel);
         }
         void BuildPanel(Transform panel)
         {
             Prim.Cube("InventoryBg",panel,new Vector3(0,0,.03f),new Vector3(1.18f,.95f,.02f),new Color(.1f,.08f,.06f),false);
-            Rebuild(panel);
         }
         void Rebuild(Transform panel)
         {

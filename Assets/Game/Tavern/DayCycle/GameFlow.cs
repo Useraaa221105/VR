@@ -96,6 +96,7 @@ namespace Podz
         public void Init()
         {
             Save = SaveSystem.Load();
+            Elixirs.Count = Mathf.Clamp(Save.elixirs, 0, Elixirs.Max);
             Wallet.Set(Save.coins);
             Inventory.Backpack.Clear();
             if(Save.backpack!=null)foreach(var entry in Save.backpack)Inventory.Backpack.Add(entry.id,entry.n);

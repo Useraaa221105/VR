@@ -12,12 +12,15 @@ namespace Podz
     {
         [SerializeField] string layoutKey;
         [SerializeField] Material atmosphere;
+        [SerializeField] bool starterFloorMossPilot;
         [SerializeField] Vector4[] lanterns;
         [SerializeField] string[] replacedRenderers;
         public string LayoutKey => layoutKey;
         public Material Atmosphere => atmosphere;
         public Vector4[] Lanterns => lanterns;
         public string[] ReplacedRenderers => replacedRenderers;
+        internal Transform StarterFloorMossTarget => starterFloorMossPilot
+            ? transform.Find("Room_00/Rock and masonry") : null;
 
         public void Configure(string key, Material material, Vector4[] lights, string[] hidden)
         {
@@ -27,11 +30,12 @@ namespace Podz
             replacedRenderers = hidden;
         }
 
-        internal void ApplyShaderState(MeshRenderer renderer)
+        internal void ApplyShaderState(MeshRenderer renderer, Vector4 starterFloorMossBounds = default)
         {
             if (renderer.sharedMaterial != atmosphere || lanterns == null || lanterns.Length == 0) return;
             var block = new MaterialPropertyBlock();
             block.SetVectorArray("_WholeCaveLanterns", lanterns);
+            if (starterFloorMossBounds.w > 0f) block.SetVector("_StarterFloorMossBounds", starterFloorMossBounds);
             renderer.SetPropertyBlock(block);
         }
 
@@ -86,10 +90,18 @@ namespace Podz
                 _mountedSurface.name = "Authored surfaces " + id;
                 view.AuthoredSurfaceRoot = _mountedSurface.gameObject;
                 view.Hidden.AddRange(hidden);
+                var mossTarget = _level == 1 ? _mountedSurface.StarterFloorMossTarget : null;
+                var mossBounds = Vector4.zero;
+                if (mossTarget != null && Rooms.Length > 0)
+                {
+                    var room = Rooms[0];
+                    var center = _world.TransformPoint(room.center);
+                    mossBounds = new Vector4(center.x, center.z, room.extents.x, room.extents.z);
+                }
                 foreach (var filter in _mountedSurface.GetComponentsInChildren<MeshFilter>(false))
                 {
                     if (filter.sharedMesh == null || !filter.TryGetComponent<MeshRenderer>(out var r) || !r.enabled) continue;
-                    _mountedSurface.ApplyShaderState(r);
+                    _mountedSurface.ApplyShaderState(r, filter.transform == mossTarget ? mossBounds : Vector4.zero);
                     if (filter.name != "Atlas - anchored light shafts") view.Triangles += (int)filter.sharedMesh.GetIndexCount(0) / 3;
                 }
                 Debug.Log($"[Authored surfaces] {id}: {hidden.Count} legacy renderers masked; no procedural surface emitted.");

@@ -116,14 +116,16 @@ namespace Podz
         void Update()
         {
             var P = PlayerRig.I;
-            if (P == null || P.Health == null || P.Health.IsDead || DragonAdventure.I?.DeathOpen == true) return;
+            if (P == null || P.Health == null || P.Health.IsDead || DTime.Paused || DragonAdventure.I?.DeathOpen == true) return;
             var d = P.Feet - transform.position; d.y = 0;
             if (d.magnitude < 1.1f && P.Health.HP < PlayerHealth.Max)
             {
+                float before = P.Health.HP;
                 P.Health.Heal(_amount, PlayerHealth.HealSource.Well);
+                float restored = P.Health.HP - before;
                 Used++; LastUsed = KindName(Kind);
                 _uses--;
-                Hints.Show($"+{_amount:0} HP ({KindName(Kind)}){(_uses > 0 ? $" — осталось {_uses}" : "")}", HintPri.Error);
+                Hints.Show($"+{restored:0.#} HP ({KindName(Kind)}){(_uses > 0 ? $" — осталось {_uses}" : "")}", HintPri.Error);
                 if (_uses <= 0) Destroy(gameObject);
             }
         }

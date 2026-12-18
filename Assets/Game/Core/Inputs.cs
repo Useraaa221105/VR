@@ -42,6 +42,9 @@ namespace Podz
         static void SelectLaunchMode()
         {
             Mode = LaunchMode.Desktop;
+#if UNITY_EDITOR
+            if (SaveSystem.VrLabProfileActive) return; // Isolated input host owns the simulator; do not activate Link or sample.
+#endif
             SmoothTurn = HasArgument("-podz-smooth-turn");
             Diagnostics = HasArgument("-podz-xr-diagnostics");
 #if UNITY_ANDROID && !UNITY_EDITOR

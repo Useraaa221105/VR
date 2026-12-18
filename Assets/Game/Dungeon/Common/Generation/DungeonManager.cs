@@ -232,12 +232,15 @@ namespace Podz
         // ======================= вход =======================
         public void Enter(int level)
         {
-            if (!CanEnter(level, true) || Fader.I.Busy) return;
+            if (PlayerRig.I.Health.IsDead || !CanEnter(level, true) || Fader.I.Busy) return;
             // The help panel is anchored in the old room; do not carry its
             // invisible pause across a successful floor transition.
             HuntIntro.ForceClose();
             Fader.I.Run(() =>
             {
+                // Lethal damage during the fade wins over the pending move.
+                // Keep the current floor and its death/retry panel intact.
+                if (PlayerRig.I.Health.IsDead) return;
                 if (InDungeon) Teardown();
                 Build(level);
             });
@@ -1030,6 +1033,7 @@ namespace Podz
             if (!InDungeon || Fader.I.Busy) return;
             Fader.I.Run(() =>
             {
+                if (!died && PlayerRig.I.Health.IsDead) return;
                 Teardown();
                 // Единая атомарная операция переноса: из рюкзака убирается только принятое ледником.
                 int moved = 0;
@@ -1097,9 +1101,9 @@ namespace Podz
         void OnPlayerDied()
         {
             if (!InDungeon) { PlayerRig.I.Health.Revive(); return; }
-            Inventory.Backpack.LoseHalf();
+            int lost = Inventory.Backpack.LoseHalf();
             DragonAdventure.I?.RecordDeath();
-            if (DragonAdventure.I != null) DragonAdventure.I.ShowDeath();
+            if (DragonAdventure.I != null) DragonAdventure.I.ShowDeath(lost);
             else Exit(true);
         }
 

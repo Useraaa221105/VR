@@ -8,7 +8,10 @@ Shader "Podz/Redesign Atmosphere" {
    [NoScaleOffset] _GrottoFloorNormal("Grotto floor normal RGB", 2D) = "bump" {}
    [NoScaleOffset] _GrottoFloorArm("Grotto floor AO/Roughness", 2D) = "white" {}
    [NoScaleOffset] _GrottoRock("Grotto mossy rock", 2D) = "gray" {}
+   [NoScaleOffset] _StoneWeather("Stone weather (RG phase, B patina)", 2D) = "gray" {}
+   _StoneWeatherStrength("Stone weather strength", Range(0,1)) = 0
    [HideInInspector] _GrottoShore("Grotto origin", Vector) = (0,0,0,0)
+   [HideInInspector] _StarterFloorMossBounds("Starter floor moss bounds", Vector) = (0,0,0,0)
    [HideInInspector] _CompositionStudy("Atlas gallery study", Float) = 0
    [HideInInspector] _OpenFirstFloor("Open cave panorama", Float) = 0
    [HideInInspector] _OpenCaveCamp("Open cave camp position", Vector) = (0,0,0,0)
@@ -42,7 +45,10 @@ Shader "Podz/Redesign Atmosphere" {
  TEXTURE2D(_GrottoWallArm); SAMPLER(sampler_GrottoWallArm);
  TEXTURE2D(_GrottoFloorArm); SAMPLER(sampler_GrottoFloorArm);
  TEXTURE2D(_GrottoRock); SAMPLER(sampler_GrottoRock);
+ TEXTURE2D(_StoneWeather); SAMPLER(sampler_StoneWeather);
+ float _StoneWeatherStrength;
  float4 _GrottoShore, _OpenCaveCamp;
+ float4 _StarterFloorMossBounds;
  float4 _WholeCaveLanterns[8];
  float _GrottoActive, _CompositionStudy, _OpenFirstFloor;
  float _AtlasFloor; float4 _AtlasOrigin,_AtlasA,_AtlasB,_AtlasC,_AtlasHall;
@@ -83,6 +89,24 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
      float4 a=frac(sin(float4(dot(cell,float2(37.21,71.7)),dot(cell+float2(1,0),float2(37.21,71.7)),
          dot(cell+float2(0,1),float2(37.21,71.7)),dot(cell+1,float2(37.21,71.7))))*4375.123);
      return lerp(lerp(a.x,a.y,f.x),lerp(a.z,a.w,f.x),f.y);
+ }
+
+ // One world-locked second layer, sampled once on tagged paving/stone. XY gently
+ // varies the phase of ALL fine maps together; Z is broken seams and scuffed mineral.
+ // No decal meshes, transparent passes, frame noise, or changes to interaction geometry.
+ half3 ReadStoneWeather(float2 metres)
+ {
+    float2 coarse=float2(dot(metres,float2(.061,.035)),dot(metres,float2(-.031,.066)))+float2(.37,.23);
+    return (SAMPLE_TEXTURE2D(_StoneWeather,sampler_StoneWeather,coarse).rgb-.5h)*_StoneWeatherStrength;
+ }
+
+ half3 StoneWeatherTint(half pigment,half biome)
+ {
+    half3 dirt=half3(.52h,.32h,.39h),scuff=half3(.27h,.33h,.25h); // damp cave
+    if(biome>1.5h && biome<2.5h){dirt=half3(.30h,.40h,.55h);scuff=half3(.40h,.32h,.21h);} // warm mineral
+    else if(biome>2.5h && biome<3.5h){dirt=half3(.50h,.45h,.39h);scuff=half3(.27h,.34h,.42h);} // cold ash
+    else if(biome>3.5h){dirt=half3(.43h,.52h,.57h);scuff=half3(.39h,.31h,.25h);} // char
+    return 1+max(pigment,0.0h)*2*scuff-max(-pigment,0.0h)*2*dirt;
  }
 
  struct Attributes { float4 positionOS:POSITION; half3 normalOS:NORMAL; half4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -295,15 +319,35 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
       if(_OpenFirstFloor>.5 || p.z>-10.20 || masonry>.5h)
       {
           half isFloor=step(.82h,abs(n.y))*(1-masonry)*step(-5.8,p.z)*step(p.z,1.0)*step(-.48,p.y)*step(p.y,.48);
-          if(_OpenFirstFloor>.5 && role>.116h && role<.124h)isFloor=1;
+          bool isOpenCavePaving=_OpenFirstFloor>.5 && role>.116h && role<.124h;
+          if(isOpenCavePaving)isFloor=1;
           float2 axis=abs(n.x)>abs(n.z)?float2(-p.z,p.y):p.xy;
           float2 uv=isFloor>.5h?p.xz*.68:axis*.42;
+          half3 weatherTint=1;
+          bool caveWall=_OpenFirstFloor>.5 && role>.125h && role<.131h; // authored .128 masonry
+          if(_StoneWeatherStrength>0 && (isOpenCavePaving || caveWall))
+          {
+             half3 weather=ReadStoneWeather(isOpenCavePaving?p.xz:axis);
+             uv+=weather.xy*(isOpenCavePaving?float2(.70,.70):float2(.52,.22));
+             weatherTint=StoneWeatherTint(weather.z,1);
+          }
           half3 albedo;half3 normalTex;half3 arm;
           if(isFloor>.5h)
           {
              albedo=SAMPLE_TEXTURE2D(_GrottoFloor,sampler_GrottoFloor,uv).rgb;
              normalTex=SAMPLE_TEXTURE2D(_GrottoFloorNormal,sampler_GrottoFloorNormal,uv).rgb;
              arm=SAMPLE_TEXTURE2D(_GrottoFloorArm,sampler_GrottoFloorArm,uv).rgb;
+             if(isOpenCavePaving && _StarterFloorMossBounds.w>0.0)
+             {
+                // The baked chunk can include nearby passage triangles. Fade inside the room boundary.
+                float2 roomXZ=i.world.xz-_StarterFloorMossBounds.xy;
+                float2 inset=_StarterFloorMossBounds.zw-abs(roomXZ);
+                half edge=smoothstep(.35,1.05,min(inset.x,inset.y));
+                half patches=smoothstep(.34h,.70h,GrottoNoise(roomXZ*float2(.28,.34)+float2(5.3,17.1)));
+                float2 mossUV=float2(dot(roomXZ,float2(.072,-.046)),dot(roomXZ,float2(.046,.072)))+float2(.37,.21);
+                half3 moss=SAMPLE_TEXTURE2D(_GrottoRock,sampler_GrottoRock,mossUV).rgb;
+                albedo=lerp(albedo,moss,edge*patches*.26h);
+             }
           }
           else if(masonry>.5h)
           {
@@ -322,6 +366,7 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
              albedo=SAMPLE_TEXTURE2D(_GrottoRock,sampler_GrottoRock,rockUV).rgb;
              normalTex=half3(.5h,.5h,1);arm=half3(.83h,.63h,0);
           }
+          albedo*=weatherTint;
           half3 t=normalize(abs(n.y)>.82h||abs(n.z)>abs(n.x)?cross(half3(0,1,.001h),n)+half3(.001h,0,0):cross(n,half3(0,1,0)));
           if(isFloor>.5h)t=normalize(half3(1,0,0)-dot(half3(1,0,0),n)*n);
           half3 b=normalize(cross(n,t));
@@ -417,19 +462,29 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
           half paving=(role>.820h&&role<.828h)?1:0;
           half masonry=(role>.809h&&role<.820h)||role>.95h?1:0;
           half3 albedo;
-          half3 lifted=n;
+          half3 lifted=n,weatherTint=1;
+          float2 shift=0;
+          // .816/.823 are authored masonry/paving. The legacy >.95 stone-like
+          // prop role, water, emitters, foliage, cloth and sky keep their old shading.
+          if(_StoneWeatherStrength>0 && f>1.5h && role>.809h && role<.828h)
+          {
+             half3 weather=ReadStoneWeather(uv);
+             shift=weather.xy*(paving>.5h?float2(.48,.48):float2(.52,.22));
+             weatherTint=StoneWeatherTint(weather.z,f);
+          }
           if(paving>.5h){
-             albedo=SAMPLE_TEXTURE2D(_GrottoFloor,sampler_GrottoFloor,uv*.43).rgb;
-             half2 bump=SAMPLE_TEXTURE2D(_GrottoFloorNormal,sampler_GrottoFloorNormal,uv*.43).xy*2-1;
+             albedo=SAMPLE_TEXTURE2D(_GrottoFloor,sampler_GrottoFloor,uv*.43+shift).rgb;
+             half2 bump=SAMPLE_TEXTURE2D(_GrottoFloorNormal,sampler_GrottoFloorNormal,uv*.43+shift).xy*2-1;
              lifted=normalize(n+half3(bump.x,0,bump.y)*.37h);
           }else if(masonry>.5h&&f>1.5h){
-             albedo=SAMPLE_TEXTURE2D(_GrottoWall,sampler_GrottoWall,uv*.38).rgb;
-             half2 bump=SAMPLE_TEXTURE2D(_GrottoWallNormal,sampler_GrottoWallNormal,uv*.38).xy*2-1;
+             albedo=SAMPLE_TEXTURE2D(_GrottoWall,sampler_GrottoWall,uv*.38+shift).rgb;
+             half2 bump=SAMPLE_TEXTURE2D(_GrottoWallNormal,sampler_GrottoWallNormal,uv*.38+shift).xy*2-1;
              half3 tangent=normalize(cross(half3(0,.999h,.026h),n)+half3(.002h,0,0));
              lifted=normalize(n+(tangent*bump.x+cross(n,tangent)*bump.y)*.38h);
           }else{
              albedo=SAMPLE_TEXTURE2D(_GrottoRock,sampler_GrottoRock,uv*.52).rgb;
           }
+          albedo*=weatherTint;
           half grain=dot(albedo,luma);
           half aged=lerp(.36h+grain*2.38h,1.02h,saturate((dist-12)*.012h));
           half3 body=lerp(i.color.rgb*aged,albedo*i.color.rgb*2.35h,max(paving,masonry)*.65h);

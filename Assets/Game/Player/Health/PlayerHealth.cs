@@ -41,31 +41,31 @@ namespace Podz
             _damageEdge.enabled = false;
         }
 
-        public bool Has(Status s) => _until.TryGetValue(s, out var t) && Time.time < t;
+        public bool Has(Status s) => _until.TryGetValue(s, out var t) && DTime.Now < t;
         public const float PetrifyProtection = 6f, StunProtection = 4f;
         float _stunProtectedUntil;
-        public bool CanStun => !Has(Status.Stunned) && Time.time >= _stunProtectedUntil;
+        public bool CanStun => !Has(Status.Stunned) && DTime.Now >= _stunProtectedUntil;
         float _petrifyProtectedUntil;
         public float PetrifyProtectedUntil => _petrifyProtectedUntil;
-        public bool CanPetrify => !Has(Status.Petrified) && Time.time >= _petrifyProtectedUntil;
+        public bool CanPetrify => !Has(Status.Petrified) && DTime.Now >= _petrifyProtectedUntil;
         public void Apply(Status s, float seconds)
         {
             if(s == Status.Stunned) {
                 if(!CanStun) return;
-                _until[s] = Time.time + Mathf.Min(2f, seconds);
+                _until[s] = DTime.Now + Mathf.Min(2f, seconds);
                 _stunProtectedUntil = _until[s] + StunProtection;
                 return;
             }
             if (s == Status.Petrified)
             {
                 if (!CanPetrify) return;
-                _until[s] = Time.time + seconds;
+                _until[s] = DTime.Now + seconds;
                 _petrifyProtectedUntil = _until[s] + PetrifyProtection;
                 return;
             }
-            _until[s] = Mathf.Max(Has(s) ? _until[s] : 0, Time.time + seconds);
+            _until[s] = Mathf.Max(Has(s) ? _until[s] : 0, DTime.Now + seconds);
         }
-        public void Clear(Status s) { if (s == Status.Petrified && Has(s)) _petrifyProtectedUntil = Time.time + PetrifyProtection; _until.Remove(s); }
+        public void Clear(Status s) { if (s == Status.Petrified && Has(s)) _petrifyProtectedUntil = DTime.Now + PetrifyProtection; _until.Remove(s); }
 
         public float MoveMultiplier
         {
@@ -78,8 +78,8 @@ namespace Podz
         }
 
         float _entryUntil;
-        public bool EntryProtected => Time.time < _entryUntil;
-        public void ProtectEntry(float seconds) { _entryUntil = Time.time + seconds; AttackGate.Clear(); }
+        public bool EntryProtected => DTime.Now < _entryUntil;
+        public void ProtectEntry(float seconds) { _entryUntil = DTime.Now + seconds; AttackGate.Clear(); }
         float _pendingDamage;
 
         public void Damage(float amount, string source)
@@ -134,7 +134,7 @@ namespace Podz
         {
             Revives++;
             ResetAll();
-            _petrifyProtectedUntil = Time.time + PetrifyProtection;
+            _petrifyProtectedUntil = DTime.Now + PetrifyProtection;
         }
 
         public void ClearVisuals()

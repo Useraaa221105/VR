@@ -56,6 +56,12 @@ MonoBehaviour:
   _savedVisual: {fileID: 6377131650026369620}
   _stunAudio: {fileID: 7769752069260006887}
   _stunSound: {fileID: 0}
+  wanderSpeed: 0.4
+  chaseSpeed: 1.25
+  jumpWindup: 1
+  jumpDuration: 0.5
+  chokeDamagePerSecond: 2
+  squashResponse: 18
 --- !u!54 &4132646034412321862
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -104,6 +110,10 @@ MonoBehaviour:
   Wings: []
   Squash: {fileID: 6377131650026369620}
   Wobble: {fileID: 0}
+  LegSwing: 1
+  WingFlap: 1
+  WobbleWeight: 1
+  SquashWeight: 1
 --- !u!82 &7769752069260006887
 AudioSource:
   m_ObjectHideFlags: 0

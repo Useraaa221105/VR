@@ -51,6 +51,10 @@ Material:
         m_Texture: {fileID: 2800000, guid: e80ee368f2b34b64a3b2c2eb95d37ac9, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _StoneWeather:
+        m_Texture: {fileID: 2800000, guid: c2813dd121e64e6595337789b80e03ab, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _RockTex:
         m_Texture: {fileID: 2800000, guid: af52bc848be8418f8f55b76a02d2c982, type: 3}
         m_Scale: {x: 1, y: 1}
@@ -61,6 +65,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _StoneWeatherStrength: 1
     - _AtlasFloor: 1
     - _CompositionStudy: 1
     - _GrottoActive: 1

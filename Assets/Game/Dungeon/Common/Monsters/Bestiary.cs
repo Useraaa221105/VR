@@ -173,6 +173,9 @@ namespace Podz
             foreach (MonsterKind k in System.Enum.GetValues(typeof(MonsterKind))) if (_seen.Contains(k)) l.Add(k);
             return l;
         }
+        internal static List<MonsterKind> BookOrder() => new List<MonsterKind>(
+            (MonsterKind[])System.Enum.GetValues(typeof(MonsterKind)));
+
         public static void Load(List<string> names)
         {
             _seen.Clear();
@@ -198,11 +201,10 @@ namespace Podz
             if (BestiaryCard.Open) { BestiaryCard.ForceClose(); return; }
             if (DungeonSettings.Open) DungeonSettings.ClosePanel();
             BackpackView.ClosePanel();
-            foreach (MonsterKind kind in System.Enum.GetValues(typeof(MonsterKind))) MarkSeen(kind);
-            var list = SeenOrdered();
-            if (list.Count == 0) { Bestiary.MarkSeen(MonsterKind.Slime); list = SeenOrdered(); }
+            var seen = SeenOrdered();
             var near = Guide.NearestMonster(12f);
-            var k = near != null && _seen.Contains(near.Kind) ? near.Kind : list[list.Count - 1];
+            var k = near != null && _seen.Contains(near.Kind) ? near.Kind
+                : seen.Count > 0 ? seen[seen.Count - 1] : MonsterKind.Slime;
             BestiaryCard.ShowKind(k, null, true);
         }
     }
@@ -243,7 +245,7 @@ namespace Podz
         {
             if (PlayerRig.I == null) return;
             var previous = _i;
-            Bestiary.MarkSeen(kind);
+            if (m != null) Bestiary.MarkSeen(m.Kind);
             var cam = PlayerRig.I.Cam.transform;
             var template = SavedDungeonAssets.Active?.BestiaryCanvas;
             GameObject go = null;
@@ -269,8 +271,8 @@ namespace Podz
                 var dc = info0.Danger >= 3 ? new Color(1f, 0.3f, 0.2f) : info0.Danger == 2 ? new Color(1f, 0.7f, 0.2f) : new Color(0.5f, 0.95f, 0.45f);
                 Prim.SetColor(face.Find("Frame").GetComponent<Renderer>(), dc * 0.8f);
                 Prim.SetColor(details.Find("Frame").GetComponent<Renderer>(), dc * 0.8f);
-                var seen = Bestiary.SeenOrdered();
-                faceText = MonsterCard.BuildFace(face, kind, m, reopen, seen.IndexOf(kind) + 1, seen.Count);
+                var pages = reopen ? Bestiary.BookOrder() : Bestiary.SeenOrdered();
+                faceText = MonsterCard.BuildFace(face, kind, m, reopen, pages.IndexOf(kind) + 1, pages.Count);
                 Build(details, kind, reopen);
                 Prim.OnTop(go.transform);
                 details.gameObject.SetActive(false);
@@ -327,7 +329,7 @@ namespace Podz
             float L = -0.75f, R = 0.04f;
             var sb = new System.Text.StringBuilder();
             // заголовок
-            var list = Bestiary.SeenOrdered();
+            var list = Bestiary.BookOrder();
             string head = reopen ? $"БЕСТИАРИЙ ({list.IndexOf(kind) + 1}/{list.Count}): {info.Name}" : $"НОВЫЙ МОНСТР: {info.Name}";
             if(kind==MonsterKind.Dragon && GameFlow.I?.Save?.dragonDefeated==true)head+=" · Повержен";
             T(root, 0, 0.5f, head, 0.07f, new Color(1f, 0.82f, 0.35f), TextAnchor.UpperCenter);
@@ -436,7 +438,7 @@ namespace Podz
             if (Time.unscaledTime - _openedAt < 0.3f) return;
             if (DIn.Down(Key.RightArrow) || DIn.Down(Key.LeftArrow) || _sl.Down || _sr.Down)
             {
-                var list = Bestiary.SeenOrdered();
+                var list = Bestiary.BookOrder();
                 if (list.Count > 1)
                 {
                     int dir = DIn.Down(Key.LeftArrow) || _sl.Down ? -1 : 1;

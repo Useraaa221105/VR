@@ -26,12 +26,13 @@ namespace Podz
         public NearFarInteractor RightInteractor { get; private set; }
         /// <summary>Сколько раз кнопка игры нажата через XRI (для автотеста).</summary>
         public static int XriPresses;
+        static int _dungeonUiPressFrame = -1;
 
         static readonly List<Pressable> _pending = new List<Pressable>();
         readonly List<InputAction> _actions = new List<InputAction>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { I = null; XriPresses = 0; _pending.Clear(); }
+        static void ResetStatics() { I = null; XriPresses = 0; _dungeonUiPressFrame = -1; _pending.Clear(); }
 
         /// <summary>Включить VR-обвязку на игроке (вызывается PlayerRig при обнаружении шлема или симулятора).</summary>
         public static VrRig Attach(PlayerRig rig)
@@ -145,6 +146,25 @@ namespace Podz
             }
         }
 
+        // Touch and XRI ray must agree on which panel owns the dungeon trigger.
+        internal static bool AllowsTriggerPress(Pressable p)
+        {
+            if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p) || !TavernMerchantMenu.AllowsPress(p)) return false;
+            if (!ToolRules.InDungeon) return true;
+            if (!p.isActiveAndEnabled || _dungeonUiPressFrame == Time.frameCount ||
+                (Fader.I != null && Fader.I.Busy) || DragonAdventure.I?.DeathOpen == true) return false;
+            if (DebugOverlay.VrMenuOpen || TavernMerchantMenu.IsOpen) return true; // Already filtered to this panel.
+            if (DungeonSettings.Open) return p.GetComponentInParent<DungeonSettings>() != null;
+            return !ToolRules.HuntActionsBlocked; // Book, tutorial, backpack or other blocking state.
+        }
+
+        internal static void DispatchTriggerPress(Pressable p)
+        {
+            // A close button must not let the other hand click through in the same frame.
+            if (ToolRules.InDungeon && HudPanel.ModalOpen) _dungeonUiPressFrame = Time.frameCount;
+            p.Press();
+        }
+
         public static void PressHovered(HandController hand)
         {
             if (!On) return;
@@ -155,9 +175,9 @@ namespace Podz
             {
                 var c = hovered[i] as Component;
                 var p = c != null ? c.GetComponent<Pressable>() : null;
-                if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p) || !TavernMerchantMenu.AllowsPress(p)) continue;
+                if (!AllowsTriggerPress(p)) continue;
                 XriPresses++;
-                p.Press();
+                DispatchTriggerPress(p);
                 return;
             }
         }

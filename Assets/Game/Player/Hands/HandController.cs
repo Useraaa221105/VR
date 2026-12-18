@@ -375,22 +375,41 @@ namespace Podz
         {
             if (!TavernMerchantMenu.IsOpen && !DebugOverlay.VrMenuOpen && Held is Firewood wood && wood.TryFeedNearby()) return true;
             if (!TavernMerchantMenu.IsOpen && !DebugOverlay.VrMenuOpen && Held is Bowl clean && clean.IsEmpty && clean.TryScoopNearby()) return true;
-            int n = Physics.OverlapSphereNonAlloc(transform.position, 0.1f, _cols, ~0, QueryTriggerInteraction.Collide);
+            var origin = transform.position;
+            int n = Physics.OverlapSphereNonAlloc(origin, 0.1f, _cols, ~0, QueryTriggerInteraction.Collide);
+            bool menuRanksTouch = DebugOverlay.VrMenuOpen || TavernMerchantMenu.IsOpen ||
+                                  (ToolRules.InDungeon && DungeonSettings.Open);
+            bool dungeonWorldTouch = ToolRules.InDungeon && !menuRanksTouch;
             Pressable nearest = null;
             float best = float.PositiveInfinity;
+            float bestCenter = float.PositiveInfinity;
             for (int i = 0; i < n; i++)
             {
-                var p = _cols[i].GetComponentInParent<Pressable>();
-                if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p) || !TavernMerchantMenu.AllowsPress(p)) continue;
-                if (!DebugOverlay.VrMenuOpen && !TavernMerchantMenu.IsOpen) { p.Press(); return true; }
+                var collider = _cols[i];
+                var p = collider.GetComponentInParent<Pressable>();
+                if (!VrRig.AllowsTriggerPress(p)) continue;
+                if (!menuRanksTouch && !dungeonWorldTouch)
+                { VrRig.DispatchTriggerPress(p); return true; }
 
-                float distance = (_cols[i].ClosestPoint(transform.position) - transform.position).sqrMagnitude;
-                if (distance >= best) continue;
+                float distance = (collider.ClosestPoint(origin) - origin).sqrMagnitude;
+                if (dungeonWorldTouch)
+                {
+                    if (distance > best) continue;
+                    // Overlapping colliders can both report zero surface distance.
+                    // Aim at the nearer button centre rather than Physics overlap order.
+                    float center = (collider.bounds.center - origin).sqrMagnitude;
+                    if (distance == best && (center > bestCenter ||
+                        (center == bestCenter && nearest != null && (string.CompareOrdinal(p.name, nearest.name) > 0 || (string.Equals(p.name, nearest.name) && p.transform.GetSiblingIndex() >= nearest.transform.GetSiblingIndex())))))
+                        continue;
+                    bestCenter = center;
+                }
+                else if (distance >= best) continue; // Preserve existing modal touch ranking.
+
                 nearest = p;
                 best = distance;
             }
             if (nearest == null) return false;
-            nearest.Press();
+            VrRig.DispatchTriggerPress(nearest);
             return true;
         }
 

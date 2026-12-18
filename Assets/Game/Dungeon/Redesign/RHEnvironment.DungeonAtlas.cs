@@ -108,6 +108,13 @@ namespace Podz
                 if(wall==null||paving==null)return;
                 _atlas=new MaterialPropertyBlock();
                 _atlas.SetFloat("_AtlasFloor",floor);
+                // Fortress cells are generated at runtime. Bind this layer on the same
+                // property block as the fine paving/stone maps, once per floor build.
+                if (floor == 3 && _material != null && _material.GetTexture("_StoneWeather") is Texture weather)
+                {
+                    _atlas.SetTexture("_StoneWeather", weather);
+                    _atlas.SetFloat("_StoneWeatherStrength", _material.GetFloat("_StoneWeatherStrength"));
+                }
                 _atlas.SetVector("_AtlasOrigin",_world.TransformPoint(C));
                 _atlasHall=AtlasFloorOrigin(floor);
                 _atlas.SetVector("_AtlasHall",_world.TransformPoint(_atlasHall));

@@ -212,7 +212,9 @@ namespace Podz
                 if (_stateLabel.text != State) _stateLabel.text = State;
                 Prim.FaceTo(_stateLabel.transform, P.HeadPos);
             }
-            if (dt <= 0f) return;
+            if (dt <= 0f || P.Health.IsDead) return;
+            // Retry revives the player before the old boss is unloaded in the fade.
+            if (Kind == MonsterKind.Dragon && Fader.I?.Busy == true) return;
             if (IsAttackState(State))
             {
                 // Дракон завершает ограниченную атаку за укрытием; сам урон всё равно проверяет LOS.

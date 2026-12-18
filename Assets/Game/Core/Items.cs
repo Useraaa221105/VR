@@ -79,15 +79,26 @@ namespace Podz
 
         public void Clear() => _items.Clear();
 
-        /// <summary>Потеря половины при смерти.</summary>
-        public void LoseHalf()
+        /// <summary>Теряем половину всех единиц, округляя потери вниз для всего рюкзака.</summary>
+        public int LoseHalf()
         {
             var keys = new List<ItemId>(_items.Keys);
+            keys.Sort();
+            int lost = 0;
+            bool roundUpNextOdd = false;
             foreach (var k in keys)
             {
-                int keep = _items[k] / 2;
-                if (keep <= 0) _items.Remove(k); else _items[k] = keep;
+                int count = _items[k];
+                int remove = count / 2;
+                if ((count & 1) != 0)
+                {
+                    if (roundUpNextOdd) remove++;
+                    roundUpNextOdd = !roundUpNextOdd;
+                }
+                if (remove > 0) Take(k, remove);
+                lost += remove;
             }
+            return lost;
         }
     }
 }
