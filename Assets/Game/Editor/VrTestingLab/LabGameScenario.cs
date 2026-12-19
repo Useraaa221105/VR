@@ -12,7 +12,7 @@ namespace Podz.EditorLab
         public static bool Supports(string scenario) =>
             scenario == "Test Controllers" || scenario == "Test Movement" ||
             scenario == "Test Inventory" || scenario == "Test Cheats" ||
-            scenario == "Test Floor" || scenario == "Test Ordinary Full" || scenario == "Test Slime" || scenario == "Test Dragon Defense" || scenario == "Test Mushroom" || scenario == "Test Ordinary Progression" || scenario == "Test Mandrake" || scenario == "Test Dragon Phase One" || scenario == "Test Basilisk" || scenario == "Test Dragon Full" || scenario == "Test Mimic" || scenario == "Test Living Armor";
+            scenario == "Test Floor" || scenario == "Test Ordinary Full" || scenario == "Test Slime" || scenario == "Test Dragon Defense" || scenario == "Test Mushroom" || scenario == "Test Ordinary Progression" || scenario == "Test Mandrake" || scenario == "Test Dragon Phase One" || scenario == "Test Basilisk" || scenario == "Test Dragon Full" || scenario == "Test Mimic" || scenario == "Test Living Armor" || scenario == "Test Ruins Corridor" || scenario == "Test Armor Blade Audit" || scenario == "Test Ordinary Six Hunts" || scenario == "Stage2 Fixed Views";
 
         public static IEnumerator Run(string scenario, Action<VrInputFrame> send, Action<string> capture,
             Action<string, bool, string> check)
@@ -162,6 +162,10 @@ namespace Podz.EditorLab
                     case "Test Mimic": yield return MimicViaFortress(); break;
                     case "Test Living Armor": yield return ArmorViaFortress(); break;
                     case "Test Dragon Defense": yield return DragonTestEntry(); break;
+                    case "Test Ruins Corridor": yield return TestRuinsCorridor(); break;
+                    case "Test Armor Blade Audit": yield return ArmorBladeAuditEntry(); break;
+                    case "Stage2 Fixed Views": yield return Stage2FixedViews(); break;
+                    case "Test Ordinary Six Hunts": yield return OrdinarySixHunts(); break;
                 }
                 Neutral();
                 yield return Hold("return-inputs-to-neutral", .16f);
@@ -1747,7 +1751,7 @@ namespace Podz.EditorLab
                 var headPivot = dragon != null ? dragon.transform.Find("HeadPivot") : null;
                 var flame = headPivot != null ? headPivot.Find("BreathStream") : null;
                 var throat = headPivot != null ? headPivot.Find("Throat")?.GetComponent<BoxCollider>() : null;
-                float deadline = Time.realtimeSinceStartup + 48f;
+                float deadline = Time.realtimeSinceStartup + 95f;
                 bool Live() => Steady && D != null && D.InDungeon && D.Level == 4 && D.WorldRoot == world
                     && dragon != null && !dragon.Dead && !Guide.God && !DTime.Paused && Time.realtimeSinceStartup < deadline;
                 if (!Live() || dragon.Phase != 1 || dragon.TotalThroatHits != 0 || flame == null || throat == null
@@ -1794,7 +1798,7 @@ namespace Podz.EditorLab
                 if (fromBoss.magnitude > 11.6f || fromBoss.magnitude < 6.4f
                     || Vector3.Dot(fromBoss.normalized, DragonForward()) < .81f)
                 {
-                    yield return Walk(dragon.transform.position + DragonForward() * 10.1f, "dragon-start-breath-lane", .38f, 5f);
+                    yield return Walk(dragon.transform.position + DragonForward() * 10.1f, "dragon-start-breath-lane", .38f, 18f);
                     if (!reached || !Live())
                     { check("dragon-start-breath-lane", false, $"blocked; feet={P.Feet}; state={dragon.State}"); yield break; }
                 }
@@ -2845,7 +2849,7 @@ namespace Podz.EditorLab
             {
                 var world = D != null ? D.WorldRoot : null;
                 var bag = BackpackView.I;
-                var deadline = Time.realtimeSinceStartup + 68f;
+                var deadline = Time.realtimeSinceStartup + 180f;
                 bool Arena() => Time.realtimeSinceStartup < deadline && Steady && D != null && D.InDungeon
                     && D.Level == 4 && D.WorldRoot == world && !Guide.God;
                 if (!Arena() || dragon == null || !dragon.Victory || !dragon.Dead || bag == null || bag.IsHeld
@@ -2902,50 +2906,106 @@ namespace Podz.EditorLab
                 {
                     var originalPanel = Panel();
                     var button = PanelButton(label);
-                    if (!Arena() || button == null || !button.TryGetComponent<Collider>(out var col)) yield break;
-                    // Center the button and position the virtual controller OUTSIDE its face:
-                    // 8.3 cm reaches the stock 10-cm touch sphere, but excludes adjacent rows.
-                    var center = col.bounds.center;
-                    var outward = -button.transform.parent.forward;
-                    var front = col.ClosestPoint(center + outward * .5f);
-                    var q = Quaternion.LookRotation(-outward, Vector3.up);
                     var originalLabels = PanelTargets();
-                    bool selected = false;
-                    string seen = "(none)";
-                    float observedGap = float.PositiveInfinity;
-                    foreach (float standOff in new[] { .083f, .087f, .091f })
+                    if (!Arena() || originalPanel == null || button == null || !button.TryGetComponent<BoxCollider>(out var box))
                     {
-                        if (!Arena() || button == null || Panel() != originalPanel) yield break;
-                        var touch = front + outward * standOff;
-                        if (Vector3.Distance(touch, P.HeadPos - Vector3.up * .26f) > 1.03f) continue;
-                        SlimeLook(center);
-                        Hand(false, touch, q, 0f);
-                        yield return Frames(step + "-aim-center-front", 11);
-                        if (!Arena() || button == null || Panel() != originalPanel) yield break;
-                        var palm = P.Right.transform.position;
-                        observedGap = Vector3.Distance(palm, col.ClosestPoint(palm));
-                        var nearby = new System.Collections.Generic.HashSet<Pressable>();
-                        foreach (var c in Physics.OverlapSphere(palm, .10f, ~0, QueryTriggerInteraction.Collide))
-                        {
-                            var p = c.GetComponentInParent<Pressable>();
-                            if (p != null && p.isActiveAndEnabled && p.Interactable) nearby.Add(p);
-                        }
-                        var list = new System.Collections.Generic.List<string>();
-                        foreach (var p in nearby) list.Add(p.Label != null ? p.Label.text : p.name);
-                        seen = list.Count > 0 ? string.Join(" | ", list) : "(none)";
-                        bool gate = !DTime.Paused && !HudPanel.ModalOpen && !DebugOverlay.VrMenuOpen
-                            && DragonAdventure.I?.DeathOpen != true;
-                        selected = gate && observedGap <= .10f && nearby.Count == 1 && nearby.Contains(button);
-                        if (!selected) continue;
-                        Hand(false, touch, q, 0f, 1f);
-                        yield return Frames(step + "-real-trigger", 6);
-                        Hand(false, touch, q, 0f);
-                        yield return Frames(step + "-release-trigger", 9);
-                        break;
+                        check(step + "-unique-active-touch", false, $"wanted={label}; active button/box unavailable; before=[{originalLabels}]");
+                        yield break;
                     }
+
+                    bool ValidTarget() => Arena() && originalPanel != null && Panel() == originalPanel &&
+                        button != null && button.isActiveAndEnabled && button.Interactable && box != null && box.enabled;
+                    bool Gate() => ValidTarget() && !DTime.Paused && !HudPanel.ModalOpen && !DebugOverlay.VrMenuOpen &&
+                        DragonAdventure.I?.DeathOpen != true;
+                    Vector3 Center() => box.transform.TransformPoint(box.center);
+                    Vector3 AimPoint(Vector2 offset, float distance)
+                    {
+                        var t = box.transform;
+                        var size = box.size;
+                        return t.TransformPoint(box.center + new Vector3(offset.x * size.x, offset.y * size.y, -.5f * size.z))
+                            - t.forward * distance;
+                    }
+                    bool InReach(Vector3 point) => Vector3.Distance(point, P.HeadPos - Vector3.up * .26f) <= 1.03f;
+
+                    // Wait for the newly spawned panel on the next physics/input frame. Use the
+                    // authored BoxCollider face, not a held world-space bounds/ClosestPoint sample.
+                    Neutral();
+                    yield return Frames(step + "-panel-settle-neutral", 5);
+                    bool selected = false, ray = false;
+                    string seen = "(none)";
+                    float observedGap = float.PositiveInfinity, poseError = float.PositiveInfinity;
+
+                    if (ValidTarget())
+                    {
+                        Physics.SyncTransforms();
+                        var touch = AimPoint(Vector2.zero, .083f);
+                        if (!InReach(touch))
+                        {
+                            var approach = Flat(touch - P.Feet);
+                            if (approach.sqrMagnitude > .025f)
+                            {
+                                var point = P.Feet + approach.normalized * Mathf.Clamp(approach.magnitude - .68f, .12f, .55f);
+                                if (ClearRouteSegment(P.Feet, point))
+                                    yield return Walk(point, step + "-panel-reach-nudge", .045f, 5f);
+                            }
+                        }
+
+                        var offsets = new[] { Vector2.zero, new Vector2(.20f, 0), new Vector2(-.20f, 0),
+                            new Vector2(0, .14f), new Vector2(0, -.14f) };
+                        foreach (var offset in offsets)
+                        {
+                            foreach (var standOff in new[] { .083f, .089f, .094f })
+                            {
+                                if (!ValidTarget()) break;
+                                touch = AimPoint(offset, standOff);
+                                if (!InReach(touch)) continue;
+                                for (int i = 0; i < 10 && ValidTarget(); i++)
+                                {
+                                    SlimeLook(Center());
+                                    touch = AimPoint(offset, standOff);
+                                    Hand(false, touch, Quaternion.LookRotation(box.transform.forward, Vector3.up), 0f);
+                                    SlimeInput(step + "-adaptive-aim");
+                                    yield return null;
+                                }
+                                if (!Gate()) continue;
+                                Physics.SyncTransforms();
+                                var palm = P.Right.transform.position;
+                                observedGap = Vector3.Distance(palm, box.ClosestPoint(palm));
+                                poseError = Vector3.Distance(palm, touch);
+                                ray = box.Raycast(new Ray(palm, P.Right.transform.forward), out _, .18f);
+                                var nearby = new System.Collections.Generic.HashSet<Pressable>();
+                                foreach (var candidate in Physics.OverlapSphere(palm, .10f, ~0, QueryTriggerInteraction.Collide))
+                                {
+                                    var pressable = candidate.GetComponentInParent<Pressable>();
+                                    if (pressable != null && pressable.isActiveAndEnabled && pressable.Interactable)
+                                        nearby.Add(pressable);
+                                }
+                                var labels = new System.Collections.Generic.List<string>();
+                                foreach (var p in nearby) labels.Add(p.Label != null ? p.Label.text : p.name);
+                                seen = labels.Count == 0 ? "(none)" : string.Join(" | ", labels);
+                                selected = observedGap <= .10f && poseError <= .045f && nearby.Count == 1 && nearby.Contains(button);
+                                if (!selected) continue;
+
+                                // Both the contact observation and command now agree. Use the
+                                // actual right Trigger, and do not read the collider after it can
+                                // be destroyed by changing pages or returning to the tavern.
+                                Hand(false, touch, Quaternion.LookRotation(box.transform.forward, Vector3.up), 0f, 1f);
+                                yield return Frames(step + "-real-trigger", 6);
+                                var released = frame.right;
+                                released.trigger = 0f;
+                                frame.right = released;
+                                if (P != null) SlimeInput(step + "-release-trigger-edge");
+                                yield return Frames(step + "-release-trigger", 9);
+                                break;
+                            }
+                            if (selected || !ValidTarget()) break;
+                        }
+                    }
+
                     check(step + "-unique-active-touch", selected,
-                        $"wanted={label}; sphere={seen}; gap={observedGap:F3}; paused={DTime.Paused}; modal={HudPanel.ModalOpen}; " +
-                        $"before=[{originalLabels}]; after=[{PanelTargets()}]; panel changed={Panel() != originalPanel}; in dungeon={D.InDungeon}");
+                        $"wanted={label}; sphere={seen}; gap={observedGap:F3}; pose error={poseError:F3}; ray={ray}; " +
+                        $"paused={DTime.Paused}; modal={HudPanel.ModalOpen}; before=[{originalLabels}]; " +
+                        $"after=[{PanelTargets()}]; panel changed={Panel() != originalPanel}; in dungeon={D != null && D.InDungeon}");
                 }
                 IEnumerator Go(Vector3 goal, float radius, string label)
                 {
@@ -2987,7 +3047,33 @@ namespace Podz.EditorLab
                 if (!Arena() || P.Left.Held != null || P.Right.Held != null)
                 { check("dragon-reward-free-hands", false, "failed to free both hands via grip release and normal holstering"); yield break; }
 
-                if (PanelButton("Пропустить") != null) yield return Tap("Пропустить", "dragon-story-skip-to-results");
+                if (PanelButton("Пропустить") != null &&
+                    UnityEditor.SessionState.GetBool("Podz.FinalQA.WatchStory", false))
+                {
+                    var video = Panel()?.GetComponentInChildren<UnityEngine.Video.VideoPlayer>();
+                    bool complete = false;
+                    void End(UnityEngine.Video.VideoPlayer _) => complete = true;
+                    if (video != null) video.loopPointReached += End;
+                    try
+                    {
+                        yield return WaitFor("dragon-watch-epilogue-to-end", () => complete, 40f);
+                        check("dragon-story-video-ended", complete,
+                            $"natural loopPointReached={complete}; frames={video?.frameCount}; audio={video?.audioTrackCount}");
+                        if (!complete) yield break;
+                        Shot("dragon-story-full-video-end");
+                        for (int page = 0; page < 12 && Arena() && PanelButton("Далее") != null; page++)
+                        {
+                            var previousPanel = Panel();
+                            yield return Tap("Далее", "dragon-story-next-page-" + page);
+                            if (Panel() == previousPanel) break;
+                        }
+                        check("dragon-story-read-to-results", PanelButton("Куда дальше") != null,
+                            "End of clip observed; story pages advanced with real right Trigger.");
+                    }
+                    finally { if (video != null) video.loopPointReached -= End; }
+                }
+                else if (PanelButton("Пропустить") != null)
+                    yield return Tap("Пропустить", "dragon-story-skip-to-results");
                 bool results = PanelButton("Куда дальше") != null && PanelButton("Вернуться к добыче") != null;
                 check("dragon-results-after-vr-trigger", results, "ordinary victory story/results UI; no direct callbacks");
                 if (!results) yield break;

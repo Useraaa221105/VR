@@ -72,6 +72,7 @@ namespace Podz
                 Build();
                 MonsterLooks.Decorate(this); // прежний путь основной игры остаётся по умолчанию
             }
+            global::ModelPlaytestLink.TryInstall(this);
             _stateLabel = Prim.Text(transform, new Vector3(0, Height + 0.25f, 0), "", 0.06f, new Color(1, 1, 1, 0.8f));
             Id = MonsterRegistry.Register(this);
             _cache = MonsterCache.Build(this, Id);
@@ -307,7 +308,7 @@ namespace Podz
             for (int i = 0; i < _rends.Count; i++)
             {
                 var r = _rends[i] as MeshRenderer;
-                if (r == null) continue;
+                if (r == null || r.forceRenderingOff) continue;
                 var mf = r.GetComponent<MeshFilter>();
                 if (mf == null || mf.sharedMesh == null) continue;
                 list.Add(new CardPart { Mesh = mf.sharedMesh, Material = r.sharedMaterial, Mat = inv * r.transform.localToWorldMatrix, Col = i < _colors.Count ? _colors[i] : Color.gray });

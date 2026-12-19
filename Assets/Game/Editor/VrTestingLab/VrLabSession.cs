@@ -37,6 +37,8 @@ namespace Podz.EditorLab
         static float? previousCaptureDelta;
         static uint renderSequence;
         static VrLabCameraRecording cameraRecording;
+        static PassiveMainFrameRecorder perf;
+        const string PerfKey = "Podz.VrLab.Stage2Perf";
 
         static VrLabSession()
         {
@@ -51,6 +53,12 @@ namespace Podz.EditorLab
         }
 
         public static bool Active => input != null;
+        public static void StartPerformance(string label, string scenario = "Test Ordinary Six Hunts", bool cheats = false)
+        {
+            if (string.IsNullOrWhiteSpace(label)) throw new ArgumentException(nameof(label));
+            Prepare(scenario, cheats, 20261218, null);
+            SessionState.SetString(PerfKey, label);
+        }
         public static string OutputDirectory => output;
         public static string LastReportPath => lastReport;
 
@@ -141,6 +149,7 @@ namespace Podz.EditorLab
         public static void RequestCapture(string label)
         {
             if (!Active) { Debug.LogWarning("[VR lab] Start an isolated player first."); return; }
+            if (perf != null && !string.Equals(title,"Stage2 Fixed Views",StringComparison.Ordinal)) return;
             if (captures.Count >= 12) throw new InvalidOperationException("Too many pending camera requests.");
             captures.Enqueue(string.IsNullOrWhiteSpace(label) ? "game" : label);
         }
@@ -171,7 +180,7 @@ namespace Podz.EditorLab
                 {
                     if (string.IsNullOrEmpty(expected) || File.Exists(expected))
                         throw new InvalidOperationException("Run expects a fresh isolated save path.");
-                    if (scenario == FullOrdinaryScenario)
+                    if (scenario == FullOrdinaryScenario || scenario == FullOrdinarySixScenario)
                     {
                         SessionState.EraseString(RestartGuidKey);
                         SessionState.EraseString(RestartHashKey);
@@ -221,6 +230,13 @@ namespace Podz.EditorLab
                     }
                     previousCaptureDelta = Time.captureDeltaTime;
                     Time.captureDeltaTime = 1f / Fps;
+                    var perfName = SessionState.GetString(PerfKey, "");
+                    if (!string.IsNullOrEmpty(perfName))
+                    {
+                        perf = new PassiveMainFrameRecorder(50000);
+                        File.WriteAllText(Path.Combine(output,"performance.conditions.txt"),
+                            $"tag={perfName}; unity={Application.unityVersion}; seed={seed}; scene={ScenePath}; quality={QualitySettings.GetQualityLevel()}; vsync={QualitySettings.vSyncCount}; targetFps={Application.targetFrameRate}; simulationDelta={Time.captureDeltaTime}; mode=Editor virtual XR, no screenshot or video during timing; gpu={SystemInfo.graphicsDeviceType}/{SystemInfo.graphicsDeviceName}; systemMemoryMiB={SystemInfo.systemMemorySize}; processor={SystemInfo.processorType}; resolution={Screen.width}x{Screen.height}");
+                    }
                     autoStop = pending != "manual";
                     routine = pending == "replay" ? ReplayFrames(ReadRecording(SessionState.GetString(ReplayKey,""))) : Run(pending);
                     Debug.Log("[VR lab] Isolated virtual devices active. Output: " + output);
@@ -251,6 +267,7 @@ namespace Podz.EditorLab
                 try
                 {
                     if (captures.Count > 0) Capture(captures.Dequeue());
+                    if (perf != null) perf.Sample(trace.Count > 0 ? trace[trace.Count-1].label : null);
                     if (cameraRecording != null)
                     {
                         try { cameraRecording.Sample(PlayerRig.I?.Cam, Time.frameCount, trace.Count); }
@@ -302,6 +319,7 @@ namespace Podz.EditorLab
             disposable?.Dispose();
         }
         static void Stop(string reason)
+
         {
             try
             {
@@ -312,6 +330,7 @@ namespace Podz.EditorLab
                 DisposeRoutine();
                 EndCameraRecording(true);
                 if (Active) Export(reason);
+                if (perf != null) perf.Finish(Path.Combine(output,"performance.frames.tsv"));
             }
             catch (Exception ex) { Debug.LogError("[VR lab] unable to finalize: " + ex.Message); }
             finally
@@ -319,6 +338,7 @@ namespace Podz.EditorLab
                 if (filteredLogAttached) { Application.logMessageReceived -= OnLog; filteredLogAttached = false; }
                 EndCameraRecording(false);
                 input?.Dispose(); input = null;
+                perf?.Dispose(); perf = null;
                 if (previousCaptureDelta.HasValue) Time.captureDeltaTime = previousCaptureDelta.Value;
                 previousCaptureDelta = null;
             }
@@ -345,6 +365,7 @@ namespace Podz.EditorLab
             SessionState.EraseBool(SaveSystem.VrLabCheatKey);
             SessionState.EraseString(PendingKey);
             SessionState.EraseBool(VideoKey);
+            SessionState.EraseString(PerfKey);
             SessionState.EraseString(RestartInputBytesKey);
             SessionState.EraseString(ReplayKey);
             SessionState.EraseInt(SeedKey);

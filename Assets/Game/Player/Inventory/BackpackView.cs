@@ -144,7 +144,7 @@ namespace Podz
                     if (!r.transform.IsChildOf(_view)) r.enabled = bagVisible;
             }
             if (!inDungeon && Open) ClosePanel();
-            if (!xr && inDungeon && !BestiaryCard.Open && !DungeonSettings.Open && !HuntIntro.Open && DIn.Down(Key.I))
+            if (!xr && inDungeon && (Open || (!HudPanel.ModalOpen && !DTime.Paused)) && DIn.Down(Key.I))
             {
                 if (Open) ClosePanel();
                 else

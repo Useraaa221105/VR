@@ -595,7 +595,20 @@ namespace Podz
                 case "Дождь":
                     Telegraph();HeadTo(HeadRest,dt);
                     float t=Mathf.Clamp01((StateTime-1.29f*K)/(.54f*K));
-                    for(int j=0;j<_balls.Count;j++)if(_balls[j]!=null){_balls[j].SetActive(StateTime>=1.29f*K);var end=_circles[j].transform.position+Vector3.up*.2f;FireCover.Between(_rainSource,end,out var impact);_balls[j].transform.position=Vector3.Lerp(_rainSource,impact,t);}
+                    bool visibleRain = StateTime >= 1.29f*K;
+                    if (visibleRain)
+                    {
+                        // Same visible trajectory, checks and timing as before.
+                        for (int j=0;j<_balls.Count;j++)
+                        {
+                            var ball = _balls[j];
+                            if (ball == null) continue;
+                            var end = _circles[j].transform.position + Vector3.up*.2f;
+                            FireCover.Between(_rainSource,end,out var impact);
+                            ball.transform.position=Vector3.Lerp(_rainSource,impact,t);
+                            if (!ball.activeSelf) ball.SetActive(true);
+                        }
+                    }
                     if(!_hitDone && t>=1){_hitDone=true;ResolveRain();}
                     if(StateTime>1.98f*K){ClearRain();if(_wave<3)StartRainWave();else StartLanding();}break;
                 case "Тень посадки":

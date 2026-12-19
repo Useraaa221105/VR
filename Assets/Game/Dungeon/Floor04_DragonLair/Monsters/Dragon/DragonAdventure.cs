@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Video;
 
 namespace Podz
 {
@@ -48,6 +49,8 @@ namespace Podz
         readonly List<GameObject> hiddenHud=new List<GameObject>();
         EndingText copy;
         Material storyImage;
+        VideoPlayer storyVideo;
+        RenderTexture storyTarget;
         readonly Color buttonColor=new Color(.13f,.29f,.30f);
 
         void Awake()
@@ -66,7 +69,7 @@ namespace Podz
             GameEvents.MonsterDied-=MonsterResult;
             GameEvents.LootGained-=Loot;
             RestoreHud();
-            if(storyImage!=null)Destroy(storyImage);
+            StopStoryVideo();
             if(I==this)I=null;
         }
 
@@ -151,6 +154,7 @@ namespace Podz
         }
         void Close()
         {
+            StopStoryVideo();
             RestoreHud();
             if(panel!=null){panel.gameObject.SetActive(false);Destroy(panel.gameObject);}
             panel=null;warning=null;confirmed=-1;
@@ -219,28 +223,108 @@ namespace Podz
             if(pages==null || index>=pages.Length){ShowResults();return;}
             Open("Легенда подземелья",pages[index]);
             if(panel==null)return;
-            if(storyImage==null)
+            if(index==0) CreateStoryCard();
+            Button("Далее",-.36f,-.42f,()=>ShowStory(index+1));
+            Button("Пропустить",.36f,-.42f,ShowResults);
+        }
+
+        void CreateStoryCard()
+        {
+            var poster=Resources.Load<Texture2D>("DragonEndingPoster");
+            var clip=Resources.Load<VideoClip>("DragonEndingCinematic");
+            var shader=Shader.Find("Universal Render Pipeline/Unlit");
+            if(shader==null || (poster==null && clip==null))return;
+
+            var card=GameObject.CreatePrimitive(PrimitiveType.Quad);
+            card.name="Последний удар — ролик";
+            var collider=card.GetComponent<Collider>();
+            collider.enabled=false;
+            Destroy(collider);
+            card.transform.SetParent(panel,false);
+            card.transform.localPosition=new Vector3(0,-.056f,.004f);
+            card.transform.localScale=new Vector3(.96f,.54f,1f);
+            storyImage=new Material(shader);
+            storyImage.SetTexture("_BaseMap",poster!=null?poster:Texture2D.blackTexture);
+            card.GetComponent<MeshRenderer>().sharedMaterial=storyImage;
+
+            // Keep the poster visible until the decoder has actually delivered a frame.
+            if(clip==null || clip.width==0 || clip.height==0)return;
+            storyTarget=new RenderTexture((int)clip.width,(int)clip.height,0,RenderTextureFormat.ARGB32);
+            storyTarget.name="Dragon epilogue video";
+            storyTarget.wrapMode=TextureWrapMode.Clamp;
+            if(!storyTarget.Create())
             {
-                var image=Resources.Load<Texture2D>("DragonEndingBackdrop");
-                var shader=Shader.Find("Universal Render Pipeline/Unlit");
-                if(image!=null && shader!=null)
-                {
-                    storyImage=new Material(shader);
-                    storyImage.SetTexture("_BaseMap",image);
-                }
+                Destroy(storyTarget);
+                storyTarget=null;
+                return;
+            }
+
+            storyVideo=card.AddComponent<VideoPlayer>();
+            storyVideo.playOnAwake=false;
+            storyVideo.source=VideoSource.VideoClip;
+            storyVideo.clip=clip;
+            storyVideo.renderMode=VideoRenderMode.RenderTexture;
+            storyVideo.targetTexture=storyTarget;
+            storyVideo.audioOutputMode=VideoAudioOutputMode.None;
+            if(clip.audioTrackCount>0)
+            {
+                var sound=card.AddComponent<AudioSource>();
+                sound.playOnAwake=false;
+                sound.spatialBlend=0f;
+                storyVideo.audioOutputMode=VideoAudioOutputMode.AudioSource;
+                storyVideo.controlledAudioTrackCount=1;
+                storyVideo.EnableAudioTrack(0,true);
+                storyVideo.SetTargetAudioSource(0,sound);
+            }
+            storyVideo.isLooping=false;
+            storyVideo.waitForFirstFrame=true;
+            storyVideo.sendFrameReadyEvents=true;
+            storyVideo.frameReady+=StoryVideoFrameReady;
+            storyVideo.errorReceived+=StoryVideoError;
+            storyVideo.Play();
+        }
+
+        void StoryVideoFrameReady(VideoPlayer player,long frame)
+        {
+            if(player!=storyVideo || storyImage==null || storyTarget==null)return;
+            storyImage.SetTexture("_BaseMap",storyTarget);
+            player.frameReady-=StoryVideoFrameReady;
+            player.sendFrameReadyEvents=false;
+        }
+
+        void StoryVideoError(VideoPlayer player,string error)
+        {
+            if(player!=storyVideo)return;
+            if(storyImage!=null)
+            {
+                var poster=Resources.Load<Texture2D>("DragonEndingPoster");
+                storyImage.SetTexture("_BaseMap",poster!=null?poster:Texture2D.blackTexture);
+            }
+            player.Stop();
+            Debug.LogWarning("Dragon epilogue video could not play: "+error);
+        }
+
+        void StopStoryVideo()
+        {
+            if(storyVideo!=null)
+            {
+                storyVideo.frameReady-=StoryVideoFrameReady;
+                storyVideo.errorReceived-=StoryVideoError;
+                storyVideo.Stop();
+                storyVideo.targetTexture=null;
+            }
+            storyVideo=null;
+            if(storyTarget!=null)
+            {
+                storyTarget.Release();
+                Destroy(storyTarget);
+                storyTarget=null;
             }
             if(storyImage!=null)
             {
-                var card=GameObject.CreatePrimitive(PrimitiveType.Quad);
-                card.name="Кадр Погребённого королевства";
-                var collider=card.GetComponent<Collider>();collider.enabled=false;Destroy(collider);
-                card.transform.SetParent(panel,false);
-                card.transform.localPosition=new Vector3(0,-.045f,.004f);
-                card.transform.localScale=new Vector3(.72f,.42f,1);
-                card.GetComponent<MeshRenderer>().sharedMaterial=storyImage;
+                Destroy(storyImage);
+                storyImage=null;
             }
-            Button("Далее",-.36f,-.42f,()=>ShowStory(index+1));
-            Button("Пропустить",.36f,-.42f,ShowResults);
         }
 
         static string Duration(float seconds)

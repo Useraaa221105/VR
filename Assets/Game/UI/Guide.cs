@@ -505,7 +505,7 @@ namespace Podz
             var need = RequiredTool(m.Kind);
             var held = P.Left.HeldTool?.Type == need ? P.Left.HeldTool : P.Right.HeldTool ?? P.Left.HeldTool;
             string s = m.State;
-            bool window = s == "Оглушён" || s == "Устал" || s == "Загнан в угол" || s == "Клюв застрял" || s == "Меч застрял" || s == "Перегрев" || s == "Хвост пролетел" || s == "Треснул" || s == "Схвачена" || s == "Срезана" || s == "На колене";
+            bool window = s == "Оглушён" || s == "Устал" || s == "Загнан в угол" || s == "Клюв застрял" || s == "Меч застрял" || s == "Открыт после взмаха" || s == "Перегрев" || s == "Хвост пролетел" || s == "Треснул" || s == "Схвачена" || s == "Срезана" || s == "На колене";
             bool wrongTool = held != null && held.Type != need && held.Type != ToolType.Shield;
             var heldType = held != null ? held.Type : (ToolType?)null;
             if (heldType != _lastHeldType) { _lastHeldType = heldType; _coachSeen.Remove(m.Kind); } // сменил инструмент — подсказать сразу

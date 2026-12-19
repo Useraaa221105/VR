@@ -46,7 +46,9 @@ namespace Podz
             Fader.I = fader;
             fader.AttachTo(rig.Cam.transform);
             var systems = new GameObject("Systems");
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             if (DebugOverlay.TestMode) systems.AddComponent<VrMotionDiagnostics>();
+#endif
             systems.AddComponent<Sfx>(); // звуки, сгенерированные кодом
             systems.AddComponent<DungeonManager>().SavedMonsters = savedMonsters;
             systems.AddComponent<GuestManager>();

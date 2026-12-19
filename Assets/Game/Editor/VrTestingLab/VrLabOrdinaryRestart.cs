@@ -20,6 +20,7 @@ namespace Podz.EditorLab
         const string RestartInputBytesKey = "Podz.VrLab.RestartInputBytes";
         const int RestartSnapshotMaxBytes = 64 * 1024;
         const string FullOrdinaryScenario = "Test Ordinary Full";
+        const string FullOrdinarySixScenario = "Test Ordinary Six Hunts";
 
         // Public Automation/Pipeline entry intentionally accepts no path or external save.
         public static void RestartOrdinaryLastCompleted()
@@ -171,7 +172,7 @@ namespace Podz.EditorLab
 
         static void FinalizeOrdinaryRestartAfterExit()
         {
-            if (SessionState.GetString(PendingKey, "") != FullOrdinaryScenario) return;
+            if (SessionState.GetString(PendingKey, "") != FullOrdinaryScenario && SessionState.GetString(PendingKey, "") != FullOrdinarySixScenario) return;
             var id = SessionState.GetString(SaveSystem.VrLabSessionKey, "");
             var checkpointId = SessionState.GetString(RestartGuidKey, "");
             var preHash = SessionState.GetString(RestartHashKey, "");
@@ -192,7 +193,7 @@ namespace Podz.EditorLab
 
         static void RememberCompletedOrdinaryRun()
         {
-            if (title != FullOrdinaryScenario || !SaveSystem.VrLabProfileActive || SaveSystem.VrLabProfileCheats
+            if ((title != FullOrdinaryScenario && title != FullOrdinarySixScenario) || !SaveSystem.VrLabProfileActive || SaveSystem.VrLabProfileCheats
                 || DebugOverlay.TestMode || Guide.God || DungeonManager.I == null || DungeonManager.I.InDungeon
                 || !observations.Exists(o => o.name == "dragon-real-return-with-trophy" && o.status == "PASS")) return;
             try

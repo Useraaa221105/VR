@@ -6,7 +6,6 @@ namespace Podz
     public class LivingArmor : Monster
     {
         [SerializeField] Transform _sword;
-        Vector3 _swordRest;
         [SerializeField] MonsterGrabPoint _helmet;
         int _hits;
         HandController _helmetHand;
@@ -18,9 +17,84 @@ namespace Podz
         Renderer _helmetCue, _swordCue;
         Pose _seatedHelmet;
         float HelmetRise => _helmetHand == null ? 0f : Mathf.Max(0, GripHeight(_helmetHand) - _helmetGripHeight);
+        enum SwordAttack { Overhead, Sweep }
+        SwordAttack _attack, _nextAttack;
         Vector3 _swordDirection;
+        float _swordSide = 1f, _previousSweepYaw;
+        bool _swordHit, _playedSwing;
+        bool _bladePoseValid;
+        BladePose _previousBlade;
+        CharacterController _swordTargetBody;
+
+        struct BladePose
+        {
+            public Vector3 Edge, Tip, Bottom, Top;
+            public float Radius;
+        }
+
+        static float SegmentDistanceSquared(Vector3 first, Vector3 last, Vector3 bottom, Vector3 top)
+        {
+            var a=last-first; var b=top-bottom; var offset=first-bottom;
+            float aa=Vector3.Dot(a,a), bb=Vector3.Dot(b,b), ab=Vector3.Dot(a,b);
+            float ar=Vector3.Dot(a,offset), br=Vector3.Dot(b,offset);
+            const float epsilon=.000001f;
+            float u,v;
+            if(aa<=epsilon && bb<=epsilon)return offset.sqrMagnitude;
+            if(aa<=epsilon){u=0f;v=Mathf.Clamp01(br/bb);}
+            else if(bb<=epsilon){u=Mathf.Clamp01(-ar/aa);v=0f;}
+            else
+            {
+                float determinant=aa*bb-ab*ab;
+                u=determinant>epsilon?Mathf.Clamp01((ab*br-ar*bb)/determinant):0f;
+                v=(ab*u+br)/bb;
+                if(v<0f){v=0f;u=Mathf.Clamp01(-ar/aa);}
+                else if(v>1f){v=1f;u=Mathf.Clamp01((ab-ar)/aa);}
+            }
+            return (first+a*u-bottom-b*v).sqrMagnitude;
+        }
+
+        bool SampleBlade(bool testContact)
+        {
+            if(_swordTargetBody==null || !_swordTargetBody.enabled){_bladePoseValid=false;return false;}
+            var c=_swordTargetBody;
+            float h=Mathf.Max(0f,c.height*.5f-c.radius);
+            var axis=transform.TransformVector(transform.InverseTransformDirection(_sword.forward));
+            // The approved mesh is attached by ModelPlaytestLink.AlignSword to this wrist axis.
+            // These are the rendered edge endpoints, not the hilt or the old broad AI sector.
+            var wrist=_sword.position-axis*.42f;
+            var scale=c.transform.lossyScale;
+            var sample=new BladePose{
+                Edge=wrist+axis*(.133f*.91f), Tip=wrist+axis*(1.043f*.91f),
+                Bottom=c.transform.TransformPoint(c.center-Vector3.up*h), Top=c.transform.TransformPoint(c.center+Vector3.up*h),
+                Radius=c.radius*Mathf.Max(Mathf.Abs(scale.x),Mathf.Abs(scale.z))+.045f
+            };
+            bool hit=false;
+            if(testContact)
+            {
+                var old=_bladePoseValid?_previousBlade:sample;
+                float r=Mathf.Max(old.Radius,sample.Radius);
+                for(int i=0;i<=8;i++)
+                {
+                    float t=i/8f;
+                    var edge=Vector3.Lerp(old.Edge,sample.Edge,t);
+                    var tip=edge+Vector3.Slerp(old.Tip-old.Edge,sample.Tip-sample.Edge,t);
+                    if(SegmentDistanceSquared(edge,tip,Vector3.Lerp(old.Bottom,sample.Bottom,t),
+                        Vector3.Lerp(old.Top,sample.Top,t))<=r*r){hit=true;break;}
+                }
+            }
+            _bladePoseValid=true;_previousBlade=sample;
+            return hit;
+        }
+        const float SwingSeconds = .28f;
+        const float SweepAngle = 67f;
+        const float SweepReach = 1.75f;
+        const float SweepRecovery = 1.25f;
+        const float OverheadAngle = 24f;
+        float WindupSeconds => _attack == SwordAttack.Sweep ? attackWindup + .15f : attackWindup;
+        bool HasFrontOpening => (State == "Меч застрял" && StateTime < stuckTime) ||
+            (State == "Открыт после взмаха" && StateTime < SweepRecovery);
         const float KneelPoseSeconds = .28f;
-        Transform _leftLeg, _rightLeg;
+        Transform _leftLeg, _rightLeg, _torsoVisual;
         Pose _torsoRest, _helmetRest, _shieldRest, _leftRest, _rightRest, _kneelSwordRest;
         float KneelAge => StateTime - KneelPoseSeconds;
         protected override bool ExtraStrikeGlow => State != "Замах" && PlayerBehind;
@@ -41,7 +115,6 @@ namespace Podz
         {
             if (_sword == null || _helmet == null || _torso == null || _helm == null || _helmet.Owner != this)
                 throw new System.InvalidOperationException("Доспехи: потеряны ссылки сохранённой модели.");
-            _swordRest = _sword.localPosition;
             BindHunt();
             SetState("Спит");
         }
@@ -50,7 +123,6 @@ namespace Podz
         {
             Height = 1.9f; Radius = 0.4f;
             BuildArmorShape(transform, true, this, out _sword, out _helmet);
-            _swordRest = _sword.localPosition;
             _torso = transform.Find("Torso"); _helm = transform.Find("Helmet");
             BindHunt();
             SetState("Спит");
@@ -89,9 +161,12 @@ namespace Podz
             _leftLeg = transform.Find("LegL");
             _rightLeg = transform.Find("LegR");
             _torsoRest = Rest(_torso);
+            _torsoVisual = _torso != null ? _torso.Find("TorsoReferenceVisual") : null;
             _helmetRest = Rest(_helm);
             _shieldRest = Rest(_shield != null ? _shield.transform : null);
             _kneelSwordRest = Rest(_sword);
+            // Signed relative to the armour itself (positive = its right hand).
+            _swordSide = transform.InverseTransformPoint(_sword.position).x < 0f ? -1f : 1f;
             _leftRest = Rest(_leftLeg);
             _rightRest = Rest(_rightLeg);
             _helmet.GrabFilter = hand => hand != null && (!IsXR || hand.Held == null) && CanRemoveHelmet;
@@ -173,28 +248,26 @@ namespace Podz
                     NoGlow();
                     Face(ToPlayerFlat, dt, 120f);
                     if (DistToPlayer > 12f) SetState("Патруль");
-                    else if (DistToPlayer < 1.9f && PlayerInFront(0.3f)) SetState("Замах");
+                    else if (DistToPlayer < 1.68f && PlayerInFront(0.3f)) SetState("Замах");
                     else Move(ToPlayerFlat, chaseSpeed, dt);
                     break;
                 case "Замах":
-                    Telegraph();
-                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / attackWindup);
-                    _sword.localPosition = _swordRest + new Vector3(0, .6f, -.2f) * windup;
-                    if (StateTime > attackWindup)
-                    {
-                        _sword.localPosition = _swordRest + new Vector3(0, -0.55f, 0.3f);
-                        if (DistToPlayer < 2.0f && Vector3.Dot(_swordDirection, ToPlayerFlat) > 0.3f) { DamagePlayer(swordDamage, "меч доспеха"); SetState("Пауза"); }
-                        else { SetState("Меч застрял"); Hints.Show("Меч застрял — бей молотком по броне, минуя щит!", HintPri.Window); }
-                    }
+                    TickSwordAttack();
                     break;
                 case "Меч застрял":
                     Window();
                     WindowTimer(stuckTime - StateTime, stuckTime);
-                    if (StateTime > stuckTime) { _sword.localPosition = _swordRest; SetState("Наступает"); }
+                    if (StateTime >= stuckTime) SetState("Наступает");
+                    break;
+                case "Открыт после взмаха":
+                    Window();
+                    WindowTimer(SweepRecovery - StateTime, SweepRecovery);
+                    PoseSwordStrike(1f, 1f - Mathf.SmoothStep(0f, 1f, StateTime / SweepRecovery));
+                    if (StateTime >= SweepRecovery) SetState("Наступает");
                     break;
                 case "Пауза":
                     NoGlow();
-                    _sword.localPosition = _swordRest;
+                    PoseSwordStrike(1f, 1f - Mathf.SmoothStep(0f, 1f, StateTime / .45f));
                     if (StateTime > 1f) SetState("Наступает");
                     break;
                 case "На колене":
@@ -232,6 +305,112 @@ namespace Podz
             }
         }
 
+        void PoseSwordWindup(float t) => PoseSwordStrike(0f, t);
+
+        void PoseSwordStrike(float t, float weight)
+        {
+            if (_attack == SwordAttack.Overhead)
+            {
+                PoseAttackJoint(_torso, _torsoRest, Vector3.zero, new Vector3(Mathf.Lerp(-17f, 16f, t), 0f, 0f), weight);
+                PoseAttackJoint(_helm, _helmetRest, Vector3.zero, new Vector3(Mathf.Lerp(-7f, 12f, t), 0f, 0f), weight);
+                PoseSwordJoint(Vector3.Lerp(new Vector3(0f, .43f, -.01f), new Vector3(0f, .12f, .07f), t),
+                    new Vector3(Mathf.Lerp(-84f, 65f, t), 0f, 0f), weight);
+            }
+            else
+            {
+                float yaw = Mathf.Lerp(SweepAngle, -SweepAngle, t) * _swordSide;
+                PoseAttackJoint(_torso, _torsoRest, Vector3.zero,
+                    new Vector3(0f, Mathf.Lerp(31f, -39f, t) * _swordSide, 0f), weight);
+                PoseAttackJoint(_helm, _helmetRest, Vector3.zero,
+                    new Vector3(0f, Mathf.Lerp(13f, -11f, t) * _swordSide, 0f), weight);
+                PoseSwordJoint(Vector3.Lerp(new Vector3(_swordSide * .02f, .12f, -.02f),
+                    new Vector3(-_swordSide * .06f, .15f, .03f), t), new Vector3(0f, yaw, 0f), weight);
+            }
+        }
+
+        void PoseSwordJoint(Vector3 offset, Vector3 euler, float t)
+        {
+            var grip = new Vector3(0f, 0f, -.42f);
+            var gripRest = _kneelSwordRest.position + _kneelSwordRest.rotation * grip;
+            // Wrist at the end of the authored ArticulatedArm. Follow the torso twist instead of
+            // lifting the entire hilt away from the hand. The procedural fallback uses its rest grip.
+            var wrist = _torsoVisual != null
+                ? transform.InverseTransformPoint(_torsoVisual.TransformPoint(new Vector3(_swordSide * .40f, -.16f, .30f)))
+                : gripRest;
+            var rot = Quaternion.Euler(euler * t) * _kneelSwordRest.rotation;
+            var center = Vector3.Lerp(gripRest, wrist + offset, t) - rot * grip;
+            _sword.SetLocalPositionAndRotation(center, rot);
+        }
+
+        // These offsets are in the armour root's axes, not the imported mesh's axes.
+        static void PoseAttackJoint(Transform joint, Pose rest, Vector3 offset, Vector3 euler, float t)
+        {
+            if (joint == null) return;
+            joint.SetLocalPositionAndRotation(rest.position + offset * t, Quaternion.Euler(euler * t) * rest.rotation);
+        }
+
+        void ResetSwordPose()
+        {
+            PosePart(_sword, _kneelSwordRest, Vector3.zero, Vector3.zero, 0f);
+            PosePart(_torso, _torsoRest, Vector3.zero, Vector3.zero, 0f);
+            PosePart(_helm, _helmetRest, Vector3.zero, Vector3.zero, 0f);
+        }
+
+        string SwordTell => _attack == SwordAttack.Overhead
+            ? "Меч над шлемом — удар сверху! Шагни вбок."
+            : "Меч у бедра — боковой взмах! Отойди назад.";
+
+        void TickSwordAttack()
+        {
+            if (StateTime < WindupSeconds)
+            {
+                Telegraph();
+                PoseSwordWindup(Mathf.SmoothStep(0f, 1f, StateTime / (WindupSeconds * .72f)));
+                if(_swordTargetBody==null && P!=null && GetComponent<global::ModelPlaytestLink>()!=null)
+                    _swordTargetBody=P.GetComponentInChildren<CharacterController>();
+                SampleBlade(false);
+                return;
+            }
+            if (!_playedSwing)
+            {
+                _playedSwing = true;
+                if (_swordCue != null) _swordCue.enabled = false;
+                Sfx.Play(SfxId.Whoosh, _sword.position, .34f);
+            }
+            float t = Mathf.Clamp01((StateTime - WindupSeconds) / SwingSeconds);
+            PoseSwordStrike(t, 1f);
+            float yaw = Mathf.Lerp(SweepAngle, -SweepAngle, t) * _swordSide;
+            bool bladeContact=SampleBlade(true);
+            if (!_swordHit)
+            {
+                float playerYaw = Vector3.SignedAngle(_swordDirection, ToPlayerFlat, Vector3.up);
+                float lo = Mathf.Min(_previousSweepYaw, yaw) - 13f;
+                float hi = Mathf.Max(_previousSweepYaw, yaw) + 13f;
+                // A vertical blow threatens a narrow lane; the horizontal hit follows the moving blade.
+                bool aligned = _attack == SwordAttack.Overhead
+                    ? t >= .48f && Mathf.Abs(playerYaw) <= OverheadAngle
+                    : playerYaw >= -SweepAngle && playerYaw <= SweepAngle && playerYaw >= lo && playerYaw <= hi;
+                if ((_swordTargetBody!=null?bladeContact:aligned) && CanSeePlayer(_attack == SwordAttack.Overhead ? 2f : SweepReach))
+                {
+                    _swordHit = true;
+                    DamagePlayer(swordDamage, "меч доспеха");
+                }
+            }
+            _previousSweepYaw = yaw;
+            if (t < 1f) return;
+            if (_swordHit) SetState("Пауза");
+            else if (_attack == SwordAttack.Overhead)
+            {
+                SetState("Меч застрял");
+                Hints.Show("Меч застрял — бей молотком по броне, минуя щит!", HintPri.Window);
+            }
+            else
+            {
+                SetState("Открыт после взмаха");
+                Hints.Show("Боковой взмах прошёл мимо — бей по открытой броне!", HintPri.Window);
+            }
+        }
+
         bool PlayerBehind => P != null && DistToPlayer < 2.6f && transform.InverseTransformPoint(P.Feet).z < -0.15f;
 
         public override HuntStep Hunt()
@@ -242,7 +421,8 @@ namespace Podz
                     if (!CanRemoveHelmet) return HuntStep.Of(4, 4, "Доспех опускается на колено");
                     return HuntStep.Of(4, 4, IsXR ? "Схвати шлем свободной рукой и подними на 20 см" : "На колене! Нажми E на шлеме", _helm, true, true);
                 case "Меч застрял": return HuntStep.Of(3, 4, $"Меч застрял! Бей по открытой броне, минуя щит — {Lmb} ({_hits}/3)", _torso, true);
-                case "Замах": return HuntStep.Of(2, 4, "Замах мечом! Шаг назад или вбок — меч застрянет в полу");
+                case "Открыт после взмаха": return HuntStep.Of(3, 4, $"Взмах прошёл мимо! Бей по броне — {Lmb} ({_hits}/3)", _torso, true);
+                case "Замах": return HuntStep.Of(2, 4, SwordTell);
             }
             if (PlayerBehind) return HuntStep.Of(3, 4, $"Ты за спиной — бей молотком {Lmb} ({_hits}/3)", _torso, true);
             return HuntStep.Of(2, 4, $"Зайди со спины — или дождись удара мечом и увернись ({_hits}/3)");
@@ -258,7 +438,7 @@ namespace Podz
                 if (zone == Zone.Shield || ShieldBlocks(h))
                 { ReportHuntHit(h, "shield-blocked", "Щит отбил удар — бей по броне"); return; }
                 float z = transform.InverseTransformPoint(h.Point).z;
-                bool exposed = State == "Меч застрял" && StateTime < stuckTime;
+                bool exposed = HasFrontOpening;
                 if (z >= -SideBand && !exposed)
                 {
                     ReportHuntHit(h, "front-protected", z > SideBand ? "Спереди доспех закрыт — зайди за спину" :
@@ -286,8 +466,9 @@ namespace Podz
 
         protected override void OnStateChanged(string from, string to)
         {
-            if (from == "Меч застрял" || (from == "Замах" && to != "Меч застрял" && to != "Пауза"))
-                _sword.localPosition = _swordRest;
+            if (from == "Меч застрял" || from == "Открыт после взмаха" || from == "Пауза" ||
+                (from == "Замах" && to != "Меч застрял" && to != "Открыт после взмаха" && to != "Пауза"))
+                ResetSwordPose();
             if (from == "На колене")
             {
                 _helmet.ForceDrop();
@@ -304,19 +485,23 @@ namespace Podz
             }
             if (to == "Замах")
             {
+                _attack = _nextAttack;
+                _nextAttack = _attack == SwordAttack.Overhead ? SwordAttack.Sweep : SwordAttack.Overhead;
                 _swordDirection = transform.forward;
-                var color = new Color(1f, .37f, .14f);
+                _previousSweepYaw = SweepAngle * _swordSide;
+                _swordHit = _playedSwing = false;
+                var color = _attack == SwordAttack.Overhead ? new Color(1f, .45f, .14f) : new Color(.26f, .8f, 1f);
                 if (_swordCue == null)
                 {
                     _swordCue = Prim.Sphere("SwordWindupCue", _sword, Vector3.zero, Vector3.one, color).GetComponent<Renderer>();
                     var local = _sword.lossyScale;
                     _swordCue.transform.localScale = new Vector3(.13f / local.x, .13f / local.y, .13f / local.z);
-                    Prim.SetEmission(_swordCue, color * .8f);
                 }
+                Prim.SetColor(_swordCue, color, color * .8f);
                 _swordCue.enabled = true;
                 if (!TryPlayPrefabCue(swordCueSound, _sword.position, .35f))
                     Sfx.Play(SfxId.Warn, _sword.position, .35f);
-                Hints.Show("Замах мечом — шагни вбок или назад", HintPri.Danger);
+                Hints.Show(SwordTell, HintPri.Danger);
             }
             else if (_swordCue != null) _swordCue.enabled = false;
         }

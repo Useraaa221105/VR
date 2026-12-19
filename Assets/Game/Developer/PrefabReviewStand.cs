@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -99,3 +100,4 @@ namespace Podz
         // No reset/respawn button: stop Play to restore the saved authored scene exactly.
     }
 }
+#endif

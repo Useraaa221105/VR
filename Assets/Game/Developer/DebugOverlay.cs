@@ -16,11 +16,13 @@ namespace Podz
         const float StickHoldSeconds = .65f;
 
         public static bool TestMode { get; private set; }
-        internal static bool AutomaticQa => TestMode && Debug.isDebugBuild &&
 #if UNITY_EDITOR
+        internal static bool AutomaticQa => TestMode && Debug.isDebugBuild &&
             !SaveSystem.VrLabProfileActive &&
-#endif
             Array.Exists(Environment.GetCommandLineArgs(), arg => arg == "-podz-qa-cheats");
+#else
+        internal static bool AutomaticQa => false;
+#endif
         internal static bool DesktopMenuOpen => TestMode && !ControlHints.XR && Visible;
 #if UNITY_EDITOR
         internal static bool DesktopEditorTest => UnityEditor.SessionState.GetBool("Podz.CheatDesktopOnce", false)
@@ -29,8 +31,8 @@ namespace Podz
         bool _desktopOpened;
         bool _captureAfterMenu;
         bool _guiF1Held, _guiMHeld;
-        KeyCode _lastMenuKey;
-        float _lastMenuKeyTime = -1f;
+        bool _openDesktopMenuAfterFade;
+        float _lastPhysicalM = -1f, _lastCyrillicMenuText = -1f;
         bool _kitchenToolsPage;
         static readonly ToolType[] HuntKit = { ToolType.Spatula, ToolType.Net, ToolType.Cleaver, ToolType.Hammer, ToolType.Shield };
 
@@ -383,6 +385,7 @@ namespace Podz
         void SetDesktopVisible(bool value, bool launched = false)
         {
             if (Visible == value) return;
+            if (value && (HudPanel.ModalOpen || DTime.Paused || Fader.I?.Busy == true)) return;
             var rig = PlayerRig.I;
             if (value) _captureAfterMenu = launched || (rig != null && rig.MouseCaptured);
             Visible = value;
@@ -395,10 +398,13 @@ namespace Podz
 
         void MenuKey(KeyCode key)
         {
-            // A native key can arrive through both Input System and IMGUI.
-            if (key == _lastMenuKey && Time.realtimeSinceStartup - _lastMenuKeyTime < .09f) return;
-            _lastMenuKey = key;
-            _lastMenuKeyTime = Time.realtimeSinceStartup;
+            if (!Visible && Fader.I?.Busy == true)
+            {
+                // A transition owns this frame, but an intentional toggle should not be lost.
+                _openDesktopMenuAfterFade = !_openDesktopMenuAfterFade;
+                Debug.Log("[B Cheats key] " + key + ": " + (_openDesktopMenuAfterFade ? "open after fade" : "cancel deferred open"));
+                return;
+            }
             SetDesktopVisible(!Visible);
         }
 
@@ -416,17 +422,29 @@ namespace Podz
             var key = DesktopMenuGuiKey(input.keyCode, input.character);
             if (key == KeyCode.None || (ordinary && key != KeyCode.M)) return;
             bool down = input.type == EventType.KeyDown;
-            // A text event (including Russian Ь) can follow the physical M event.
-            // It has no matching release of its own, so never latch it.
+            var keyboard = Keyboard.current;
             if (key == KeyCode.M && input.keyCode != KeyCode.M)
             {
-                if (down && (ordinary || _desktopOpened) && !_guiMHeld && !DIn.Held(Key.M)) RouteDesktopMenuKey(key, ordinary);
+                // Russian text can arrive as an IMGUI character in addition to the physical M key.
+                // Keep the text-only fallback, never reuse the physical edge as another toggle.
+                bool cyrillic = input.character == 'ь' || input.character == 'Ь';
+                var m = keyboard?.mKey;
+                float now = Time.realtimeSinceStartup;
+                if (down && cyrillic && (ordinary || _desktopOpened) &&
+                    m?.isPressed != true && m?.wasPressedThisFrame != true && m?.wasReleasedThisFrame != true &&
+                    now - _lastPhysicalM >= .20f && now - _lastCyrillicMenuText >= .20f)
+                {
+                    _lastCyrillicMenuText = now;
+                    RouteDesktopMenuKey(key, ordinary);
+                }
                 input.Use();
                 return;
             }
+
             bool f1 = key == KeyCode.F1;
             bool held = f1 ? _guiF1Held : _guiMHeld;
             if (f1) _guiF1Held = down; else _guiMHeld = down;
+            if (key == KeyCode.M && down) _lastPhysicalM = Time.realtimeSinceStartup;
             if (down && !held && (ordinary || _desktopOpened)) RouteDesktopMenuKey(key, ordinary);
             input.Use();
         }
@@ -445,7 +463,11 @@ namespace Podz
 
         void OnApplicationFocus(bool focused)
         {
-            if (!focused) _guiF1Held = _guiMHeld = false;
+            if (!focused)
+            {
+                _guiF1Held = _guiMHeld = false;
+                _openDesktopMenuAfterFade = false;
+            }
             else if (DesktopReady && Visible) PlayerRig.I.Capture(false);
         }
 
@@ -516,8 +538,8 @@ namespace Podz
                 case 1: GiveAllTools(); break;
                 case 2: ToggleGod(); break;
                 case 3: RestoreHealth(); break;
-                case 4: case 5: case 6: case 7: VisitFloor(i - 3); break;
-                case 8: ReturnToTavern(); break;
+                case 4: case 5: case 6: case 7: SetDesktopVisible(false); VisitFloor(i - 3); break;
+                case 8: SetDesktopVisible(false); ReturnToTavern(); break;
                 case 10: _kitchenToolsPage = true; break;
             }
         }
@@ -584,7 +606,10 @@ namespace Podz
 #if UNITY_EDITOR_WIN
             if (CanOfferDesktopCheats && GameViewHasFocus && !DesktopMenuModifierHeld &&
                 Keyboard.current?.mKey.wasPressedThisFrame == true)
+            {
+                _lastPhysicalM = Time.realtimeSinceStartup;
                 OfferDesktopCheats();
+            }
 #endif
             if (TestMode) PollVrMenu();
             if (!TestMode || ControlHints.XR)
@@ -598,13 +623,31 @@ namespace Podz
             {
                 if (!_desktopOpened)
                 {
-                    _desktopOpened = true;
                     SetDesktopVisible(true, launched: true);
-                    if (AutomaticQa) StartCoroutine(CheatUiQa.Run(this));
+                    _desktopOpened = Visible;
+#if UNITY_EDITOR
+                    if (AutomaticQa && _desktopOpened) StartCoroutine(CheatUiQa.Run(this));
+#endif
                 }
-                else if (DIn.Down(Key.F1)) MenuKey(KeyCode.F1);
-                else if (DIn.Down(Key.M) && !DesktopMenuModifierHeld) MenuKey(KeyCode.M);
+                else
+                {
+                    if (_openDesktopMenuAfterFade && Fader.I?.Busy != true)
+                    {
+                        _openDesktopMenuAfterFade = false;
+                        if (!Visible) SetDesktopVisible(true);
+                    }
+#if UNITY_EDITOR
+                    // Native desktop keys arrive through Game View IMGUI; injected keys are headless QA only.
+                    if (AutomaticQa && DIn.Down(Key.F1)) MenuKey(KeyCode.F1);
+                    else if (AutomaticQa && DIn.Down(Key.M) && !DesktopMenuModifierHeld)
+                    {
+                        _lastPhysicalM = Time.realtimeSinceStartup;
+                        MenuKey(KeyCode.M);
+                    }
+#endif
+                }
 
+#if UNITY_EDITOR
                 // Legacy headless QA uses virtual Input System devices which do not
                 // generate native IMGUI pointer events. Never poll this path in play.
                 if (AutomaticQa && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
@@ -617,6 +660,7 @@ namespace Podz
                             if (DesktopLabel(i) != null && DesktopButtonRect(i).Contains(top))
                             { RunDesktopButton(i); break; }
                 }
+#endif
                 if (Visible && PlayerRig.I.MouseCaptured) PlayerRig.I.Capture(false);
             }
             if (DIn.Down(Key.F2)) { _audit = MonsterRegistry.Audit(); Debug.Log("[Audit] " + _audit); Hints.Show(_audit, HintPri.Window, 5f); }

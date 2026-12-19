@@ -12,8 +12,9 @@ namespace Podz.EditorLab
     {
         sealed partial class Runner
         {
-            bool FortressLive => Steady && SaveSystem.VrLabProfileActive && SaveSystem.VrLabProfileCheats &&
-                DebugOverlay.TestMode && !Guide.God && D != null && D.InDungeon && D.Level == 3 &&
+            bool FortressLive => Steady && SaveSystem.VrLabProfileActive &&
+                (SaveSystem.VrLabProfileCheats ? DebugOverlay.TestMode : ordinaryFullRoute && OrdinarySafe) &&
+                !Guide.God && D != null && D.InDungeon && D.Level == 3 &&
                 D.WorldRoot != null && !DTime.Paused && !DebugOverlay.VrMenuOpen;
 
             void FortressSend(string label) { frame.label = label; frame.frames = 1; send(frame); }
@@ -49,11 +50,11 @@ namespace Podz.EditorLab
                 h.grip = 1f; h.trigger = 0f; frame.right = h;
             }
 
-            static BoxCollider FortressZone(Monster creature, Zone zone)
+            static Collider FortressZone(Monster creature, Zone zone)
             {
                 if (creature == null) return null;
                 foreach (var hit in creature.GetComponentsInChildren<HitZone>())
-                    if (hit.Owner == creature && hit.Zone == zone && hit.TryGetComponent<BoxCollider>(out var box) &&
+                    if (hit.Owner == creature && hit.Zone == zone && hit.TryGetComponent<Collider>(out var box) &&
                         box.enabled && box.gameObject.activeInHierarchy) return box;
                 return null;
             }
@@ -131,7 +132,7 @@ namespace Podz.EditorLab
 
             // Aim from the actual BoxCollider and use the same production swept hammer as a headset.
             // A tap is a .33 m/s downward stroke. A hit is a separate 3.65 m/s stroke.
-            IEnumerator FortressSwing(Monster target, BoxCollider zone, Tool hammer, bool vertical, bool tap,
+            IEnumerator FortressSwing(Monster target, Collider zone, Tool hammer, bool vertical, bool tap,
                 Func<bool> finished, FortressProof proof, float deadline)
             {
                 if (zone == null || !zone.enabled) yield break;
@@ -174,6 +175,8 @@ namespace Podz.EditorLab
                     if (vertical)
                     {
                         center.y = shape.max.y;
+                        if(zone is MeshCollider)
+                            center=zone.ClosestPoint(center+Vector3.up*.40f);
                     }
                     else
                     {
@@ -337,12 +340,13 @@ namespace Podz.EditorLab
                         Time.realtimeSinceStartup < deadline && proof.swings < 14)
                     {
                         var state = enemy.State;
+                        bool swordExposed = state == "Меч застрял" || state == "Открыт после взмаха";
                         if (!mimic && state == "Замах" && proof.state != state)
                         {
                             proof.windup = true;
                             proof.swordHp = P.Health.HP;
                         }
-                        if (!mimic && state == "Меч застрял" && proof.state == "Замах" && P.Health.HP >= proof.swordHp - .001f)
+                        if (!mimic && swordExposed && proof.state == "Замах" && P.Health.HP >= proof.swordHp - .001f)
                             proof.missed = true;
 
                         proof.state = state; proof.decision = enemy.LastHuntDecision ?? "-";
@@ -370,7 +374,7 @@ namespace Podz.EditorLab
                         FortressHead(h, position);
                         bool rear = !mimic && enemy.transform.InverseTransformPoint(P.Feet).z < -.18f;
                         bool allowed = mimic ? state != "Треснул" && (state != "Замах" || enemy.StateAge >= .48f) :
-                            state == "Меч застрял" && enemy.StateAge < 2.45f || rear && state != "На колене" && state != "Замах";
+                            (state == "Меч застрял" && enemy.StateAge < 2.45f || state == "Открыт после взмаха" && enemy.StateAge < .95f) || rear && state != "На колене" && state != "Замах";
                         if (zone != null && allowed && dist >= .54f && dist <= 1.15f &&
                             Time.time >= nextSwingAt && !Rays.Blocked(P.HeadPos, position, P.transform))
                         {
@@ -379,7 +383,7 @@ namespace Podz.EditorLab
                             yield return FortressSwing(enemy, zone, hammer, mimic, tap,
                                 () => enemy == null || enemy.Dead || FortressHits(enemy) > before ||
                                       tap && enemy.State != "Маскировка" ||
-                                      !mimic && !rear && enemy.State != "Меч застрял",
+                                      !mimic && !rear && enemy.State != "Меч застрял" && enemy.State != "Открыт после взмаха",
                                 proof, deadline);
                             if (enemy == null || enemy.Dead) break;
                             int after = FortressHits(enemy);

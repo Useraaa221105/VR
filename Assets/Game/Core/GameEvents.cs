@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 
 namespace Podz
@@ -37,7 +37,12 @@ namespace Podz
     /// <summary>Время подземелья: останавливается при показе карточки бестиария. Время таверны — обычное (таверна выключается на время вылазки).</summary>
     public static class DTime
     {
-        public static bool Paused;
+        static bool _paused;
+        public static bool Paused
+        {
+            get => _paused || (DungeonManager.I?.InDungeon == true && DebugOverlay.DesktopMenuOpen);
+            set => _paused = value;
+        }
         public static float Delta => Paused ? 0f : Time.deltaTime;
         public static float Now { get; private set; }
         public static void Tick() { if (!Paused) Now += Time.deltaTime; }

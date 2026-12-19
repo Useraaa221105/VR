@@ -13,12 +13,17 @@ namespace Podz
     public static class DIn
     {
         public static bool Held(Key k) => Keyboard.current != null && Keyboard.current[k].isPressed;
+#if UNITY_EDITOR
         public static bool Down(Key k) => (Keyboard.current != null && Keyboard.current[k].wasPressedThisFrame) || (_fakeKey == k && _fakeFrame == Time.frameCount);
         public static bool LMB => (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) || (_fakeKey == Key.None && _fakeClick && _fakeFrame == Time.frameCount);
         // автотест: «нажать» клавишу/щелчок в следующем кадре (в пакетном режиме у окна нет фокуса, настоящие события не доходят)
         static Key _fakeKey; static bool _fakeClick; static int _fakeFrame = -1;
         public static void DebugTap(Key k) { _fakeKey = k; _fakeClick = false; _fakeFrame = Time.frameCount + 1; }
         public static void DebugClick() { _fakeKey = Key.None; _fakeClick = true; _fakeFrame = Time.frameCount + 1; }
+#else
+        public static bool Down(Key k) => Keyboard.current != null && Keyboard.current[k].wasPressedThisFrame;
+        public static bool LMB => Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+#endif
         public static bool RMB => Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame;
         public static bool MMB => Mouse.current != null && Mouse.current.middleButton.wasPressedThisFrame;
         public static Vector2 MouseDelta => Mouse.current != null ? Mouse.current.delta.ReadValue() : Vector2.zero;

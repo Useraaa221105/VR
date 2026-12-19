@@ -1,0 +1,427 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Podz;
+
+// Render-only bindings. Original gameplay transforms, hit zones and colliders stay authoritative.
+[DefaultExecutionOrder(1100)]
+public sealed class ModelPlaytestLink : MonoBehaviour
+{
+    struct Motion
+    {
+        public Transform source,target;
+        public Vector3 startSource,startTarget;
+        public Quaternion sourceBasis,targetBasis;
+        public bool matchVisibility,rotateRestOffset;
+    }
+    readonly List<Motion> motions=new List<Motion>();
+    Monster owner;
+    ModelPlaytestBones rig;
+    Transform frame, armorSword, armorHand, armorElbow, armorShoulder, proxyLid;
+    Transform basiliskNeck,basiliskHead,dragonNeck,dragonHead;
+    Vector3 n0,h0,standSkull0;
+    Quaternion skullRot0,sourceRot0;
+    float armUpper,armLower;
+    bool bound;
+    BoxCollider priorMimicLid, mimicLeg;
+    Vector3 oldLegCenter,oldLegSize;
+    bool priorLidEnabled;
+    Collider fittedMimicLid;
+    Mesh mimicHull;
+    readonly List<NeckPart> neckParts=new List<NeckPart>();
+
+    sealed class NeckPart
+    {
+        public Mesh mesh;
+        public Transform frame;
+        public Vector3[] basePositions,vertices,baseNormals,normals,weightGradient;
+        public float[] weights;
+        public Vector3 lastA,lastB;
+    }
+
+    public static bool TryInstall(Monster parent)
+    {
+        var kind=parent.Kind;
+        if(kind!=MonsterKind.Armor&&kind!=MonsterKind.Mimic&&kind!=MonsterKind.Dragon&&kind!=MonsterKind.Basilisk)return false;
+        if(!parent.HasSavedGeometry)return false;
+        var old=parent.GetComponentsInChildren<MeshRenderer>(true);
+        ModelPlaytestBones result=null;
+        ModelPlaytestLink binding=null;
+        var clue=kind==MonsterKind.Armor?Array.Find(old,r=>r!=null&&r.name=="MolluscSlimeInHelm"):null;
+        var clueParent=clue!=null?clue.transform.parent:null;
+        var cluePosition=clue!=null?clue.transform.localPosition:Vector3.zero;
+        var clueRotation=clue!=null?clue.transform.localRotation:Quaternion.identity;
+        var clueScale=clue!=null?clue.transform.localScale:Vector3.one;
+        try
+        {
+            result=global::MonsterPreviewGallery.Make(kind,parent.transform);
+            if(result==null)throw new InvalidOperationException("visual palette unavailable");
+            binding=parent.gameObject.AddComponent<ModelPlaytestLink>();
+            binding.owner=parent;binding.rig=result;binding.frame=parent.transform;
+            binding.Bind();
+            foreach(var renderer in result.GetComponentsInChildren<MeshRenderer>(true))
+                Prim.SetColor(renderer,Color.white,Color.black);
+            binding.bound=true;
+            binding.LateUpdate();
+            if(kind==MonsterKind.Mimic)binding.BindMimicContacts();
+            foreach(var r in old) if(r!=null && !binding.Keep(r)) { r.forceRenderingOff=true; r.enabled=false; }
+            Debug.Log("[Model Playtest] installed "+kind+" | renderers="+result.GetComponentsInChildren<MeshRenderer>(true).Length+
+                      " | colliders="+parent.GetComponentsInChildren<Collider>(true).Length);
+            return true;
+        }
+        catch(Exception e)
+        {
+            // Validate/attach first and leave originals untouched on failure.
+            if(binding!=null)
+            {
+                binding.ResetMimicContacts();
+                Destroy(binding);
+            }
+            if(clue!=null&&clueParent!=null)
+            {
+                clue.transform.SetParent(clueParent,false);
+                clue.transform.SetLocalPositionAndRotation(cluePosition,clueRotation);
+                clue.transform.localScale=clueScale;
+            }
+            if(result!=null)
+            {
+                if(result.Head!=null&&!result.Head.IsChildOf(result.transform))Destroy(result.Head.gameObject);
+                if(result.Skull!=null&&!result.Skull.IsChildOf(result.transform))Destroy(result.Skull.gameObject);
+                Destroy(result.gameObject);
+            }
+            Debug.LogError("[Model Playtest] fallback "+kind+": "+e.Message);
+            return false;
+        }
+    }
+
+    bool Keep(MeshRenderer r)
+    {
+        var kind=owner.Kind;
+        for(var t=r.transform;t!=null&&t!=frame;t=t.parent)
+        {
+            var n=t.name;
+            if(n.Contains("Cue")||n.Contains("GlowRing")||n.Contains("HuntImpact"))return true;
+            if(kind==MonsterKind.Armor&&(n=="Shield"||n=="ShieldReferenceVisual"||n=="MolluscSlimeInHelm"))return true;
+            if(kind==MonsterKind.Mimic&&t.GetComponent<Pressable>()!=null)return true;
+            if(kind==MonsterKind.Dragon&&(n=="BreathStream"||n=="Жар в пасти"||n.Contains("GoldenThroatScale")||n=="Throat"&&r.transform!=t))return true;
+            if(kind==MonsterKind.Basilisk&&(n.Contains("WeakNeckCue")||n=="BasiliskNeckCue"))return true;
+        }
+        return false;
+    }
+
+    Transform Find(Transform parent,string name)
+    {
+        if(parent==null)return null;
+        if(parent.name==name)return parent;
+        var fast=parent.Find(name);
+        if(fast!=null)return fast;
+        foreach(Transform t in parent){var x=Find(t,name);if(x!=null)return x;}
+        return null;
+    }
+    Transform Prefix(Transform parent,string text)
+    {
+        if(parent==null)return null;
+        if(parent.name.StartsWith(text,StringComparison.Ordinal))return parent;
+        foreach(Transform t in parent){var x=Prefix(t,text);if(x!=null)return x;}
+        return null;
+    }
+    Transform Required(string path)=>Find(frame,path)??throw new InvalidOperationException("missing original anchor "+path);
+    Quaternion LocalBasis(Transform t)=>Quaternion.Inverse(frame.rotation)*t.rotation;
+    Vector3 LocalPoint(Transform t)=>frame.InverseTransformPoint(t.position);
+    void Follow(Transform target,Transform source,bool visibility=false,bool rotateRestOffset=false)
+    {
+        if(target==null||source==null)return;
+        motions.Add(new Motion {source=source,target=target,sourceBasis=LocalBasis(source),targetBasis=LocalBasis(target),
+            startSource=LocalPoint(source),startTarget=LocalPoint(target),matchVisibility=visibility,rotateRestOffset=rotateRestOffset});
+    }
+    void Bind()
+    {
+        switch(owner.Kind)
+        {
+            case MonsterKind.Armor: BindArmor();break;
+            case MonsterKind.Mimic: BindMimic();break;
+            case MonsterKind.Basilisk: BindBasilisk();break;
+            case MonsterKind.Dragon: BindDragon();break;
+        }
+    }
+    Transform L(int i)=>rig.Limbs!=null&&i<rig.Limbs.Length?rig.Limbs[i]:null;
+    void BindArmor()
+    {
+        var helmet=Required("Helmet"); var torso=Required("Torso");
+        armorSword=Required("Sword");
+        rig.transform.localScale=Vector3.one*.91f;
+        armorHand=Find(rig.transform,"K_RightGauntlet");
+        armorElbow=Find(rig.transform,"K_RightElbow");
+        armorShoulder=L(3);
+        if(armorHand==null||armorElbow==null||armorShoulder==null||rig.Head==null||rig.Weapon==null)
+            throw new InvalidOperationException("armor visual skeleton incomplete");
+        armUpper=Vector3.Distance(armorShoulder.position,armorElbow.position);
+        armLower=Vector3.Distance(armorElbow.position,armorHand.position);
+        var core=Find(rig.transform,"Batched surface");
+        Follow(core,torso,rotateRestOffset:true);
+        Follow(L(0),Find(frame,"LegL")); Follow(L(1),Find(frame,"LegR"));
+        Follow(L(2),torso,rotateRestOffset:true); Follow(L(3),torso,rotateRestOffset:true);
+        // Snapshot code looks under the exact gameplay Helmet. Parent the render-only subtree there too.
+        rig.Head.SetParent(helmet,true);
+        Vector3 p=helmet.position + frame.TransformVector(new Vector3(0,-.07f,-.015f));
+        rig.Head.SetPositionAndRotation(p,helmet.rotation);
+        var visorSlime=Find(helmet,"MolluscSlimeInHelm");
+        if(visorSlime!=null)
+        {
+            visorSlime.SetParent(rig.Head,false);
+            visorSlime.SetLocalPositionAndRotation(new Vector3(0,.202f,.035f),Quaternion.identity);
+            visorSlime.localScale=new Vector3(.76f,.48f,.53f);
+        }
+    }
+    void BindMimic()
+    {
+        proxyLid=Required("Lid");
+        Required("Leg0");Required("ClawL");Required("ClawR");
+        if(rig.Jaw==null||rig.Under==null||rig.Limbs==null||rig.Limbs.Length!=8)throw new InvalidOperationException("mimic visual skeleton incomplete");
+        rig.transform.localScale=new Vector3(.465f,.82f,.448f);
+        rig.transform.localPosition=new Vector3(0,-.017f,0);
+        // The visual lid already pivots around the modeled rear hinge. Do not copy the translated legacy collider center.
+        int[] old={0,2,4,1,3,5};
+        for(int i=0;i<6;i++)Follow(L(i),Find(frame,"Leg"+old[i]),true);
+        Follow(L(6),Find(frame,"ClawL"),true);
+        Follow(L(7),Find(frame,"ClawR"),true);
+    }
+    void BindMimicContacts()
+    {
+        priorMimicLid=proxyLid.GetComponent<BoxCollider>();
+        mimicLeg=Required("Leg0").GetComponent<BoxCollider>();
+        if(priorMimicLid==null||mimicLeg==null)throw new InvalidOperationException("mimic original hit zone missing");
+        priorLidEnabled=priorMimicLid.enabled;
+        oldLegCenter=mimicLeg.center;
+        oldLegSize=mimicLeg.size;
+        // A low-resolution closed hull, anchored to the same rear hinge as the rendered oak.
+        // One hit zone preserves the original one-contact-per-swing cooldown.
+        const int steps=12, n=steps+3;
+        var vertices=new Vector3[n*2];
+        for(int side=0;side<2;side++)
+        {
+            float x=side==0?-.762f:.762f;
+            for(int i=0;i<=steps;i++)
+            {
+                float t=Mathf.PI*i/steps;
+                var normal=new Vector3(0,.515f*Mathf.Sin(t),-.295f*Mathf.Cos(t)).normalized;
+                vertices[side*n+i]=new Vector3(x,.295f*Mathf.Sin(t),.515f*(1-Mathf.Cos(t)))+.037f*normal;
+            }
+            vertices[side*n+steps+1]=new Vector3(x,-.062f,1.067f);
+            vertices[side*n+steps+2]=new Vector3(x,-.062f,-.037f);
+        }
+        var indices=new List<int>();
+        for(int i=1;i<n-1;i++)
+        {
+            indices.Add(0);indices.Add(i+1);indices.Add(i);
+            indices.Add(n);indices.Add(n+i);indices.Add(n+i+1);
+        }
+        for(int i=0;i<n;i++)
+        {
+            int j=(i+1)%n;
+            indices.Add(i);indices.Add(j);indices.Add(n+j);
+            indices.Add(i);indices.Add(n+j);indices.Add(n+i);
+        }
+        mimicHull=new Mesh {name="Mimic arched lid physics"};
+        mimicHull.SetVertices(vertices);mimicHull.SetTriangles(indices,0);mimicHull.RecalculateBounds();
+        var go=new GameObject("Mimic Roof Hit Zone");
+        go.transform.SetParent(rig.Jaw,false);
+        go.layer=proxyLid.gameObject.layer;
+        var c=go.AddComponent<MeshCollider>();
+        fittedMimicLid=c;
+        c.convex=true;c.sharedMesh=mimicHull;c.isTrigger=priorMimicLid.isTrigger;
+        HitZone.Add(go,owner,Zone.Lid);
+        priorMimicLid.enabled=false;
+        // The vulnerable collider follows the shape of the pale leg, but the original grasp anchor
+        // and the rule enabling it only after the flip remain exactly where they were.
+        mimicLeg.center=new Vector3(-2.304f,.550f,.883f);
+        mimicLeg.size=new Vector3(1.94f,1.595f,1.60f);
+    }
+
+    void ResetMimicContacts()
+    {
+        if(priorMimicLid!=null)priorMimicLid.enabled=priorLidEnabled;
+        if(mimicLeg!=null && oldLegSize.sqrMagnitude>0){mimicLeg.center=oldLegCenter;mimicLeg.size=oldLegSize;}
+        if(fittedMimicLid!=null){fittedMimicLid.enabled=false;Destroy(fittedMimicLid.gameObject);}
+    }
+    void BindBasilisk()
+    {
+        basiliskHead=Required("Head");basiliskNeck=Required("Neck");
+        var tail=Required("TailSnake");
+        if(rig.Head==null||rig.Skull==null||rig.Tail==null||rig.Jaw==null)throw new InvalidOperationException("basilisk visual skeleton incomplete");
+        rig.transform.localScale=Vector3.one*.88f;
+        standSkull0=LocalPoint(rig.Skull);skullRot0=LocalBasis(rig.Skull);
+        n0=LocalPoint(basiliskNeck); h0=LocalPoint(basiliskHead);sourceRot0=LocalBasis(basiliskHead);
+        Follow(rig.Tail,Find(frame,"LivingSnakeTailVisual")??tail);
+        Follow(L(0),Find(frame,"LegL"));Follow(L(1),Find(frame,"LegR"));
+        SetupNeck(rig.Head, false);
+    }
+    void BindDragon()
+    {
+        dragonHead=Required("HeadPivot");
+        Required("HeadPivot/BreathStream");Required("HeadPivot/Throat");
+        var paw=Required("Paw");var tail=Required("Tail");
+        if(rig.Head==null||rig.Skull==null||rig.Tail==null||rig.Jaw==null)throw new InvalidOperationException("dragon visual skeleton incomplete");
+        rig.transform.localScale=Vector3.one*1.65f; // Same proportions as the approved stand.
+        standSkull0=LocalPoint(rig.Skull);skullRot0=LocalBasis(rig.Skull);
+        // Runtime starts asleep but its full reference pose is deliberately raised.
+        h0=new Vector3(0,3.4f,3.4f);n0=standSkull0;
+        sourceRot0=Quaternion.identity;
+        rig.Skull.SetParent(dragonHead,true);
+        rig.Skull.localPosition=new Vector3(0,.341f,-.007f);
+        rig.Skull.localRotation=Quaternion.identity;
+        rig.Skull.localScale=Vector3.one*1.65f;
+        rig.Skull.name="Local detail: skull and jaw";
+        // Only the stand's decorative duplicate scale is excluded by the template;
+        // the approved ribbed throat stays visible. The real weak point has its own collider.
+        var tailMotion=Find(frame,"TailDragonVisual")??tail;
+        Follow(rig.Tail,tailMotion);
+        var left=Find(frame,"WingLDragonVisual")??Find(frame,"WingL");
+        var right=Find(frame,"WingRDragonVisual")??Find(frame,"WingR");
+        Follow(L(4),left);Follow(L(5),right);
+        if(L(4)!=null)L(4).name="WingL · local visual";
+        if(L(5)!=null)L(5).name="WingR · local visual";
+        Follow(L(1),paw);
+        foreach(var t in frame.GetComponentsInChildren<Transform>(true))
+        {
+            if(t.parent!=frame||t.name!="SculptedJointedDragonLeg")continue;
+            Vector3 p=t.localPosition;
+            if(p.z>0&&p.x<0)Follow(L(0),t);
+            if(p.z<0)Follow(L(p.x<0?2:3),t);
+        }
+        SetupNeck(rig.Head,true);
+        dragonNeck=rig.Head;
+    }
+
+    void SetupNeck(Transform parent,bool dragon)
+    {
+        foreach(var filter in parent.GetComponentsInChildren<MeshFilter>(true))
+        {
+            var t=filter.transform;
+            // Do not bend the skull or jaw; those are animated as coherent hard parts.
+            if(t.IsChildOf(rig.Skull))continue;
+            if(t.parent!=parent && (!dragon || rig.Throat==null || !t.IsChildOf(rig.Throat)))continue;
+            if(filter==null||filter.sharedMesh==null)continue;
+            var instance=Instantiate(filter.sharedMesh);
+            instance.MarkDynamic();filter.sharedMesh=instance;
+            var p=instance.vertices;
+            var baseNormals=instance.normals;
+            var w=new float[p.Length];
+            var gradient=new Vector3[p.Length];
+            float low=dragon?.98f:.93f, high=dragon?2.45f:1.86f;
+            Vector3 axis=dragon?Vector3.forward:Vector3.up;
+            Matrix4x4 toMonster=frame.worldToLocalMatrix*t.localToWorldMatrix;
+            Vector3 slope=toMonster.transpose.MultiplyVector(axis)/(high-low);
+            for(int i=0;i<p.Length;i++)
+            {
+                float a=Mathf.InverseLerp(low,high,Vector3.Dot(toMonster.MultiplyPoint3x4(p[i]),axis));
+                w[i]=Mathf.SmoothStep(0,1,a);
+                gradient[i]=slope*(6*a*(1-a));
+            }
+            neckParts.Add(new NeckPart{mesh=instance,frame=t,basePositions=p,vertices=new Vector3[p.Length],weights=w,
+                baseNormals=baseNormals,normals=new Vector3[p.Length],weightGradient=gradient,lastA=Vector3.one*999,lastB=Vector3.one*999});
+        }
+    }
+    void Warp(Vector3 a,Vector3 b)
+    {
+        foreach(var part in neckParts)
+        {
+            if(part.mesh==null||part.frame==null)continue;
+            if((part.lastA-a).sqrMagnitude+(part.lastB-b).sqrMagnitude<.0000008f)continue;
+            part.lastA=a;part.lastB=b;
+            Vector3 va=part.frame.InverseTransformVector(frame.TransformVector(a));
+            Vector3 vb=part.frame.InverseTransformVector(frame.TransformVector(b));
+            for(int i=0;i<part.vertices.Length;i++)
+            {
+                float w=part.weights[i];
+                part.vertices[i]=part.basePositions[i]+va*(4*w*(1-w))+vb*w;
+                // Transport authored normals with the local deformation. No per-frame
+                // normal rebuild, and no lighting tearing on the feather/scute seams.
+                if(part.baseNormals.Length!=part.vertices.Length)continue;
+                Vector3 derivative=va*(4-8*w)+vb;
+                Vector3 slope=part.weightGradient[i];
+                float jacobian=1+Vector3.Dot(slope,derivative);
+                Vector3 n=part.baseNormals[i];
+                part.normals[i]=jacobian>.20f?(n-slope*(Vector3.Dot(derivative,n)/jacobian)).normalized:n;
+            }
+            part.mesh.SetVertices(part.vertices);
+            if(part.baseNormals.Length==part.vertices.Length)part.mesh.SetNormals(part.normals);
+            part.mesh.RecalculateBounds();
+        }
+    }
+
+    void LateUpdate()
+    {
+        if(!bound||owner==null||rig==null)return;
+        if(owner.Asleep&&!owner.Dead)return;
+        foreach(var m in motions)
+        {
+            if(m.source==null||m.target==null)continue;
+            if(m.matchVisibility && m.target.gameObject.activeSelf!=m.source.gameObject.activeInHierarchy)
+                m.target.gameObject.SetActive(m.source.gameObject.activeInHierarchy);
+            Quaternion delta=LocalBasis(m.source)*Quaternion.Inverse(m.sourceBasis);
+            Vector3 offset=m.startTarget-m.startSource;
+            // Armor torso and pauldrons orbit the real collider pivot, not the floor origin.
+            Vector3 p=LocalPoint(m.source)+(m.rotateRestOffset?delta*offset:offset);
+            m.target.SetPositionAndRotation(frame.TransformPoint(p),frame.rotation*delta*m.targetBasis);
+        }
+        if(owner.Kind==MonsterKind.Armor)AlignSword();
+        else if(owner.Kind==MonsterKind.Mimic)
+        {
+            bool open=owner.State!="Маскировка";
+            if(rig.Under.gameObject.activeSelf!=open)rig.Under.gameObject.SetActive(open);
+            if(rig.Jaw!=null)
+            {
+                float breathing = proxyLid == null ? 0f : Mathf.Asin(Mathf.Clamp01((proxyLid.localPosition.y-.50f)/.8446f))*Mathf.Rad2Deg;
+                rig.Jaw.localRotation=Quaternion.Euler(open?(owner.State=="Замах"?-21:-10):-breathing,0,0);
+            }
+        }
+        else if(owner.Kind==MonsterKind.Basilisk && basiliskHead!=null)
+        {
+            Vector3 b=LocalPoint(basiliskHead)-h0;
+            Vector3 a=Vector3.ClampMagnitude(LocalPoint(basiliskNeck)-n0-b*.42f,.26f);
+            bool down=owner.State=="Клюв застрял"||owner.State=="Клевок";
+            Warp(a,b);
+            var rot=LocalBasis(basiliskHead)*Quaternion.Inverse(sourceRot0)*skullRot0;
+            if(down)rot=Quaternion.Euler(28,0,0)*rot;
+            rig.Skull.SetPositionAndRotation(frame.TransformPoint(standSkull0+b),frame.rotation*rot);
+            rig.Jaw.localRotation=Quaternion.Euler(owner.State=="Клевок"?12:0,0,0);
+        }
+        else if(owner.Kind==MonsterKind.Dragon&&dragonNeck!=null&&dragonHead!=null)
+        {
+            Vector3 end=LocalPoint(rig.Skull)-standSkull0;
+            Warp(Vector3.zero,end);
+            rig.Jaw.localRotation=Quaternion.Euler(owner.State=="Огонь"?27:owner.State=="Вдох"?14:0,0,0);
+        }
+    }
+    void AlignSword()
+    {
+        if(armorSword==null||armorHand==null)return;
+        Vector3 target=armorSword.position-frame.TransformVector(frame.InverseTransformDirection(armorSword.forward)*.42f);
+        Vector3 a=armorShoulder.position, diff=target-a;
+        float len=Mathf.Max(.001f,diff.magnitude);
+        Vector3 axis=diff/len;
+        if(len>armUpper+armLower-.001f)
+        {
+            a+=axis*(len-armUpper-armLower+.002f);
+            armorShoulder.position=a;
+            len=armUpper+armLower-.002f;
+        }
+        len=Mathf.Max(Mathf.Abs(armUpper-armLower)+.003f,len);
+        float along=(armUpper*armUpper-armLower*armLower+len*len)/(2*len);
+        float offset=Mathf.Sqrt(Mathf.Max(0,armUpper*armUpper-along*along));
+        var bend=Vector3.ProjectOnPlane(armorElbow.position-a,axis);
+        if(bend.sqrMagnitude<.0001f)bend=Vector3.ProjectOnPlane(-frame.up+frame.right*.32f,axis);
+        Vector3 b=a+axis*along+bend.normalized*offset;
+        armorShoulder.rotation=Quaternion.FromToRotation(armorElbow.position-a,b-a)*armorShoulder.rotation;
+        armorElbow.position=b;
+        armorElbow.rotation=Quaternion.FromToRotation(armorHand.position-b,target-b)*armorElbow.rotation;
+        armorHand.position=target;
+        rig.Weapon.SetPositionAndRotation(target,armorSword.rotation*Quaternion.Euler(90,0,0));
+    }
+    void OnDestroy()
+    {
+        foreach(var x in neckParts)if(x.mesh!=null)Destroy(x.mesh);
+        if(mimicHull!=null)Destroy(mimicHull);
+    }
+}
