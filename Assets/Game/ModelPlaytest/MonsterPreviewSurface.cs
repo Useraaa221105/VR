@@ -54,6 +54,10 @@ public partial class MonsterPreviewGallery
         foreach(var pool in pools)
         {
             var owner=pool.Key;
+            // Keep the approved shoe wear/UV seed in the formerly batched knee space.
+            bool movedAnchor = (index==0 && owner.name=="Armored foot") ||
+                (index==3 && (owner.name=="B_LeftFoot" || owner.name=="B_RightFoot"));
+            Matrix4x4 atlasBasis = movedAnchor ? owner.parent.worldToLocalMatrix * owner.localToWorldMatrix : Matrix4x4.identity;
             var verts=new List<Vector3>(); var norms=new List<Vector3>(); var coords=new List<Vector2>(); var properties=new List<Vector2>(); var profiles=new List<Vector2>();
             var colors=new List<Color>(); var tris=new List<int>(); var disabled=new List<MeshRenderer>();
             foreach(var f in pool.Value)
@@ -79,7 +83,8 @@ public partial class MonsterPreviewGallery
                 {
                     Vector3 p=t.MultiplyPoint3x4(points[i]); Vector3 no=n.Length==points.Length?normal.MultiplyVector(n[i]).normalized:Vector3.up;
                     verts.Add(p); norms.Add(no);
-                    float ux=p.x*.7f+p.z*.51f, uy=p.y*.75f+p.z*.28f;
+                    var shadingPoint=movedAnchor?atlasBasis.MultiplyPoint3x4(p):p;
+                    float ux=shadingPoint.x*.7f+shadingPoint.z*.51f, uy=shadingPoint.y*.75f+shadingPoint.z*.28f;
                     if(index==1){ux*=.72f;uy*=.68f;}
                     if(mimicWood)
                     {
@@ -89,7 +94,7 @@ public partial class MonsterPreviewGallery
                     }
                     profiles.Add(new Vector2(mimicWood?1:mimicIron?2:dragonScale?3:0, mimicWood?.16f:0));
                     coords.Add(new Vector2(ux,uy)); properties.Add(new Vector2(Mathf.Min(metal,.64f),Mathf.Min(smooth,.43f)));
-                    float age=.91f+.10f*Mathf.PerlinNoise(3.1f+p.x*4.2f+p.z*2,6.2f+p.y*5.2f-p.z);
+                    float age=.91f+.10f*Mathf.PerlinNoise(3.1f+shadingPoint.x*4.2f+shadingPoint.z*2,6.2f+shadingPoint.y*5.2f-shadingPoint.z);
                     colors.Add((sourceColor.Length==points.Length?col*sourceColor[i]:col)*age);
                 }
                 var ids=old.GetTriangles(0);

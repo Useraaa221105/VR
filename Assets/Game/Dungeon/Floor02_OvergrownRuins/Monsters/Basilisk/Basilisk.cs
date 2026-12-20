@@ -27,6 +27,10 @@ namespace Podz
 
         public int NeckHits => _neckHits;
         Vector3 _peckPoint;
+        bool _peckObstructed;
+        BoxCollider _peckHead;
+        static readonly RaycastHit[] PeckHits = new RaycastHit[24];
+        static readonly Collider[] PeckOverlaps = new Collider[24];
         Transform _tail;
         Quaternion _tailRest;
         bool _gazeLit, _drawnGaze;
@@ -81,6 +85,7 @@ namespace Podz
 
         void BindHuntZones()
         {
+            _peckHead = _head.GetComponent<BoxCollider>();
             var neckBox = _neck.GetComponent<BoxCollider>();
             // New recipe prefabs serialize the exact same shape; legacy prefabs keep the fallback.
             // Reuse a legacy named child when the previous generator already created it.
@@ -186,10 +191,11 @@ namespace Podz
                     if (StateTime > peckWindup) SetState("Клевок");
                     break;
                 case "Клевок":
-                    LowerHead(Mathf.Clamp01(StateTime / 0.15f));
+                    if (!_peckObstructed)
+                        _peckObstructed = !TryLowerHead(Mathf.Clamp01(StateTime / 0.15f));
                     if (StateTime > 0.15f)
                     {
-                        if (Flat(P.Feet - _peckPoint).magnitude < 0.8f && CanSeePlayer(10f)) { DamagePlayer(peckDamage, "клевок василиска"); RaiseHead(); SetState("Пауза"); }
+                        if (!_peckObstructed && PeckLaneOpen() && Flat(P.Feet - _peckPoint).magnitude < 0.8f && CanSeePlayer(10f)) { DamagePlayer(peckDamage, "клевок василиска"); RaiseHead(); SetState("Пауза"); }
                         else { SetState("Клюв застрял"); Hints.Show("Сейчас! Клюв застрял — руби по шее!", HintPri.Window); }
                     }
                     break;
@@ -234,10 +240,47 @@ namespace Podz
             if (lit || wasLit) Prim.SetEmission(_eyes, lit ? new Color(.6f,1f,.3f) * 2f : Color.black);
         }
 
-        void LowerHead(float t)
+        bool TryLowerHead(float t)
         {
+            var next = Vector3.Lerp(_headRest + new Vector3(0,.16f,-.19f), new Vector3(0, 0.25f, 1.45f), t);
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            if (world != null && _peckHead != null)
+            {
+                var tr = _peckHead.transform;
+                var start = tr.TransformPoint(_peckHead.center);
+                var translation = _head.parent.TransformVector(next - _head.localPosition);
+                var scale = tr.lossyScale;
+                var half = Vector3.Scale(_peckHead.size * .5f,
+                    new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z)));
+                var rotation = tr.rotation;
+                float length = translation.magnitude;
+                if (length > .0001f)
+                {
+                    int n = Physics.BoxCastNonAlloc(start, half, translation / length, PeckHits, rotation,
+                        length, ~0, QueryTriggerInteraction.Ignore);
+                    if (n == PeckHits.Length) return false;
+                    for (int i = 0; i < n; ++i)
+                        if (FloorOneReach.SolidWorld(PeckHits[i].collider, world, transform)) return false;
+                }
+                int overlaps = Physics.OverlapBoxNonAlloc(start + translation, half, PeckOverlaps, rotation,
+                    ~0, QueryTriggerInteraction.Ignore);
+                if (overlaps == PeckOverlaps.Length) return false;
+                for (int i = 0; i < overlaps; ++i)
+                    if (FloorOneReach.SolidWorld(PeckOverlaps[i], world, transform)) return false;
+            }
             _neck.localPosition = Vector3.Lerp(_neckRest + new Vector3(0,.07f,-.10f), new Vector3(0, 0.7f, 1.0f), t);
-            _head.localPosition = Vector3.Lerp(_headRest + new Vector3(0,.16f,-.19f), new Vector3(0, 0.25f, 1.45f), t);
+            _head.localPosition = next;
+            return true;
+        }
+
+        bool PeckLaneOpen()
+        {
+            // The generic eye-level LOS cannot see masonry below the attack's actual reach.
+            // Test the impact lane as well, without changing reach, damage or any timer.
+            const float impactHeight = .27f;
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            return world == null || FloorOneReach.SegmentClear(world,
+                transform.position + Vector3.up * impactHeight, P.Feet + Vector3.up * impactHeight, transform);
         }
 
         internal bool IsWeakNeck(Collider col) => col != null && col == _weakNeck;
@@ -286,6 +329,7 @@ namespace Podz
         {
             if (to == "Замах")
             {
+                _peckObstructed = false;
                 _peckPoint = transform.position + transform.forward * 1.6f;
                 var amber = new Color(1f, .55f, .14f);
                 if (_peckCue == null)

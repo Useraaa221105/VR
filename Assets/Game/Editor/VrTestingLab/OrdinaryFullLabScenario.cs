@@ -902,7 +902,45 @@ namespace Podz.EditorLab
                         else
                             yield return RouteLeg(mouth, $"ordinary-l{level}-room-{at}-mouth", at);
                         if (reached)
-                            yield return RouteLeg(next == finish ? stop : entrance, $"ordinary-l{level}-walk-{at}-to-{next}");
+                        {
+                            // Do not cut diagonally from the last corridor into the stair marker.
+                            if (level != 3 || next != finish)
+                                yield return RouteLeg(next == finish ? stop : entrance, $"ordinary-l{level}-walk-{at}-to-{next}");
+                            else
+                            {
+                                yield return RouteLeg(entrance, $"ordinary-l3-cross-real-opening-{at}-{next}");
+                                // The generated stair door lies on the boundary of its room.
+                                // Its legitimate front interaction point is on the corridor side.
+                                bool AtStairStand() => OrdinarySafe && D.Level == level &&
+                                    Flat(P.Feet - stop).magnitude <= .18f &&
+                                    door.transform.InverseTransformPoint(P.Feet).z < -.50f;
+                                if (!AtStairStand() && reached && D.RoomIndexAt(P.Feet) == next)
+                                    yield return RouteLeg(stop, "ordinary-l3-approach-stair-inside-room", next);
+                                reached = AtStairStand();
+                                if (!reached)
+                                {
+                                    reached = false;
+                                    var pathToStair = BuildHallPath(P.Feet, stop, out string diagnostics);
+                                    if (pathToStair != null && pathToStair.Count <= 100)
+                                    {
+                                        var previous = P.Feet;
+                                        for (int i = 0; i < pathToStair.Count && OrdinarySafe && D.Level == level;)
+                                        {
+                                            int j = i;
+                                            var heading = Flat(pathToStair[i] - previous).normalized;
+                                            while (j + 1 < pathToStair.Count && Vector3.Dot(heading,
+                                                Flat(pathToStair[j + 1] - pathToStair[j]).normalized) > .999f) j++;
+                                            yield return Walk(pathToStair[j], $"ordinary-l3-certified-stair-detour-{i}-{j}",
+                                                .13f, Mathf.Clamp(2.4f + Flat(pathToStair[j] - P.Feet).magnitude, 3f, 14f));
+                                            if (!reached) break;
+                                            previous = pathToStair[j]; i = j + 1;
+                                        }
+                                        reached = AtStairStand();
+                                    }
+                                    else Debug.Log($"[VR lab stair detour] Could not plan from actual feet: {diagnostics}");
+                                }
+                            }
+                        }
                     }
                     check($"ordinary-l{level}-edge-{at}-{next}", reached, $"actual position={P.Feet}; hp={P.Health.HP:F1}");
                     Shot($"ordinary-l{level}-edge-{at}-{next}-" + (reached ? "ok" : "blocked"));

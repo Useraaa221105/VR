@@ -21,7 +21,7 @@ namespace Podz
         Mesh[] _source, _posed;
         Vector3[][] _restVertices, _restNormals, _vertices, _normals;
         Quaternion[] _rotations;
-        float _amount;
+        float _amount, _warningWeight;
         bool _invalid;
         Quaternion _restRotation;
         bool _foliageReady;
@@ -71,10 +71,28 @@ namespace Podz
             if (dt <= 0f) return;
             if (_foliageReady)
             {
-                float warning = Owner.State == "Настороже" ? Mathf.Sin(DTime.Now * 17f) * 9f : 0f;
-                var targetRotation = _restRotation * Quaternion.Euler(warning, 0f, warning * .45f);
-                if (Quaternion.Angle(Foliage.localRotation, targetRotation) > .10f)
-                    Foliage.localRotation = Quaternion.Slerp(Foliage.localRotation, targetRotation, 1f - Mathf.Exp(-13f * dt));
+                bool alert = Owner.State == "Настороже";
+                float alpha = 1f - Mathf.Exp(-13f * dt);
+                if (Owner.OwnsFoliage(this))
+                {
+                    _warningWeight = Mathf.Lerp(_warningWeight, alert ? 1f : 0f, alpha);
+                    if (!alert && _warningWeight < .001f) _warningWeight = 0f;
+                    var rustle = Owner.LeafRustle();
+                    float warning = _warningWeight > 0f ? Mathf.Sin(DTime.Now * 17f) * 9f * _warningWeight : 0f;
+                    var targetRotation = (rustle == Vector2.zero && warning == 0f) ? _restRotation
+                        : _restRotation * Quaternion.Euler(rustle.x + warning, 0f, rustle.y + warning * .45f);
+                    var current = Foliage.localRotation;
+                    float error = Quaternion.Angle(current, targetRotation);
+                    if (error > 0f) Foliage.localRotation = error < .10f ? targetRotation
+                        : Quaternion.Slerp(current, targetRotation, alpha);
+                }
+                else
+                {
+                    float warning = alert ? Mathf.Sin(DTime.Now * 17f) * 9f : 0f;
+                    var targetRotation = _restRotation * Quaternion.Euler(warning, 0f, warning * .45f);
+                    if (Quaternion.Angle(Foliage.localRotation, targetRotation) > .10f)
+                        Foliage.localRotation = Quaternion.Slerp(Foliage.localRotation, targetRotation, alpha);
+                }
             }
             if ((!held && _amount == 0f) || !Prepare()) return;
             float target = held ? Mathf.Clamp01(GatherStrength) : 0f;
@@ -107,7 +125,12 @@ namespace Podz
             if (_source == null) return;
             for (int i = 0; i < 3; i++) if (LeafMeshes[i] != null) LeafMeshes[i].sharedMesh = _source[i];
         }
-        void OnDisable() { if (_foliageReady && Foliage != null) Foliage.localRotation = _restRotation; Restore(); }
+        void OnDisable()
+        {
+            _warningWeight = 0f;
+            if (_foliageReady && Foliage != null) Foliage.localRotation = _restRotation;
+            Restore();
+        }
         void OnDestroy()
         {
             Restore();

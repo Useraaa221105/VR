@@ -67,7 +67,8 @@ public partial class MonsterPreviewGallery : MonoBehaviour
         foreach(var t in body.GetComponentsInChildren<Transform>(true))
             if(t.name.Contains("K_LeftKnee")||t.name.Contains("K_RightKnee")||t.name.Contains("Elbow")||
                 t.name.Contains("K_LeftGauntlet")||t.name.Contains("K_RightGauntlet")||
-                t.name=="B_LeftKnee"||t.name=="B_RightKnee"||t.name.Contains("skull")||t.name.Contains("Skull")) anchors.Add(t);
+                t.name=="B_LeftKnee"||t.name=="B_RightKnee"||t.name=="B_LeftFoot"||t.name=="B_RightFoot"||
+                t.name.Contains("skull")||t.name.Contains("Skull")) anchors.Add(t);
         if(kind==MonsterKind.Dragon) foreach(var r in body.GetComponentsInChildren<MeshRenderer>(true)) if(r.name=="Single reversed pale weak scute")r.enabled=false;
         var baseMaterial=packed;
         try

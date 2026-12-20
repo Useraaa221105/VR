@@ -296,34 +296,6 @@ namespace Podz
                     }
                 }
             }
-            bool BandFromCollider(MeshFilter mf,int floor){
-                var col=mf.GetComponent<Collider>();
-                if(col==null||!col.enabled)return false;
-                var m=mf.sharedMesh;var t=mf.transform;
-                var c=t.TransformPoint(new Vector3(m.bounds.center.x,0,m.bounds.center.z));
-                var max=m.bounds.size.magnitude+3;
-                var color=floor==1?new Color(.24f,.36f,.35f):new Color(.45f,.42f,.31f);
-                Vector3[] low=new Vector3[65];Vector3[] high=new Vector3[65];bool[] valid=new bool[65];
-                for(int i=0;i<=64;i++){
-                    float a=(i%64)*Mathf.PI/32;var dir=t.TransformDirection(new Vector3(Mathf.Sin(a),0,Mathf.Cos(a)));
-                    if(!col.Raycast(new Ray(c+Vector3.up*.35f,dir),out var hit,max))continue;
-                    var pos=_world.InverseTransformPoint(hit.point);
-                    float h=(floor==1?.88f:1.04f)+.29f*Mathf.PerlinNoise(45+pos.x*.42f,81+pos.z*.39f);
-                    low[i]=new Vector3(pos.x,-.035f,pos.z);high[i]=new Vector3(pos.x,h,pos.z);
-                    valid[i]=true;
-                }
-                int made=0;
-                for(int i=0;i<64;i++){
-                    if(!valid[i]||!valid[i+1]||(low[i]-low[i+1]).sqrMagnitude>5.75f)continue;
-                    var trim=color*(.83f+.15f*Mathf.PerlinNoise(i*.57f,61));trim.a=1;
-                    Quad(low[i],high[i],high[i+1],low[i+1],trim);
-                    var u=Vector3.Cross(Vector3.up,low[i+1]-low[i]).normalized*.18f;
-                    Quad(high[i],high[i]+u,high[i+1]+u,high[i+1],trim);
-                    made++;
-                }
-                return made>=4;
-            }
-
             internal void BuildNear(int floor,RedesignView view) {
                 int walls=0, fromCollider=0, uncut=0;
                 foreach(var mf in _world.GetComponentsInChildren<MeshFilter>(true)) {

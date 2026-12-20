@@ -570,7 +570,7 @@ namespace Podz
         {
             if (P == null || DistToPlayer > range) return false;
             var eye = transform.position + Vector3.up * (Height + 0.05f);
-            return !Rays.Blocked(eye, P.HeadPos, transform);
+            return !Rays.Blocked(eye, CoverAwarePlayerTarget(), transform);
         }
 
         protected bool PlayerInFront(float cosAngle)
@@ -580,9 +580,23 @@ namespace Podz
 
         protected static Vector3 Flat(Vector3 v) { v.y = 0; return v; }
 
+        // Keep real headset tracking untouched. If a solid stops the body but the
+        // tracked head leans through it, monsters test the reachable body side.
+        protected Vector3 CoverAwarePlayerTarget()
+        {
+            var head = P.HeadPos;
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            if (!P.IsXR || world == null || Flat(head - P.Feet).sqrMagnitude <= .035f * .035f)
+                return head;
+            if (FloorOneReach.TryArmAnchor(P, head, out var anchor) &&
+                !FloorOneReach.ArmClear(world, P, head, transform))
+                return anchor;
+            return head;
+        }
+
         protected void DamagePlayer(float dmg, string src)
         {
-            if (P != null && !Rays.Blocked(Center, P.HeadPos, transform) && AttackGate.MayHurt(this)) P.Health.Damage(dmg, src);
+            if (P != null && !Rays.Blocked(Center, CoverAwarePlayerTarget(), transform) && AttackGate.MayHurt(this)) P.Health.Damage(dmg, src);
         }
 
         // ---------- результат охоты ----------

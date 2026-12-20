@@ -166,8 +166,7 @@ namespace Podz.EditorLab
             if (resumeGuid != null || SceneManager.GetActiveScene().path != ScenePath)
                 EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             var id = resumeGuid ?? Guid.NewGuid().ToString("N");
-            SessionState.SetString(SaveSystem.VrLabSessionKey, id);
-            SessionState.SetBool(SaveSystem.VrLabCheatKey, cheats);
+            SaveSystem.ArmEditorVrLabProfile(id, cheats);
             SessionState.SetInt(SeedKey, randomSeed);
             SessionState.SetString(PendingKey, scenario);
             SessionState.SetString(ReplayKey, replayPath ?? "");
@@ -203,8 +202,14 @@ namespace Podz.EditorLab
 
         static void OnMode(PlayModeStateChange state)
         {
+            if (state == PlayModeStateChange.ExitingEditMode)
+            {
+                SaveSystem.AllowEditorVrLabPlay();
+                return;
+            }
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
+                if (!SaveSystem.AllowEditorVrLabPlay()) return;
                 string pending = SessionState.GetString(PendingKey, "");
                 if (string.IsNullOrEmpty(pending)) return;
                 try
@@ -361,8 +366,7 @@ namespace Podz.EditorLab
 
         static void Clear()
         {
-            SessionState.EraseString(SaveSystem.VrLabSessionKey);
-            SessionState.EraseBool(SaveSystem.VrLabCheatKey);
+            SaveSystem.ClearEditorVrLabProfileInEditMode();
             SessionState.EraseString(PendingKey);
             SessionState.EraseBool(VideoKey);
             SessionState.EraseString(PerfKey);

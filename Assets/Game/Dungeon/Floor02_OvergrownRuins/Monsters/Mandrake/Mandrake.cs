@@ -90,12 +90,31 @@ namespace Podz
         Color _veinBase, _bladeBase;
         Quaternion _leafRest;
         float _leafCue;
+        MandrakeLeafPose _savedLeafPose;
+
+        internal bool OwnsFoliage(MandrakeLeafPose pose) => _savedLeafPose == pose && pose != null;
+
+        internal Vector2 LeafRustle()
+        {
+            if (_leafCue <= 0f) return Vector2.zero;
+            float phase = DTime.Now * 6f + Id * .73f;
+            return new Vector2(Mathf.Sin(phase) * 4.5f * _leafCue, Mathf.Sin(phase * .64f) * 5.5f * _leafCue);
+        }
+
         void PrepareLeafCue()
         {
             _leaves.VerticalReleasePullHeight = LeafPullHeight;
             _leafVisual = _leavesGo.transform.Find("BroadMandrakeLeafVisual");
             if (_leafVisual == null) return;
             _leafRest = _leafVisual.localRotation;
+            if (HasSavedGeometry && _leavesGo.TryGetComponent<MandrakeLeafPose>(out var pose) &&
+                pose.isActiveAndEnabled && pose.Owner == this && pose.Foliage == _leafVisual)
+            {
+                _savedLeafPose = pose;
+                // This foliage channel already has a hand-aware LateUpdate. Leave all proxy suppression intact.
+                if (TryGetComponent<MonsterAnim>(out var anim) && anim.Owner == this && anim.Wobble == _leafVisual)
+                    anim.Wobble = null;
+            }
             _leafVeins = _leafVisual.Find("MergedLeafVeins")?.GetComponent<Renderer>();
             if (_leafVeins != null && _leafVeins.sharedMaterial != null)
                 _veinBase = _leafVeins.sharedMaterial.color;
@@ -118,9 +137,11 @@ namespace Podz
             float old = _leafCue;
             _leafCue = Mathf.MoveTowards(old, target, dt * 3.5f);
             if (_leafCue == 0 && old == 0) return;
-            float phase = Time.time * 6f + Id * .73f;
-            _leafVisual.localRotation = _leafRest * Quaternion.Euler(
-                Mathf.Sin(phase) * 4.5f * _leafCue, 0f, Mathf.Sin(phase * .64f) * 5.5f * _leafCue);
+            if (_savedLeafPose == null || !_savedLeafPose.isActiveAndEnabled)
+            {
+                var rustle = LeafRustle();
+                _leafVisual.localRotation = _leafRest * Quaternion.Euler(rustle.x, 0f, rustle.y);
+            }
             if (_leafVeins != null)
                 Prim.SetColor(_leafVeins, Color.Lerp(_veinBase, new Color(.43f,.63f,.19f), _leafCue * .42f));
             if (_leafBlades != null)
@@ -159,6 +180,7 @@ namespace Podz
                 case "Схвачена":
                     Window(); // пункт 9: листья схвачены — жёлтый, режь тесаком (таймер над ней)
                     WindowTimer(holdTime - StateTime, holdTime);
+                    if (_leaves.Held && !KeepSafeLeafGrip()) return;
                     if (_leaves.Held && _leaves.PullUp > LeafPullHeight) { Scream(pulledCryDamage); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); return; }
                     if (StateTime >= holdTime) ExpireGrip();
                     break;
@@ -178,6 +200,26 @@ namespace Podz
             var rootTransform = _rootGo.transform;
             rootTransform.localPosition = RootReadyLocalPosition +
                 rootTransform.parent.InverseTransformVector(Vector3.up * lift);
+        }
+
+        bool LeafWristClear(HandController hand)
+        {
+            if (!IsXR) return true;
+            if (hand == null) return false;
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            var wrist = hand.transform.position;
+            return world == null || (FloorOneReach.ArmClear(world, P, wrist, transform) &&
+                FloorOneReach.SegmentClear(world, _leaves.transform.position, wrist, transform));
+        }
+
+        bool KeepSafeLeafGrip()
+        {
+            if (LeafWristClear(_leafHand)) return true;
+            _leaves.ForceDrop();
+            _leafHand = null;
+            SetState("Настороже");
+            Hints.Show("Рука за преградой. Отпусти Grip и возьми листья снова.", HintPri.Action);
+            return false;
         }
 
         void TickRootPull()
@@ -272,6 +314,7 @@ namespace Podz
                 return;
             }
             if (p != _leaves || State != "Схвачена") return;
+            if (!LeafWristClear(hand)) pulled = false;
             _leafHand = null;
             if (pulled) { Scream(pulledCryDamage); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); }
             else SetState("Настороже");
@@ -289,6 +332,7 @@ namespace Podz
                     RuinFromHit(h, "leaves-not-held", "Сначала схвати листья свободной рукой");
                     return;
                 }
+                if (!KeepSafeLeafGrip()) { ReportHuntHit(h, "leaves-behind-obstacle"); return; }
                 if (_leaves.PullUp > LeafPullHeight) { Scream(pulledCryDamage); RuinFromHit(h, "leaves-pulled", "Не выдёргивай листья до среза"); return; }
                 if (StateTime >= holdTime) { ReportHuntHit(h, "window-closed"); ExpireGrip(); return; }
                 var cutter = h.Tool != null ? h.Tool.Holder : null;

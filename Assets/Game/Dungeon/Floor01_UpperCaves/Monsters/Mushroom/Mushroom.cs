@@ -55,6 +55,104 @@ namespace Podz
                 throw new System.InvalidOperationException("Mushroom: потеряна ссылка Cap сохранённой модели.");
             CaptureCap = _cap.GetComponent<BoxCollider>();
             _escapeBias = Random.Range(-80f, 80f); _zigSign = Random.value < .5f ? -1f : 1f;
+            BindSavedFootGait();
+        }
+
+        MonsterAnim _stepAnimator;
+        Transform _leftFoot, _rightFoot;
+        Vector3 _leftFootRest, _rightFootRest, _stepLast, _stepDirection = Vector3.forward;
+        Quaternion _leftFootRotation, _rightFootRotation;
+        float _stepPhase, _stepWeight;
+
+        void BindSavedFootGait()
+        {
+            // The authored feet are separate non-collider visuals. Other models keep the old animation.
+            if (!TryGetComponent<MonsterAnim>(out var anim) || anim.Owner != this || anim.Legs.Count != 2) return;
+            var a = anim.Legs[0];
+            var b = anim.Legs[1];
+            if (a == null || b == null || a.parent != transform || b.parent != transform ||
+                a.name != "ShortWalkingLeg" || b.name != "ShortWalkingLeg") return;
+            var l = a.Find("Foot");
+            var r = b.Find("Foot");
+            if (l == null || r == null || !l.TryGetComponent<Renderer>(out _) ||
+                !r.TryGetComponent<Renderer>(out _) || a.GetComponentInChildren<Collider>(true) != null ||
+                b.GetComponentInChildren<Collider>(true) != null) return;
+            _leftFoot = l; _rightFoot = r;
+            _leftFootRest = l.localPosition; _rightFootRest = r.localPosition;
+            _leftFootRotation = l.localRotation; _rightFootRotation = r.localRotation;
+            _stepAnimator = anim;
+            _stepLast = transform.position;
+            anim.Legs.Clear(); // only these two bound channels; cap, warning and proxies stay in MonsterAnim
+        }
+
+        void LateUpdate()
+        {
+            if (_stepAnimator == null || _leftFoot == null || _rightFoot == null) return;
+            Vector3 at = transform.position;
+            Vector3 delta = at - _stepLast;
+            _stepLast = at;
+            float dt = DTime.Delta;
+            if (dt <= 0f || Dead) return;
+
+            bool animate = _stepAnimator.isActiveAndEnabled && _stepAnimator.Animate && _stepAnimator.LegSwing > 0f;
+            // Do not turn a reposition/drop or a skipped render into a visible extra step.
+            if (!animate || Mathf.Abs(delta.y) > .10f || delta.sqrMagnitude > .45f * .45f)
+            {
+                if (_stepWeight > 0f) ResetGaitFeet();
+                return;
+            }
+
+            var local = transform.InverseTransformVector(Flat(delta));
+            float distance = local.magnitude;
+            bool moving = distance > dt * .045f;
+            float oldWeight = _stepWeight;
+            _stepWeight = Mathf.MoveTowards(oldWeight, moving ? 1f : 0f, dt * (moving ? 7f : 10f));
+            if (!moving && _stepWeight == 0f)
+            {
+                if (oldWeight > 0f) ResetGaitFeet();
+                return;
+            }
+            const float stride = .43f;
+            if (moving)
+            {
+                _stepPhase = Mathf.Repeat(_stepPhase + distance / stride, 1f);
+                _stepDirection = Vector3.Slerp(_stepDirection, local / distance, 1f - Mathf.Exp(-24f * dt)).normalized;
+            }
+            GaitFoot(_leftFoot, _leftFootRest, _leftFootRotation, _stepPhase, stride);
+            GaitFoot(_rightFoot, _rightFootRest, _rightFootRotation, Mathf.Repeat(_stepPhase + .5f, 1f), stride);
+        }
+
+        void ResetGaitFeet()
+        {
+            _stepWeight = 0f;
+            _stepPhase = 0f;
+            _leftFoot.SetLocalPositionAndRotation(_leftFootRest, _leftFootRotation);
+            _rightFoot.SetLocalPositionAndRotation(_rightFootRest, _rightFootRotation);
+        }
+
+        void GaitFoot(Transform foot, Vector3 rest, Quaternion rotation, float phase, float stride)
+        {
+            const float support = .56f;
+            float half = stride * support * .5f;
+            float advance, lift = 0f;
+            if (phase < support)
+                advance = half - stride * phase; // step backward relative to the body, cancelling straight translation
+            else
+            {
+                float t = (phase - support) / (1f - support), t2 = t * t, t3 = t2 * t;
+                float tangent = -stride * (1f - support);
+                // Match the stance tangent at both ends; no heel snap at plant/lift.
+                advance = -half * (2f * t3 - 3f * t2 + 1f) + half * (-2f * t3 + 3f * t2)
+                    + tangent * (2f * t3 - 3f * t2 + t);
+                float rise = Mathf.Sin(t * Mathf.PI);
+                lift = rise * rise;
+            }
+            float weight = _stepWeight * Mathf.Clamp01(_stepAnimator.LegSwing);
+            var axis = foot.parent.InverseTransformDirection(transform.TransformDirection(
+                Vector3.Cross(Vector3.up, _stepDirection).normalized));
+            var localOffset = foot.parent.InverseTransformVector(transform.TransformVector(
+                (advance * _stepDirection + .056f * lift * Vector3.up) * weight));
+            foot.SetLocalPositionAndRotation(rest + localOffset, Quaternion.AngleAxis(-11f * lift * weight, axis) * rotation);
         }
 
         // Full-stick / keyboard crouch is 1.8 m/s in both input modes. Allow a small
@@ -117,7 +215,7 @@ namespace Podz
         {
             // Don't charge spores behind cover; only cast the sight ray at spore range.
             if (P.Health.IsDead || P.Health.EntryProtected || DistToPlayer >= SporeRange ||
-                Rays.Blocked(Center, P.HeadPos, transform))
+                Rays.Blocked(Center, CoverAwarePlayerTarget(), transform))
             {
                 ResetSporeWarning();
                 return;

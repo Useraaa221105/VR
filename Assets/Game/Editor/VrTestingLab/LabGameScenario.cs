@@ -247,6 +247,16 @@ namespace Podz.EditorLab
                     yield return Walk(approach, "ordinary-walk-to-basement-front", .22f, 9f);
                     if (!reached && Steady && !HudPanel.ModalOpen) yield return WalkHallToMerchant(approach);
                     if (Steady) yield return Walk(close, "ordinary-walk-into-trigger-reach", .12f, 4f);
+                    // Use a real tracked crouch when our virtual head remains too high for the button.
+                    if (Steady && P != null && Vector3.Distance(P.HeadPos, target) > .86f &&
+                        Flat(P.Feet - target).magnitude < 1.10f)
+                    {
+                        var head = frame.head;
+                        float height = target.y - (P.HeadPos.y - head.position.y);
+                        head.position.y = Mathf.Clamp(height, 1.24f, Mathf.Max(1.24f, head.position.y));
+                        frame.head = head;
+                        yield return Hold("ordinary-basement-tracked-crouch-to-reach", .24f);
+                    }
                     var headDistance = P == null ? float.PositiveInfinity : Vector3.Distance(P.HeadPos, target);
                     check("ordinary-basement-in-reach", Steady && headDistance <= .86f,
                         $"head to entrance={headDistance:0.00} m; real stick approach");

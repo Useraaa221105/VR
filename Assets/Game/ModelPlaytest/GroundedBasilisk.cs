@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Standalone art draft for the basilisk gallery only; no gameplay or package dependencies.
+// Shared render geometry for the basilisk gallery and fitted game rig; no gameplay contacts.
 public partial class MonsterPreviewGallery
 {
     readonly Dictionary<int,Texture2D> BTextures=new Dictionary<int,Texture2D>();
@@ -300,23 +300,24 @@ public partial class MonsterPreviewGallery
         var sx=new[]{.092f,.099f,.089f,.074f,.064f,.066f,.075f,.087f};var sy=new[]{.104f,.105f,.091f,.080f,.063f,.060f,.075f,.068f};
         BContour(knee,"Angled bare hock and ankle",pale,shin,sx,sy,19,.78f,2.4f);
         BScaleRows(knee,"Overlapped leg scutes",scales,shin,sx,sy,12,0,6.28318f,1.31f,.011f,337+side);
-        Vector3 ankle=shin[shin.Length-1];
+        var foot=Joint(knee,side<0?"B_LeftFoot":"B_RightFoot",shin[shin.Length-1]);
+        Vector3 ankle=Vector3.zero;
         for(int i=-1;i<=1;i++)
         {
             float a=i*.128f, z=ankle.z+.258f-.033f*Mathf.Abs(i);
-            BSub(knee,"Grounded four-jointed forward digit",pale,.76f,
+            BSub(foot,"Grounded four-jointed forward digit",pale,.76f,
                 BP(ankle.x+a*.29f,ankle.y-.003f,ankle.z-.032f,.045f),
                 BP(ankle.x+a*.68f,ankle.y-.012f,ankle.z+.073f,.050f),
                 BP(ankle.x+a,ankle.y-.022f,z-.091f,.044f),
                 BP(ankle.x+a*1.14f,ankle.y-.035f,z-.027f,.036f),
                 BP(ankle.x+a*1.19f,ankle.y-.038f,z+.028f,.028f));
-            BSub(knee,"Hooked forward talon",claws,.88f,
+            BSub(foot,"Hooked forward talon",claws,.88f,
                 BP(ankle.x+a*1.14f,ankle.y-.026f,z-.011f,.032f),
                 BP(ankle.x+a*1.18f,ankle.y-.002f,z+.046f,.031f),
                 BP(ankle.x+a*1.22f,ankle.y-.015f,z+.095f,.023f),
                 BP(ankle.x+a*1.22f,ankle.y-.052f,z+.126f,.015f),
                 BP(ankle.x+a*1.21f,ankle.y-.066f,z+.124f,.002f));
-            BSub(knee,"Patinated talon cutting ridge",horn,.49f,
+            BSub(foot,"Patinated talon cutting ridge",horn,.49f,
                 BP(ankle.x+a*1.18f,ankle.y+.023f,z+.023f,.015f),
                 BP(ankle.x+a*1.2f,ankle.y+.021f,z+.059f,.013f),
                 BP(ankle.x+a*1.22f,ankle.y-.005f,z+.091f,.003f));
@@ -324,10 +325,228 @@ public partial class MonsterPreviewGallery
                 float v=q/4f,pz=Mathf.Lerp(ankle.z+.035f,z+.006f,v);float px=ankle.x+a*Mathf.Lerp(.51f,1.17f,v);
                 var b=new BB();
                 BScale(b,BV(px,ankle.y+.016f-.030f*v,pz),Vector3.up,Vector3.forward,.054f,.059f,.013f,q*43+side*11+i*63);
-                BSend(knee,"Toe segment worn scales",b,pale);
+                BSend(foot,"Toe segment worn scales",b,pale);
             }
         }
-        BSub(knee,"Rear hallux gripping the floor",pale,.79f,BP(ankle.x-side*.029f,ankle.y-.003f,ankle.z+.043f,.044f),BP(ankle.x-side*.096f,ankle.y-.019f,ankle.z-.063f,.041f),BP(ankle.x-side*.126f,ankle.y-.025f,ankle.z-.119f,.028f));
-        BSub(knee,"Hallux hook",claws,.92f,BP(ankle.x-side*.127f,ankle.y-.024f,ankle.z-.109f,.029f),BP(ankle.x-side*.156f,ankle.y-.009f,ankle.z-.155f,.023f),BP(ankle.x-side*.167f,ankle.y-.063f,ankle.z-.184f,.003f));
+        BSub(foot,"Rear hallux gripping the floor",pale,.79f,BP(ankle.x-side*.029f,ankle.y-.003f,ankle.z+.043f,.044f),BP(ankle.x-side*.096f,ankle.y-.019f,ankle.z-.063f,.041f),BP(ankle.x-side*.126f,ankle.y-.025f,ankle.z-.119f,.028f));
+        BSub(foot,"Hallux hook",claws,.92f,BP(ankle.x-side*.127f,ankle.y-.024f,ankle.z-.109f,.029f),BP(ankle.x-side*.156f,ankle.y-.009f,ankle.z-.155f,.023f),BP(ankle.x-side*.167f,ankle.y-.063f,ankle.z-.184f,.003f));
+    }
+}
+
+// Render-only two-bone gait for the live, fitted basilisk. Uses world-space support
+// anchors for the authored talons; no transforms that own gameplay contacts are touched.
+internal sealed class BasiliskGroundedWalk
+{
+    internal static readonly Vector3 Sole = new Vector3(0f, -.066f, .162f);
+    readonly Transform _model;
+    readonly Leg[] _legs;
+    readonly RaycastHit[] _floorHits = new RaycastHit[16];
+    Vector3 _previous;
+    int _swing = -1, _next;
+    float _travel, _phase;
+    bool _warmed, _settling, _stepped, _pivot;
+    Contact _from, _to;
+    const float MaxSlope = .68f;
+
+    struct Contact
+    {
+        public Vector3 point;
+        public Quaternion rotation;
+    }
+
+    sealed class Leg
+    {
+        public Transform hip, hock, foot;
+        public Vector3 restSole, upper, lower;
+        public Quaternion hipBasis, hockBasis, footBasis;
+        public Contact planted;
+    }
+
+    internal BasiliskGroundedWalk(Transform model, Transform leftHip, Transform rightHip)
+    {
+        _model = model;
+        _legs = new[] { Make(leftHip, "B_Left"), Make(rightHip, "B_Right") };
+        _previous = model.position;
+    }
+
+    Leg Make(Transform hip, string prefix)
+    {
+        var hock = hip != null ? hip.Find(prefix + "Knee") : null;
+        var foot = hock != null ? hock.Find(prefix + "Foot") : null;
+        if (foot == null) throw new System.InvalidOperationException("Missing basilisk visual hock/talon pivot: " + prefix);
+        var inv = Quaternion.Inverse(_model.rotation);
+        return new Leg {
+            hip = hip, hock = hock, foot = foot,
+            restSole = _model.InverseTransformPoint(foot.TransformPoint(Sole)),
+            upper = _model.InverseTransformVector(hock.position - hip.position),
+            lower = _model.InverseTransformVector(foot.position - hock.position),
+            hipBasis = inv * hip.rotation, hockBasis = inv * hock.rotation, footBasis = inv * foot.rotation,
+        };
+    }
+
+    static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
+    Vector3 RestPoint(Leg leg) => _model.TransformPoint(leg.restSole);
+    Quaternion RestRotation(Leg leg) => _model.rotation * leg.footBasis;
+
+    // F2 floor or positioned static slope. Exclude our own body, enemies, player, triggers
+    // and rigid loot. A missing support is not a request to modify the floor or monster root.
+    bool Ground(Leg leg, Vector3 near, out Contact result)
+    {
+        result = default;
+        var origin = new Vector3(near.x, _model.position.y + .26f, near.z);
+        int n = Physics.RaycastNonAlloc(origin, Vector3.down, _floorHits, .53f, ~0,
+            QueryTriggerInteraction.Ignore);
+        float closest = float.PositiveInfinity;
+        for (int i = 0; i < n; i++)
+        {
+            var hit = _floorHits[i];
+            var c = hit.collider;
+            if (c == null || c.attachedRigidbody != null || hit.normal.y < MaxSlope || hit.distance >= closest ||
+                c.transform.IsChildOf(_model.parent) ||
+                c.GetComponentInParent<Podz.Monster>() != null || c.GetComponentInParent<Podz.PlayerRig>() != null)
+                continue;
+            closest = hit.distance;
+            result.point = hit.point + Vector3.up * .003f;
+            result.rotation = Quaternion.FromToRotation(Vector3.up, hit.normal) * RestRotation(leg);
+        }
+        // If the buffer filled, an unreported closer surface could exist, so don't manufacture a contact.
+        return n < _floorHits.Length && closest < float.PositiveInfinity;
+    }
+
+    Contact Neutral(Leg leg)
+    {
+        var rest = RestPoint(leg);
+        return Ground(leg, rest, out Contact c) ? c : new Contact { point = rest, rotation = RestRotation(leg) };
+    }
+
+    void Reset()
+    {
+        _swing = -1;
+        _next = 0;
+        _phase = _travel = 0f;
+        _settling = _stepped = _pivot = false;
+        foreach (var l in _legs)
+        {
+            l.planted = Neutral(l);
+            Pose(l, l.planted);
+        }
+        _warmed = true;
+    }
+
+    void Pose(Leg leg, Contact contact)
+    {
+        // The modeled ankle-to-sole offset stays fixed when its bone keeps the foot flat.
+        var ankle = contact.point - contact.rotation * Vector3.Scale(Sole, leg.foot.lossyScale);
+        var h = leg.hip.position;
+        var requested = ankle - h;
+        if (requested.sqrMagnitude < 1e-8f) return;
+        var upper = _model.TransformVector(leg.upper);
+        var lower = _model.TransformVector(leg.lower);
+        float a = upper.magnitude, b = lower.magnitude;
+        if (a < .05f || b < .05f) return;
+        float len = Mathf.Clamp(requested.magnitude, Mathf.Abs(a - b) + .002f, a + b - .002f);
+        var axis = requested.normalized;
+        // The authored hock points back relative to the hip-to-talon line.
+        var fold = Vector3.ProjectOnPlane(upper, axis);
+        if (fold.sqrMagnitude < 1e-6f) fold = Vector3.ProjectOnPlane(-_model.forward, axis);
+        if (fold.sqrMagnitude < 1e-6f) return;
+        float along = (a * a - b * b + len * len) / (2f * len);
+        float rise = Mathf.Sqrt(Mathf.Max(0f, a * a - along * along));
+        var knee = h + axis * along + fold.normalized * rise;
+        leg.hip.rotation = Quaternion.FromToRotation(upper, knee - h) * _model.rotation * leg.hipBasis;
+        leg.hock.rotation = Quaternion.FromToRotation(lower, h + axis * len - leg.hock.position) *
+            _model.rotation * leg.hockBasis;
+        leg.foot.rotation = contact.rotation;
+    }
+
+    bool StartStep(bool turning, Vector3 direction, float span)
+    {
+        var l = _legs[_next];
+        var rest = RestPoint(l);
+        // Keep a bounded, ordinary step. At a platform lip shorten the step rather than
+        // floating a foot over a missing surface. The other talon remains planted.
+        bool valid = false;
+        float lead = turning ? 0f : span * .63f;
+        for (int i = 0; i < 4; i++)
+        {
+            var at = rest + direction * (lead * (1f - i / 3f));
+            var h = l.hip.position;
+            if (Flat(at - h).sqrMagnitude > span * span) continue;
+            if (!Ground(l, at, out _to)) continue;
+            if ((at - _legs[1 - _next].planted.point).sqrMagnitude < .15f * .15f) continue;
+            valid = true;
+            break;
+        }
+        if (!valid) return false;
+        _from = l.planted;
+        _swing = _next;
+        _phase = 0f;
+        _settling = _pivot = turning;
+        _stepped = true;
+        return true;
+    }
+
+    void FinishStep()
+    {
+        _legs[_swing].planted = _to;
+        _next = 1 - _swing;
+        _phase = _travel = 0f;
+        _swing = -1;
+        _settling = _pivot = false;
+    }
+
+    internal void SettleBeforeSleeping(float dt)
+    {
+        if (_swing >= 0) Update(false, dt);
+    }
+
+    internal void Update(bool locomotion, float dt)
+    {
+        if (dt <= 0f) return;
+        var root = _model.position;
+        var offset = root - _previous;
+        _previous = root;
+        float dist = Flat(offset).magnitude;
+        if (!_warmed || dist > .45f || Mathf.Abs(offset.y) > .27f) Reset();
+
+        float scale = Mathf.Max(.20f, Mathf.Abs(_model.lossyScale.y));
+        float span = .85f * scale;
+        bool advancing = locomotion && dist > dt * .044f && dist < .45f;
+        if (advancing) _travel += dist;
+        if (_swing < 0 && advancing && (!_stepped || _travel >= span * .13f))
+            StartStep(false, Flat(offset).normalized, span);
+        else if (_swing < 0 && !advancing && locomotion &&
+            Quaternion.Angle(_legs[_next].planted.rotation, RestRotation(_legs[_next])) >= 25f)
+            StartStep(true, Vector3.zero, span);
+        else if (_swing < 0 && !advancing && !locomotion)
+            _stepped = false;
+
+        if (_swing >= 0)
+        {
+            var leg = _legs[_swing];
+            if (!_settling && !advancing)
+            {
+                // A windup, turn or obstacle stops root translation. Lower the one
+                // airborne foot beneath itself; never walk in place or lift the support.
+                var sol = leg.foot.TransformPoint(Sole);
+                _from = new Contact { point = sol, rotation = leg.foot.rotation };
+                _to = Ground(leg, sol, out Contact landing) ? landing : Neutral(leg);
+                _phase = 0f;
+                _settling = true;
+            }
+            _phase = Mathf.Min(1f, _phase + (_settling ? dt / .145f : dist / (span * .37f)));
+            float ease = Mathf.SmoothStep(0f, 1f, _phase);
+            var airborne = new Contact {
+                point = Vector3.Lerp(_from.point, _to.point, ease),
+                rotation = Quaternion.Slerp(_from.rotation, _to.rotation, ease),
+            };
+            if (!_settling || _pivot)
+                airborne.point.y += Mathf.Sin(_phase * Mathf.PI) * ((_pivot ? .066f : .145f) * scale);
+            Pose(_legs[1 - _swing], _legs[1 - _swing].planted);
+            Pose(leg, airborne);
+            if (_phase >= 1f) FinishStep();
+            return;
+        }
+        foreach (var leg in _legs) Pose(leg, leg.planted);
     }
 }

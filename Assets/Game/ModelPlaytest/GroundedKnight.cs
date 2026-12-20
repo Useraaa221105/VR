@@ -98,6 +98,7 @@ public partial class MonsterPreviewGallery
 
     void BuildArmor()
     {
+        var gaitAnkles = new Transform[2];
         var steel=Mat("8C9FB0",.45f); var lead=Mat("526578",.43f); var edge=Mat("BBC8CF",.54f);
         var tempered=Mat("6C8299",.49f); var black=Mat("202631",.08f); var mail=Mat("424A58",.28f);
         var suede=Mat("513D45"); var khaki=Mat("5A4247"); var fold=Mat("44333C"); var linen=Mat("775956");
@@ -141,6 +142,7 @@ public partial class MonsterPreviewGallery
             KShell(knee,"Full-height folded greave flute",lead,K(0,-.259f,.109f),.066f,
               K(-.041f,-.413f,.054f),K(0,-.434f,.073f),K(.041f,-.414f,.053f),K(.062f,-.117f,.064f),K(0,-.078f,.086f),K(-.062f,-.117f,.064f));
             var foot=Joint(knee,"Armored foot",K(0,-.414f,0));
+            gaitAnkles[s<0?0:1]=foot;
             foot.localRotation=Quaternion.Euler(0,s*9,0);
             KPlate(foot,"Leather insole and cupped heel",K(0,0,.060f),leather,new[]{KR(-.076f,.083f,.138f,.016f),KR(-.057f,.094f,.160f,.018f),KR(.022f,.084f,.126f),KR(.052f,.068f,.091f,-.029f)},14,.63f,.5f);
             for(int i=0;i<6;i++) 
@@ -207,6 +209,8 @@ public partial class MonsterPreviewGallery
             KStud(head,K(s*.133f,.220f,.063f),.015f,bronze);
         }
         KPlume(head);
+        // Index 0/1 hips and 2/3 shoulders stay unchanged. Ankles must remain Pack anchors.
+        limbs.AddRange(gaitAnkles);
         // Barely-visible abrasion traces on the dull chest forging, not decorative marks.
         Part(body,"Worn diagonal nick",Box,K(-.040f,1.377f,.217f),K(.030f,.0027f,.003f),edge,K(0,0,38f));
         Part(body,"Fainter short abrasion",Box,K(.039f,1.464f,.220f),K(.021f,.0023f,.003f),lead,K(0,0,-26f));

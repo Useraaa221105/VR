@@ -148,8 +148,19 @@ namespace Podz
                     if (!IsXR)
                     {
                         if (DIn.Down(Key.E)) _shake++;
-                        if (_shake >= 3 || StateTime > 6f)
-                            StartFalling(P.HeadPos + Flat(P.HeadForward).normalized * .9f);
+                        if ((_shake >= 3 || StateTime > 6f) && StateTime >= _nextDesktopRelease)
+                        {
+                            if (TryDesktopRelease(out var airborne, out var floor))
+                            {
+                                StartFalling(airborne);
+                                _floorY = floor;
+                            }
+                            else
+                            {
+                                _nextDesktopRelease = StateTime + .20f;
+                                Hints.Show("Отойди от стены, чтобы сбросить слайма", HintPri.Danger);
+                            }
+                        }
                     }
                     break;
                 }
@@ -295,6 +306,58 @@ namespace Podz
             _faceInstruction.text = held ? "Grip · потяни" : "Grip";
         }
 
+
+        // Desktop throws the slime off the face, but the old fixed 0.9 m offset
+        // could put a kinematic monster through a nearby wall. Resolve only the
+        // release site; keep the E count, timeout, fall rate and stun window.
+        static readonly float[] DesktopReleaseYaw = { 0f, -45f, 45f, -90f, 90f, -135f, 135f, 180f };
+        static readonly RaycastHit[] ReleaseGroundHits = new RaycastHit[16];
+        float _nextDesktopRelease;
+
+        bool TryDesktopRelease(out Vector3 airborne, out float floor)
+        {
+            airborne = default;
+            floor = 0f;
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            if (world == null || P == null) return false;
+            var feet = P.Feet;
+            var forward = Flat(P.HeadForward).normalized;
+            if (forward.sqrMagnitude < .01f) forward = Flat(P.transform.forward).normalized;
+            var half = new Vector3(Radius + .015f, Mathf.Max(.05f, Height * .5f - .025f), Radius + .015f);
+            var anchor = feet + Vector3.up * Mathf.Max(.08f, Height * .5f);
+            var launchHeight = P.HeadPos.y;
+            foreach (var yaw in DesktopReleaseYaw)
+            {
+                var direction = Quaternion.Euler(0f, yaw, 0f) * forward;
+                var point = feet + direction * .9f;
+                int count = Physics.RaycastNonAlloc(point + Vector3.up * .32f, Vector3.down,
+                    ReleaseGroundHits, .64f, ~0, QueryTriggerInteraction.Ignore);
+                if (count == ReleaseGroundHits.Length) continue;
+                float highest = float.NegativeInfinity;
+                for (int i = 0; i < count; ++i)
+                {
+                    var hit = ReleaseGroundHits[i];
+                    if (hit.normal.y >= .7f && FloorOneReach.SolidWorld(hit.collider, world, transform))
+                        highest = Mathf.Max(highest, hit.point.y);
+                }
+                if (float.IsNegativeInfinity(highest) || launchHeight < highest) continue;
+                var landing = new Vector3(point.x, highest, point.z);
+                var center = landing + Vector3.up * (Height * .5f + .012f);
+                var dropCenter = new Vector3(center.x, launchHeight + Height * .5f, center.z);
+                var eyeLevel = new Vector3(feet.x, dropCenter.y, feet.z);
+                if (!FloorOneReach.SegmentClear(world, anchor, center, transform) ||
+                    !FloorOneReach.SegmentClear(world, eyeLevel, dropCenter, transform) ||
+                    !FloorOneReach.SegmentClear(world, center, dropCenter, transform) ||
+                    !RuinsHandPresentation.BoxClear(world, center, half, transform.rotation) ||
+                    !RuinsHandPresentation.BoxClear(world, dropCenter, half, transform.rotation))
+                    continue;
+                airborne = new Vector3(point.x, launchHeight, point.z);
+                floor = highest;
+                return true;
+            }
+            return false;
+        }
+
         void StartFalling(Vector3 from)
         {
             _floorY = P.transform.position.y;
@@ -392,6 +455,7 @@ namespace Podz
             {
                 if (_faceGrip == null) BuildFaceGrip();
                 _shake = 0;
+                _nextDesktopRelease = 0f;
                 _col.enabled = false;
                 UpdateFacePose();
                 _faceGrip.Active = IsXR;

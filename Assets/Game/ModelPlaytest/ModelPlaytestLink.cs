@@ -18,7 +18,10 @@ public sealed class ModelPlaytestLink : MonoBehaviour
     Monster owner;
     ModelPlaytestBones rig;
     Transform frame, armorSword, armorHand, armorElbow, armorShoulder, proxyLid;
+    Transform armorCore, armorLeftShoulder;
+    LivingArmorVisualGait armorGait;
     Transform basiliskNeck,basiliskHead,dragonNeck,dragonHead,dragonJawSource;
+    BasiliskGroundedWalk basiliskWalk;
     GameObject dragonScaleMark, dragonWingMark;
     Mesh dragonScaleMarkMesh, dragonWingMarkMesh;
     Vector3 n0,h0,standSkull0;
@@ -30,6 +33,15 @@ public sealed class ModelPlaytestLink : MonoBehaviour
     bool priorLidEnabled;
     Collider fittedMimicLid;
     Mesh mimicHull;
+    struct MimicFoot
+    {
+        public Transform hip,knee;
+        public Quaternion kneeRest;
+        public Vector3 toe;
+    }
+    MimicFoot[] mimicFeet;
+    Vector3 mimicGaitLast,mimicGaitDirection;
+    float mimicGaitPhase,mimicGaitWeight;
     readonly List<NeckPart> neckParts=new List<NeckPart>();
 
     sealed class NeckPart
@@ -160,10 +172,13 @@ public sealed class ModelPlaytestLink : MonoBehaviour
             throw new InvalidOperationException("armor visual skeleton incomplete");
         armUpper=Vector3.Distance(armorShoulder.position,armorElbow.position);
         armLower=Vector3.Distance(armorElbow.position,armorHand.position);
-        var core=Find(rig.transform,"Batched surface");
-        Follow(core,torso,rotateRestOffset:true);
+        armorCore=Find(rig.transform,"Batched surface");
+        armorLeftShoulder=L(2);
+        Follow(armorCore,torso,rotateRestOffset:true);
         Follow(L(0),Find(frame,"LegL")); Follow(L(1),Find(frame,"LegR"));
         Follow(L(2),torso,rotateRestOffset:true); Follow(L(3),torso,rotateRestOffset:true);
+        if(owner is LivingArmor walkingArmor)
+            armorGait=new LivingArmorVisualGait(walkingArmor,frame,L(0),L(1),L(4),L(5));
         // Snapshot code looks under the exact gameplay Helmet. Parent the render-only subtree there too.
         rig.Head.SetParent(helmet,true);
         Vector3 p=helmet.position + frame.TransformVector(new Vector3(0,-.07f,-.015f));
@@ -188,7 +203,105 @@ public sealed class ModelPlaytestLink : MonoBehaviour
         for(int i=0;i<6;i++)Follow(L(i),Find(frame,"Leg"+old[i]),true);
         Follow(L(6),Find(frame,"ClawL"),true);
         Follow(L(7),Find(frame,"ClawR"),true);
+        BindMimicGait();
     }
+
+    void BindMimicGait()
+    {
+        if(rig.Knees==null || rig.Knees.Length<6)return;
+        var feet=new MimicFoot[6];
+        for(int i=0;i<feet.Length;i++)
+        {
+            var hip=L(i);
+            var knee=rig.Knees[i];
+            if(hip==null || knee==null || knee.parent!=hip || hip.parent==null)return;
+            // GroundedMimic builds left front/middle/rear, then right front/middle/rear.
+            float side=i<3?-1f:1f;
+            float splay=i%3==0?.23f:i%3==1?.02f:-.23f;
+            feet[i]=new MimicFoot{hip=hip,knee=knee,kneeRest=knee.localRotation,
+                toe=new Vector3(side*.203f,-.51f,splay*.66f)*1.03f};
+        }
+        mimicFeet=feet;
+        mimicGaitLast=frame.position;
+    }
+
+    void PoseMimicGait()
+    {
+        if(mimicFeet==null)return;
+        Vector3 travel=frame.position-mimicGaitLast;
+        mimicGaitLast=frame.position;
+        travel.y=0f;
+        bool upright=!owner.Dead &&
+            (owner.State=="Раскрыт" || owner.State=="Бегство" || owner.State=="Замах");
+        // Preserve the saved vulnerable leg and grip alignment throughout flip/pull.
+        // Follow already reapplied the authored hip pose earlier in this LateUpdate.
+        foreach(var foot in mimicFeet)if(foot.knee!=null)foot.knee.localRotation=foot.kneeRest;
+        if(!upright){mimicGaitWeight=0f;mimicGaitPhase=0f;return;}
+
+        float dt=DTime.Delta;
+        const float cycleDistance=.48f;
+        float step=travel.magnitude;
+        if(step>.45f){step=0f;mimicGaitWeight=0f;}
+        if(dt>0f && step>.0005f)
+        {
+            mimicGaitDirection=travel/step;
+            mimicGaitPhase=Mathf.Repeat(mimicGaitPhase+step/cycleDistance,1f);
+        }
+        if(dt>0f)
+            mimicGaitWeight=Mathf.MoveTowards(mimicGaitWeight,
+                Mathf.Clamp01(step/Mathf.Max(.001f,dt)/.45f),dt*10f);
+
+        float floor=owner.RoomBounds.min.y;
+        for(int i=0;i<mimicFeet.Length;i++)
+        {
+            var foot=mimicFeet[i];
+            if(foot.hip==null||foot.knee==null)continue;
+            // Alternating tripods: left front + left rear + right middle, then opposite.
+            float phase=Mathf.Repeat(mimicGaitPhase+(i%2==0?0f:.5f),1f);
+            float swing=Mathf.Clamp01(phase*2f-1f);
+            float offset=(phase<.5f ? Mathf.Lerp(.25f,-.25f,phase*2f) :
+                Mathf.SmoothStep(-.25f,.25f,swing))*cycleDistance*mimicGaitWeight;
+            float arc=Mathf.Sin(Mathf.PI*swing);
+            var toe=foot.knee.TransformPoint(foot.toe);
+            var target=toe+mimicGaitDirection*offset;
+            // The revealed prefab stands floor + .30m. Keep that authored root
+            // and only bring its nearby toe contact down to paving on that level.
+            if(Mathf.Abs(frame.position.y-floor-.30f)<.055f && Mathf.Abs(toe.y-floor)<.145f)
+                target.y=Mathf.MoveTowards(toe.y,floor+.022f,.10f);
+            target.y+=.072f*arc*arc*mimicGaitWeight;
+            if((target-toe).sqrMagnitude>1e-7f)AimMimicFoot(foot,target);
+        }
+    }
+
+    static void AimMimicFoot(MimicFoot leg,Vector3 worldTarget)
+    {
+        // Solve in the common art parent's space so the model's nonuniform world
+        // scale does not split a shell joint. Only the two visual bones rotate.
+        var hip=leg.hip;
+        var knee=leg.knee;
+        var p=hip.parent;
+        if(p==null)return;
+        Vector3 h=hip.localPosition;
+        Vector3 k=p.InverseTransformPoint(knee.position);
+        Vector3 t=p.InverseTransformPoint(knee.TransformPoint(leg.toe));
+        Vector3 delta=p.InverseTransformPoint(worldTarget)-h;
+        float upper=Vector3.Distance(h,k), lower=Vector3.Distance(k,t), raw=delta.magnitude;
+        if(upper<.01f || lower<.01f || raw<.001f)return;
+        var axis=delta/raw;
+        float len=Mathf.Clamp(raw,Mathf.Abs(upper-lower)+.002f,upper+lower-.002f);
+        float along=(upper*upper-lower*lower+len*len)/(2f*len);
+        var bend=Vector3.ProjectOnPlane(k-h,axis);
+        if(bend.sqrMagnitude<1e-6f)return;
+        float lateral=Mathf.Sqrt(Mathf.Max(0f,upper*upper-along*along));
+        var kneeAt=h+axis*along+bend.normalized*lateral;
+        var toeAt=h+axis*len;
+        hip.localRotation=Quaternion.FromToRotation(k-h,kneeAt-h)*hip.localRotation;
+        var actualKnee=p.InverseTransformPoint(knee.position);
+        var after=p.InverseTransformPoint(knee.TransformPoint(leg.toe))-actualKnee;
+        var inverse=Quaternion.Inverse(hip.localRotation);
+        knee.localRotation=Quaternion.FromToRotation(inverse*after,inverse*(toeAt-actualKnee))*knee.localRotation;
+    }
+
     void BindMimicContacts()
     {
         priorMimicLid=proxyLid.GetComponent<BoxCollider>();
@@ -256,7 +369,7 @@ public sealed class ModelPlaytestLink : MonoBehaviour
         standSkull0=LocalPoint(rig.Skull);skullRot0=LocalBasis(rig.Skull);
         n0=LocalPoint(basiliskNeck); h0=LocalPoint(basiliskHead);sourceRot0=LocalBasis(basiliskHead);
         Follow(rig.Tail,Find(frame,"LivingSnakeTailVisual")??tail);
-        Follow(L(0),Find(frame,"LegL"));Follow(L(1),Find(frame,"LegR"));
+        basiliskWalk=new BasiliskGroundedWalk(rig.transform,L(0),L(1));
         SetupNeck(rig.Head, false);
     }
     void BindDragon()
@@ -286,7 +399,9 @@ public sealed class ModelPlaytestLink : MonoBehaviour
         Follow(L(4),left);Follow(L(5),right);
         if(L(4)!=null)L(4).name="WingL · local visual";
         if(L(5)!=null)L(5).name="WingR · local visual";
-        Follow(L(1),paw);
+        // The right front render must follow the same animated child used for
+        // the saved Paw hit-center offset, while inheriting its attack parent.
+        Follow(L(1),Find(paw,"SculptedJointedDragonLeg")??paw);
         foreach(var t in frame.GetComponentsInChildren<Transform>(true))
         {
             if(t.parent!=frame||t.name!="SculptedJointedDragonLeg")continue;
@@ -474,7 +589,12 @@ public sealed class ModelPlaytestLink : MonoBehaviour
     void LateUpdate()
     {
         if(!bound||owner==null||rig==null)return;
-        if(owner.Asleep&&!owner.Dead)return;
+        if(owner.Asleep&&!owner.Dead)
+        {
+            // Do not freeze a basilisk talon in midair while the creature sleeps out of range.
+            basiliskWalk?.SettleBeforeSleeping(DTime.Delta);
+            return;
+        }
         foreach(var m in motions)
         {
             if(m.source==null||m.target==null)continue;
@@ -486,9 +606,20 @@ public sealed class ModelPlaytestLink : MonoBehaviour
             Vector3 p=LocalPoint(m.source)+(m.rotateRestOffset?delta*offset:offset);
             m.target.SetPositionAndRotation(frame.TransformPoint(p),frame.rotation*delta*m.targetBasis);
         }
-        if(owner.Kind==MonsterKind.Armor)AlignSword();
+        if(owner.Kind==MonsterKind.Armor)
+        {
+            var upperShift=armorGait!=null?armorGait.Update(DTime.Delta):Vector3.zero;
+            if(upperShift.sqrMagnitude>0f)
+            {
+                if(armorCore!=null)armorCore.position+=upperShift;
+                if(armorLeftShoulder!=null)armorLeftShoulder.position+=upperShift;
+                armorShoulder.position+=upperShift;
+            }
+            AlignSword();
+        }
         else if(owner.Kind==MonsterKind.Mimic)
         {
+            PoseMimicGait();
             bool open=owner.State!="Маскировка";
             if(rig.Under.gameObject.activeSelf!=open)rig.Under.gameObject.SetActive(open);
             if(rig.Jaw!=null)
@@ -499,6 +630,8 @@ public sealed class ModelPlaytestLink : MonoBehaviour
         }
         else if(owner.Kind==MonsterKind.Basilisk && basiliskHead!=null)
         {
+            basiliskWalk?.Update(!owner.Dead && (owner.State=="\u041f\u0430\u0442\u0440\u0443\u043b\u044c" ||
+                owner.State=="\u041d\u0430\u0441\u0442\u0443\u043f\u0430\u0435\u0442"),DTime.Delta);
             Vector3 b=LocalPoint(basiliskHead)-h0;
             Vector3 a=Vector3.ClampMagnitude(LocalPoint(basiliskNeck)-n0-b*.42f,.26f);
             bool down=owner.State=="Клюв застрял"||owner.State=="Клевок";

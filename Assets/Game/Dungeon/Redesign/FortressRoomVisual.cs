@@ -141,8 +141,6 @@ namespace Podz
                 return _hasKnightHall;
             }
 
-            bool HasFortressSurface(int index) => _fortSources != null && _fortSources[index] != null;
-
             [System.Diagnostics.Conditional("UNITY_EDITOR")]
             void CaptureFortPiece(string name, Vector3 anchor)
             {

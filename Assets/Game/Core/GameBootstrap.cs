@@ -28,6 +28,9 @@ namespace Podz
 
         void Awake()
         {
+#if UNITY_EDITOR
+            if (!SaveSystem.AllowEditorVrLabPlay()) { enabled = false; return; }
+#endif
             WarnIfReferencesAreMissing();
             DTime.Paused = false;
             Application.targetFrameRate = 90;

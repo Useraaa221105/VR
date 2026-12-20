@@ -351,7 +351,16 @@ namespace Podz
                 storyBackpack=bag;
                 storyPackVisual=packVisual;
                 foreach(var part in packVisual.GetComponentsInChildren<MeshRenderer>(true))
+                {
                     if(storyPackOccluders.Add(part))storyNearOccluders.Add(part);
+                    // Same-frame ablation found these two narrow pieces between legacy sample rays.
+                    // Keep the existing worn-pack gate and add the exact video quadrilateral.
+                    string material=part.sharedMaterial!=null?part.sharedMaterial.name:"";
+                    if(part.transform.parent==packVisual &&
+                        ((part.name=="Ремешок турпохода" && material=="Scuffed russet edging") ||
+                         (part.name=="Пряжка рюкзака" && material=="Tarnished brass")))
+                        storyClipCandidates.Add(part);
+                }
             }
             if(rig.Avatar!=null)
             {
@@ -495,7 +504,8 @@ namespace Podz
                                 GeometryUtility.TestPlanesAABB(storyClipRight,bounds))));
                 // Preserve the verified wider panel check for the statue, collar,
                 // backpack and previously covered worn shield. New pieces target only the video quadrilateral.
-                bool legacyPanelCheck=!clipOnly || (toolPart && tool.Type==ToolType.Shield && tool.IsHome);
+                bool legacyPanelCheck=!clipOnly || storyPackOccluders.Contains(part) ||
+                    (toolPart && tool.Type==ToolType.Shield && tool.IsHome);
                 for(int row=-2;row<=2 && !overlaps && legacyPanelCheck;row++)
                     for(int column=-3;column<=3 && !overlaps;column++)
                     {
@@ -544,8 +554,14 @@ namespace Podz
             if(storyVideo==null || storyVideoFinished)return;
             var rig=PlayerRig.I;
             var camera=rig!=null?rig.Cam:null;
+            bool storyInputFocused=Application.isFocused || Application.isBatchMode;
+#if UNITY_EDITOR
+            // The isolated lab drives a tracked virtual head even when the editor window is backgrounded.
+            // Normal Editor, desktop and headset play still require their real application focus.
+            storyInputFocused |= SaveSystem.VrLabProfileActive && XRIn.ForceActive;
+#endif
             if(camera==null || !camera.isActiveAndEnabled || (rig.IsXR && !rig.HasValidHeadPose) ||
-                !(Application.isFocused || Application.isBatchMode) || DTime.Paused)
+                !storyInputFocused || DTime.Paused)
             {
                 // In XR the camera can retain its last pose after tracking is lost.
                 storyGazeTime=0f;

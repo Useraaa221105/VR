@@ -25,6 +25,9 @@ namespace Podz
         bool _bladePoseValid;
         BladePose _previousBlade;
         CharacterController _swordTargetBody;
+        static readonly Collider[] SwordWorldOverlaps = new Collider[24];
+        static readonly float[] SwordClearanceYaw = { -12f,12f,-24f,24f,-36f,36f,-52f,52f,-72f,72f,-95f,95f };
+        static readonly float[] HiltRetraction = { .08f, .16f, .25f, .34f };
 
         struct BladePose
         {
@@ -79,7 +82,7 @@ namespace Podz
                     var edge=Vector3.Lerp(old.Edge,sample.Edge,t);
                     var tip=edge+Vector3.Slerp(old.Tip-old.Edge,sample.Tip-sample.Edge,t);
                     if(SegmentDistanceSquared(edge,tip,Vector3.Lerp(old.Bottom,sample.Bottom,t),
-                        Vector3.Lerp(old.Top,sample.Top,t))<=r*r){hit=true;break;}
+                        Vector3.Lerp(old.Top,sample.Top,t))<=r*r && SwordSegmentClear(edge,tip,.045f)){hit=true;break;}
                 }
             }
             _bladePoseValid=true;_previousBlade=sample;
@@ -307,6 +310,16 @@ namespace Podz
                     }
                     break;
             }
+            if (State == "Спит" || State == "Патруль" || State == "Наступает")
+                SetSafeSwordPose(_kneelSwordRest.position, _kneelSwordRest.rotation);
+            else if (State == "На колене")
+                SetSafeSwordPose(_sword.localPosition, _sword.localRotation);
+        }
+
+        void SetSafeSwordPose(Vector3 position, Quaternion rotation)
+        {
+            ResolveSwordAgainstArchitecture(ref position, ref rotation, new Vector3(0f, 0f, -.42f));
+            _sword.SetLocalPositionAndRotation(position, rotation);
         }
 
         void PoseSwordWindup(float t) => PoseSwordStrike(0f, t);
@@ -343,7 +356,80 @@ namespace Podz
                 : gripRest;
             var rot = Quaternion.Euler(euler * t) * _kneelSwordRest.rotation;
             var center = Vector3.Lerp(gripRest, wrist + offset, t) - rot * grip;
+            // The authored pose still drives the real blade and the model. Reorient only when a
+            // solid obstacle prevents that pose; no shortening, damage or timing adjustment.
+            ResolveSwordAgainstArchitecture(ref center, ref rot, grip);
             _sword.SetLocalPositionAndRotation(center, rot);
+        }
+
+        bool SwordSegmentClear(Vector3 from, Vector3 to, float padding)
+        {
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            if (world == null) return true;
+            // The swept rays used during the first trial can miss a pose already overlapping
+            // the wall. Test the entire world-space blade volume, not just its advance ray.
+            int n = Physics.OverlapCapsuleNonAlloc(from, to, padding, SwordWorldOverlaps,
+                ~0, QueryTriggerInteraction.Ignore);
+            if (n == SwordWorldOverlaps.Length) return false;
+            for (int i = 0; i < n; ++i)
+            {
+                var collider = SwordWorldOverlaps[i];
+                if (!FloorOneReach.SolidWorld(collider, world, transform)) continue;
+                // The authored overhead recovery intentionally plants its point in the floor.
+                if (collider.bounds.max.y < transform.position.y + .11f) continue;
+                return false;
+            }
+            return true;
+        }
+
+        void ResolveSwordAgainstArchitecture(ref Vector3 center, ref Quaternion rotation, Vector3 grip)
+        {
+            if (Dungeon == null || Dungeon.WorldRoot == null) return;
+            var pivot = center + rotation * grip;
+            bool Clear(Quaternion q)
+            {
+                var dir = q * Vector3.forward;
+                var from = transform.TransformPoint(pivot - dir * .09f);
+                var to = transform.TransformPoint(pivot + dir * (1.043f * .91f));
+                var hilt = transform.TransformPoint(pivot + dir * .10f);
+                return SwordSegmentClear(from, to, .092f) && SwordSegmentClear(from, hilt, .17f);
+            }
+            if (Clear(rotation)) return;
+            foreach (var yaw in SwordClearanceYaw)
+            {
+                var candidate = Quaternion.AngleAxis(yaw, Vector3.up) * rotation;
+                if (!Clear(candidate)) continue;
+                rotation = candidate;
+                center = pivot - rotation * grip;
+                return;
+            }
+            // The hand can itself be too close to a wall; rotating a wide hilt about
+            // that locked pivot cannot clear it. Bring the held sword and wrist inward
+            // together. The model's arm solver follows this same gameplay anchor.
+            var raised = Quaternion.LookRotation(Vector3.up, Vector3.forward);
+            var unblockedPivot = pivot;
+            var inward = new Vector3(-pivot.x, 0, -pivot.z).normalized;
+            foreach (var shift in HiltRetraction)
+            {
+                pivot = unblockedPivot + inward * shift;
+                if (Clear(rotation))
+                {
+                    center = pivot - rotation * grip;
+                    return;
+                }
+                foreach (var yaw in SwordClearanceYaw)
+                {
+                    var candidate = Quaternion.AngleAxis(yaw, Vector3.up) * rotation;
+                    if (!Clear(candidate)) continue;
+                    rotation = candidate;
+                    center = pivot - rotation * grip;
+                    return;
+                }
+                if (!Clear(raised)) continue;
+                rotation = raised;
+                center = pivot - rotation * grip;
+                return;
+            }
         }
 
         // These offsets are in the armour root's axes, not the imported mesh's axes.
@@ -355,7 +441,7 @@ namespace Podz
 
         void ResetSwordPose()
         {
-            PosePart(_sword, _kneelSwordRest, Vector3.zero, Vector3.zero, 0f);
+            SetSafeSwordPose(_kneelSwordRest.position, _kneelSwordRest.rotation);
             PosePart(_torso, _torsoRest, Vector3.zero, Vector3.zero, 0f);
             PosePart(_helm, _helmetRest, Vector3.zero, Vector3.zero, 0f);
         }
@@ -494,6 +580,8 @@ namespace Podz
                 _swordDirection = transform.forward;
                 _previousSweepYaw = SweepAngle * _swordSide;
                 _swordHit = _playedSwing = false;
+                // The first telegraph frame is rendered before TickSwordAttack.
+                PoseSwordWindup(0f);
                 var color = _attack == SwordAttack.Overhead ? new Color(1f, .45f, .14f) : new Color(.26f, .8f, 1f);
                 if (_swordCue == null)
                 {
