@@ -66,6 +66,18 @@ namespace Podz
             base.Grab(hand);
         }
 
+        public override void Release(HandController hand, Vector3 velocity)
+        {
+            if (hand != null && !hand.RuinsContactAllowed(transform.position, transform) && PlayerRig.I != null)
+            {
+                // A released loot body must not begin outside the current room because the
+                // raw controller temporarily crossed a wall. Drop at the physical player's feet.
+                transform.position = PlayerRig.I.Feet + Vector3.up * .32f;
+                velocity = Vector3.zero;
+            }
+            base.Release(hand, velocity);
+        }
+
         void IgnorePlayerCollision(CharacterController capsule)
         {
             if (capsule != _playerCapsule) RestorePlayerCollision();
@@ -174,6 +186,8 @@ namespace Podz
             float distance = Vector3.Distance(transform.position, bag.Opening);
             if (distance >= .30f) _insideMouth = false;
             if (_insideMouth || distance >= .24f) return;
+            if (!_depositHand.RuinsContactAllowed(bag.Opening, bag.transform) ||
+                !_bagHand.RuinsContactAllowed(transform.position, transform)) return;
             // Do not retry every frame if the bag is full, or if only part of the stack fit.
             _insideMouth = true;
             var hand = Holder;

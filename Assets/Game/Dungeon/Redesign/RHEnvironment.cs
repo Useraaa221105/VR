@@ -40,8 +40,13 @@ namespace Podz
                 }
                 if(floor>=2) b.AddAtlasAccentLights(floor);
                 b.AppendAuthoredProps();
+                if(floor==1) b.RepairCaveContinuity(view);
+                if(floor==2) b.RepairRuinsContinuity(view);
+                if(floor==3) b.RepairFortressContinuity(view);
+                if(floor==4) b.DressDragonMasonry(view);
                 b.Flush(view);
                 view.Level=floor; view.ClearCaveAir=floor>=2 || b.OpenFirstFloor; view.Switch(true);
+                BlueVistas.Install(world,layout,floor);
                 return view;
             }
             catch(Exception e) { Debug.LogError("[Redesign] reverting visuals: "+e); UnityEngine.Object.Destroy(host); return null; }
@@ -49,6 +54,33 @@ namespace Podz
 
         internal sealed partial class Backdrop
         {
+            // Match only the two grounded stone jambs. No physics is attached to
+            // the decorative crown, an entire merged mesh, or unreachable skyline art.
+            void AddArchPierPair(RedesignView view, string owner, Matrix4x4 frame,
+                float inner, float outer, float bottom, float top, float halfDepth, float z = 0f)
+            {
+                var dungeon = DungeonManager.I;
+                if (dungeon == null || !dungeon.InDungeon || dungeon.WorldRoot != _world || dungeon.Level != _level ||
+                    _level < 1 || _level > 4 || view == null || view.transform != _host || _host.parent != _world ||
+                    inner <= 0f || outer <= inner || top <= bottom || halfDepth <= 0f) return;
+                Vector3 scale=frame.lossyScale;
+                if (scale.x <= 0f || scale.y <= 0f || scale.z <= 0f) return;
+                var pair=new GameObject("Dungeon arch collision - " + owner);
+                pair.layer=_world.gameObject.layer;
+                pair.transform.SetParent(_host,false);
+                pair.transform.SetLocalPositionAndRotation(frame.MultiplyPoint3x4(Vector3.zero), frame.rotation);
+                pair.transform.localScale=scale;
+                for (int side=-1;side<=1;side+=2)
+                {
+                    var collider=pair.AddComponent<BoxCollider>();
+                    collider.enabled=false; // Follow the corresponding art in RedesignView.Switch.
+                    collider.isTrigger=false;
+                    collider.center=new Vector3(side*(inner+outer)*.5f,(bottom+top)*.5f,z);
+                    collider.size=new Vector3(outer-inner,top-bottom,halfDepth*2f);
+                    view.ArchPierColliders.Add(collider);
+                }
+            }
+
             internal readonly Vector3 Min,Max,C,Eye;
             internal readonly Bounds[] Rooms;
             internal readonly System.Random Seed;
@@ -393,6 +425,7 @@ namespace Podz
         internal readonly List<Mesh> Meshes=new List<Mesh>();
         internal readonly List<Material> OwnedMaterials=new List<Material>();
         internal readonly List<Renderer> Hidden=new List<Renderer>();
+        internal readonly List<BoxCollider> ArchPierColliders=new List<BoxCollider>();
         internal readonly List<Vector3> EdgeProbePoints = new List<Vector3>();
         internal readonly List<Vector3> EdgeProbeNormals = new List<Vector3>();
         internal const int EdgeVisualRevision = 2;
@@ -417,6 +450,9 @@ namespace Podz
             if(AuthoredSurfaceRoot != null) AuthoredSurfaceRoot.SetActive(on);
             foreach(var r in GetComponentsInChildren<MeshRenderer>(true))
                 if(AuthoredSurfaceRoot == null || !r.transform.IsChildOf(AuthoredSurfaceRoot.transform)) r.enabled=on;
+            foreach(var collider in ArchPierColliders)
+                if(collider!=null) collider.enabled=on;
+            if(ArchPierColliders.Count!=0) Physics.SyncTransforms();
             WorldLighting.SwitchLights(transform, on);
             if(on){
                 _camera=PlayerRig.I?.Cam; if(_camera==null)_camera=Camera.main;

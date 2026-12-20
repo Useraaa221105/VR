@@ -1055,7 +1055,8 @@ namespace Podz.EditorLab
             }
 
             // Read authored hall colliders, but execute the returned route only via Walk/left stick.
-            static System.Collections.Generic.List<Vector3> BuildHallPath(Vector3 start, Vector3 goal, out string diagnostics)
+            static System.Collections.Generic.List<Vector3> BuildHallPath(Vector3 start, Vector3 goal, out string diagnostics,
+                Bounds? confinedRoom = null, Vector3? rejectedWaypoint = null)
             {
                 const float cell = .34f;
                 const float margin = 4.7f;
@@ -1068,11 +1069,22 @@ namespace Podz.EditorLab
                 var walkable = new System.Collections.Generic.Dictionary<Vector2Int,bool>();
                 float x0 = Mathf.Min(start.x, goal.x) - margin, x1 = Mathf.Max(start.x, goal.x) + margin;
                 float z0 = Mathf.Min(start.z, goal.z) - margin, z1 = Mathf.Max(start.z, goal.z) + margin;
+                if (confinedRoom.HasValue)
+                {
+                    var room = confinedRoom.Value;
+                    float pad = Mathf.Max(.23f, radius - .02f);
+                    x0 = Mathf.Max(x0, room.min.x + pad); x1 = Mathf.Min(x1, room.max.x - pad);
+                    z0 = Mathf.Max(z0, room.min.z + pad); z1 = Mathf.Min(z1, room.max.z - pad);
+                }
 
                 string probeWhy = "";
                 bool IsBlocked(Vector3 point)
                 {
-                    if (point.x < x0 || point.x > x1 || point.z < z0 || point.z > z1) return true;
+                    if (point.x < x0 || point.x > x1 || point.z < z0 || point.z > z1)
+                    { probeWhy = "outside-confined-room"; return true; }
+                    if (rejectedWaypoint.HasValue && Flat(point - rejectedWaypoint.Value).sqrMagnitude < .58f * .58f &&
+                        Flat(point - rejectedWaypoint.Value).sqrMagnitude <= Flat(start - rejectedWaypoint.Value).sqrMagnitude)
+                    { probeWhy = "previously-stalled-local-lane"; return true; }
                     Collider supportCollider = null;
                     float bestSupport = float.PositiveInfinity;
                     foreach (var hit in Physics.RaycastAll(point + Vector3.up * .32f, Vector3.down, .58f, ~0,
@@ -1136,10 +1148,11 @@ namespace Podz.EditorLab
                     var p = Point(cur);
                     float dist = Flat(p - goal).magnitude;
                     if (dist < nearestDistance) { nearestDistance = dist; nearest = p; }
-                    if (dist <= .38f)
+                    bool nearGoal = dist <= .38f;
+                    bool exact = nearGoal && !IsBlocked(goal) && !IsBlocked(Vector3.Lerp(p, goal, .5f));
+                    if (nearGoal && (!confinedRoom.HasValue || exact))
                     {
                         var points = new System.Collections.Generic.List<Vector3>();
-                        bool exact = !IsBlocked(goal) && !IsBlocked(Vector3.Lerp(p, goal, .5f));
                         if (exact) points.Add(goal);
                         while (cur != Vector2Int.zero)
                         {
@@ -1600,6 +1613,48 @@ namespace Podz.EditorLab
                 yield return Hold("dragon-finish-camera", .16f);
             }
 
+            // VR Lab advances a fixed simulation step per queued frame. A real-time-only
+            // walk can expire while the rig is still making the expected 0.9-stick progress.
+            string dragonBreathWalk;
+            IEnumerator WalkIntoDragonBreathLane(Vector3 to, string label, float radius)
+            {
+                reached = false;
+                var world = D.WorldRoot;
+                var start = P.Feet;
+                float initial = Flat(to - start).magnitude, best = initial;
+                float tick = Time.captureDeltaTime > 0f ? Time.captureDeltaTime : 1f / 72f;
+                int budget = Mathf.Clamp(Mathf.CeilToInt((initial / Mathf.Max(.65f, P.MoveSpeed * .45f) + 1.5f) / tick), 90, 1200);
+                int stallLimit = Mathf.Clamp(Mathf.CeilToInt(1.0f / tick), 18, 180);
+                float hardEnd = Time.realtimeSinceStartup + 50f;
+                int moves = 0, stagnant = 0;
+                bool SameArena() => Steady && !DTime.Paused && D != null && D.InDungeon
+                    && D.Level == 4 && D.WorldRoot == world;
+                while (SameArena() && moves < budget && Time.realtimeSinceStartup < hardEnd)
+                {
+                    var delta = Flat(to - P.Feet);
+                    float distance = delta.magnitude;
+                    if (distance <= radius) break;
+                    if (distance < best - .03f) { best = distance; stagnant = 0; }
+                    else if (++stagnant >= stallLimit) break;
+                    var forward = Flat(P.HeadForward).normalized;
+                    var right = Vector3.Cross(Vector3.up, forward);
+                    var axis = new Vector2(Vector3.Dot(right, delta), Vector3.Dot(forward, delta));
+                    StickL(Vector2.ClampMagnitude(axis * 2.4f, .9f));
+                    frame.label = label; frame.frames = 1; send(frame);
+                    moves++;
+                    yield return null;
+                }
+                StickL(Vector2.zero);
+                for (int i = 0; i < 4 && SameArena(); i++)
+                { frame.label = label + "-neutral"; frame.frames = 1; send(frame); yield return null; }
+                var feet = P != null ? P.Feet : start;
+                reached = SameArena() && Flat(to - feet).magnitude <= radius;
+                string stop = reached ? "reached" : !SameArena() ? "arena-not-ready" :
+                    stagnant >= stallLimit ? "no-progress" : moves >= budget ? "simulation-frame-limit" : "wall-time-safety-limit";
+                dragonBreathWalk = $"start={start}; target={to}; feet={feet}; moved={Flat(feet - start).magnitude:F2} m; " +
+                    $"stick frames={moves}/{budget}; no-progress frames={stagnant}/{stallLimit}; stop={stop}";
+            }
+
             // Call immediately after cheat-floor-4 (a fresh arena, God already OFF).
             // Test only the shield against phase-one breath, not a boss defeat / physical headset test.
             IEnumerator DragonDefenseSmoke()
@@ -1609,7 +1664,6 @@ namespace Podz.EditorLab
                 var dragon = world != null ? world.GetComponentInChildren<Dragon>() : null;
                 var headPivot = dragon != null ? dragon.transform.Find("HeadPivot") : null;
                 var flame = headPivot != null ? headPivot.Find("BreathStream") : null;
-                var deadline = Time.realtimeSinceStartup + 24f;
                 bool Ready() => Steady && D != null && D.InDungeon && D.Level == 4 && D.WorldRoot == world
                     && dragon != null && !dragon.Dead && !Guide.God && !DTime.Paused;
                 if (!Ready() || !DebugOverlay.TestMode || dragon.Phase != 1 || dragon.TotalThroatHits != 0
@@ -1627,9 +1681,9 @@ namespace Podz.EditorLab
                     || Vector3.Dot(facing, standDelta.normalized) < .81f)
                 {
                     var stand = dragon.transform.position + facing * 10.1f;
-                    yield return Walk(stand, "dragon-walk-into-front-breath-lane", .40f, 4.5f);
-                    if (!reached || !Ready())
-                    { check("dragon-breath-lane", false, $"Could not walk to {stand}; feet={P.Feet}"); yield break; }
+                    yield return WalkIntoDragonBreathLane(stand, "dragon-walk-into-front-breath-lane", .40f);
+                    check("dragon-breath-lane", reached && Ready(), dragonBreathWalk);
+                    if (!reached || !Ready()) yield break;
                 }
 
                 RightHand(shield.Home.position, true, grip: 0f);
@@ -1651,7 +1705,8 @@ namespace Podz.EditorLab
                     right.pose = pose; right.grip = 1f; right.trigger = 0f; frame.right = right;
                     frame.label = step; frame.frames = 1; send(frame);
                 }
-                bool Firing() => Ready() && shield.Holder == P.Right && dragon.State == "Огонь";
+                float deadline = Time.realtimeSinceStartup + 30f; // start after real locomotion and grip
+                bool Firing() => Ready() && dragon.State == "Огонь";
                 bool Exposed(out bool faceDragon)
                 {
                     var source = Mouth();
@@ -1682,20 +1737,21 @@ namespace Podz.EditorLab
                     var head = P.HeadPos;
                     float start = P.Health.TotalDamage;
                     int guardSamples = 0, unguardSamples = 0;
-                    while (Firing() && dragon.StateAge < .95f && Time.realtimeSinceStartup < deadline)
+                    while (Firing() && shield.Holder == P.Right && dragon.StateAge < .85f && Time.realtimeSinceStartup < deadline)
                     {
                         if (Exposed(out bool guarded) && guarded) guardSamples++;
                         ShieldInput(true, "dragon-guard-breath");
                         yield return null;
                     }
                     float guardLoss = P.Health.TotalDamage - start;
-                    while (Firing() && dragon.StateAge < 1.14f && Time.realtimeSinceStartup < deadline)
+                    Shot("dragon-defense-shield-guarding");
+                    while (Firing() && dragon.StateAge < 1.02f && Time.realtimeSinceStartup < deadline)
                     {
                         ShieldInput(false, "dragon-rotate-held-shield-away");
                         yield return null;
                     }
                     start = P.Health.TotalDamage;
-                    while (Firing() && dragon.StateAge < 1.95f && Time.realtimeSinceStartup < deadline)
+                    while (Firing() && shield.Holder == P.Right && dragon.StateAge < 1.56f && Time.realtimeSinceStartup < deadline)
                     {
                         var towards = (Mouth() - shield.transform.position).normalized;
                         if (Exposed(out bool guarded) && !guarded && Vector3.Dot(shield.transform.forward, towards) < -.8f) unguardSamples++;
@@ -1703,12 +1759,43 @@ namespace Podz.EditorLab
                         yield return null;
                     }
                     float unguardLoss = P.Health.TotalDamage - start;
+                    bool turnedSource = (P.Health.LastSource ?? "").StartsWith("дыхание дракона", StringComparison.Ordinal);
+
+                    // Compare a third condition in this same attack: actually release Grip
+                    // at the ordinary holster, instead of treating a turned shield as no shield.
+                    while (Firing() && shield.Holder == P.Right && dragon.StateAge < 1.70f && Time.realtimeSinceStartup < deadline)
+                    {
+                        RightHand(shield.Home.position, true, grip: 1f);
+                        frame.label = "dragon-defense-holster-while-breathing"; frame.frames = 1; send(frame);
+                        yield return null;
+                    }
+                    while (Firing() && dragon.StateAge < 1.84f && Time.realtimeSinceStartup < deadline)
+                    {
+                        RightHand(shield.Home.position, true, grip: 0f);
+                        frame.label = "dragon-defense-release-grip"; frame.frames = 1; send(frame);
+                        yield return null;
+                    }
+                    bool NoShield() => shield.Holder == null && P.Right.HeldTool != shield && shield.IsHome;
+                    bool holstered = NoShield();
+                    int nakedSamples = 0;
+                    start = P.Health.TotalDamage;
+                    while (Firing() && NoShield() && dragon.StateAge < 2.40f && Time.realtimeSinceStartup < deadline)
+                    {
+                        if (Exposed(out bool guarded) && !guarded) nakedSamples++;
+                        frame.label = "dragon-defense-no-held-shield"; frame.frames = 1; send(frame);
+                        yield return null;
+                    }
+                    float nakedLoss = P.Health.TotalDamage - start;
                     bool stationary = Flat(P.Feet - feet).magnitude < .12f && Vector3.Distance(P.HeadPos, head) < .15f;
-                    bool damageFromBreath = (P.Health.LastSource ?? "").StartsWith("дыхание дракона", StringComparison.Ordinal);
-                    bool pass = Firing() && dragon.StateAge >= 1.95f && guardSamples >= 5 && unguardSamples >= 5
-                        && stationary && guardLoss <= .2f && unguardLoss >= 4f && damageFromBreath;
+                    bool nakedSource = (P.Health.LastSource ?? "").StartsWith("дыхание дракона", StringComparison.Ordinal);
+                    bool pass = guardSamples >= 5 && unguardSamples >= 5 && stationary && guardLoss <= .2f
+                        && unguardLoss >= 4f && turnedSource;
                     check("dragon-shield-compared-with-same-breath", pass,
-                        $"guard={guardLoss:F2} HP n={guardSamples}; turned-away={unguardLoss:F2} HP n={unguardSamples}; stationary={stationary}; source={P.Health.LastSource}; state={dragon.State}; age={dragon.StateAge:F2}");
+                        $"guard={guardLoss:F2} HP n={guardSamples}; turned-away={unguardLoss:F2} HP n={unguardSamples}; stationary={stationary}; source={P.Health.LastSource}");
+                    check("dragon-breath-with-no-held-shield", Firing() && dragon.StateAge >= 2.40f && holstered
+                        && NoShield() && stationary && nakedSamples >= 5 && nakedLoss >= 4f && nakedSource,
+                        $"physically holstered={holstered && NoShield()}; no-shield loss={nakedLoss:F2} HP n={nakedSamples}; stationary={stationary}; age={dragon.StateAge:F2}");
+                    Shot("dragon-defense-shield-holstered-damage");
                 }
 
                 yield return Compare();
@@ -1798,9 +1885,9 @@ namespace Podz.EditorLab
                 if (fromBoss.magnitude > 11.6f || fromBoss.magnitude < 6.4f
                     || Vector3.Dot(fromBoss.normalized, DragonForward()) < .81f)
                 {
-                    yield return Walk(dragon.transform.position + DragonForward() * 10.1f, "dragon-start-breath-lane", .38f, 18f);
-                    if (!reached || !Live())
-                    { check("dragon-start-breath-lane", false, $"blocked; feet={P.Feet}; state={dragon.State}"); yield break; }
+                    yield return WalkIntoDragonBreathLane(dragon.transform.position + DragonForward() * 10.1f, "dragon-start-breath-lane", .38f);
+                    check("dragon-start-breath-lane", reached && Live(), dragonBreathWalk + $"; state={dragon.State}");
+                    if (!reached || !Live()) yield break;
                 }
                 yield return GrabMounted(shield, true, "dragon-left-shield-grip");
                 if (shield.Holder != P.Left) yield break;
@@ -2200,8 +2287,42 @@ namespace Podz.EditorLab
                 RuinsRestCleaver();
                 var l = frame.left; l.grip = 0f; l.trigger = 0f; frame.left = l;
                 yield return RuinsFrames("mandrake-open-left-grip-clear-cleaver", 8);
-                if (m != null && !m.Dead && m.State == "Срезана")
-                    yield return RuinsLeftGrip(obs.grip, "mandrake-left-root");
+                if (m == null || m.Dead || m.State != "Срезана") yield break;
+                yield return RuinsLeftGrip(obs.grip, "mandrake-left-root");
+                bool heldWithoutLoot = m != null && !m.Dead && m.State == "Срезана" &&
+                    ReferenceEquals(P.Left.Held, obs.grip) && Mathf.Abs(obs.grip.PullUp) < .06f;
+                check("mandrake-root-grip-alone-does-not-extract", heldWithoutLoot,
+                    "Actual left Grip at ground level; no root capture without a measured lift.");
+                if (!heldWithoutLoot) { obs.stage = "root grip changed state before lifting"; yield break; }
+
+                var pickup = P.Left.transform.position;
+                var rotation = P.Left.transform.rotation;
+                RuinsHand(true, pickup, rotation, 0f);
+                yield return RuinsFrames("mandrake-left-release-without-pull", 4);
+                bool rearmed = m != null && !m.Dead && m.State == "Срезана" &&
+                    P.Left.Held == null && obs.grip.Active;
+                check("mandrake-root-release-rearms-without-loot", rearmed,
+                    "Actual Grip release without lift leaves the root available.");
+                if (!rearmed) { obs.stage = "root did not rearm after neutral release"; yield break; }
+                yield return RuinsLeftGrip(obs.grip, "mandrake-left-root-regrip");
+                if (m == null || m.Dead || !ReferenceEquals(P.Left.Held, obs.grip))
+                { obs.stage = "root regrip not established"; yield break; }
+
+                pickup = P.Left.transform.position;
+                rotation = P.Left.transform.rotation;
+                float lifted = 0f;
+                float requiredLift = Mandrake.RootPullHeight;
+                obs.stage = "root vertical lift through held Grip";
+                for (int i = 1; i <= 16 && RuinsLive && m != null && !m.Dead &&
+                    ReferenceEquals(P.Left.Held, obs.grip) && Time.realtimeSinceStartup < until; i++)
+                {
+                    RuinsHand(true, pickup + Vector3.up * ((requiredLift + .07f) * i / 16f), rotation, 1f);
+                    SlimeInput("mandrake-root-lift-with-actual-left-grip");
+                    yield return null;
+                    lifted = Mathf.Max(lifted, P.Left.transform.position.y - pickup.y);
+                }
+                check("mandrake-root-physical-lift", (m == null || m.Dead) && lifted >= requiredLift - .01f,
+                    $"measured hand lift={lifted:F3}m; threshold={requiredLift:F3}m; fresh loot scored independently; no game-state calls.");
             }
 
             IEnumerator MandrakeTestEntry() => RuinsTestEntry("mandrake", ItemId.MandrakeRoot,
@@ -3051,6 +3172,76 @@ namespace Podz.EditorLab
                     UnityEditor.SessionState.GetBool("Podz.FinalQA.WatchStory", false))
                 {
                     var video = Panel()?.GetComponentInChildren<UnityEngine.Video.VideoPlayer>();
+                    // Drive the same tracked head input a player would use. The camera may
+                    // still be aimed into the defeated boss while the panel is to the side.
+                    bool probeIntentionalGaze = UnityEditor.SessionState.GetBool("Podz.FinalQA.CheckStoryGaze", false);
+                    if (probeIntentionalGaze && video != null)
+                    {
+                        bool isolated = SaveSystem.VrLabProfileActive;
+                        var direction = Flat(video.transform.position - P.HeadPos).normalized;
+                        var opposite = P.HeadPos - direction * 2f;
+                        for (int i = 0; i < 80 && Arena(); ++i)
+                        {
+                            SlimeLook(opposite);
+                            SlimeInput("dragon-story-deliberately-looking-away");
+                            yield return null;
+                        }
+                        bool noStart = isolated && !video.isPlaying && video.time < .04;
+                        check("dragon-story-away-does-not-consume", noStart,
+                            $"Actual head away; playing={video.isPlaying}; position={video.time:F3}s");
+                        if (!noStart) yield break;
+                    }
+                    var observedCenter = false;
+                    for (int i = 0; video != null && Arena() && i < 32; ++i)
+                    {
+                        var center = video.transform.position;
+                        SlimeLook(center);
+                        SlimeInput("dragon-story-look-at-real-panel");
+                        yield return null;
+                        var v = P.Cam.WorldToViewportPoint(center);
+                        if (v.z > 0f && Mathf.Abs(v.x - .5f) < .14f && Mathf.Abs(v.y - .5f) < .14f)
+                            observedCenter = true;
+                    }
+                    check("dragon-story-panel-in-view", observedCenter,
+                        "Virtual head turns toward the actual world panel; no camera/pose teleport or video state changes.");
+                    if (!observedCenter) yield break;
+                    Shot("dragon-story-panel-on-camera");
+                    if (probeIntentionalGaze && video != null)
+                    {
+                        yield return WaitFor("dragon-story-start-on-view", () => video.isPlaying && video.time > .12, 12f);
+                        bool startedVisible = video.isPlaying && video.time > .12;
+                        check("dragon-story-starts-in-view", startedVisible,
+                            $"Game clip begun after looking; position={video.time:F3}s");
+                        if (!startedVisible) yield break;
+                        Shot("dragon-story-playing-visible");
+                        var direction = Flat(video.transform.position - P.HeadPos).normalized;
+                        var opposite = P.HeadPos - direction * 2f;
+                        for (int i = 0; i < 100 && Arena(); ++i)
+                        {
+                            SlimeLook(opposite);
+                            SlimeInput("dragon-story-look-away-until-paused");
+                            yield return null;
+                        }
+                        double pausedAt = video.time;
+                        bool paused = !video.isPlaying && pausedAt > .12;
+                        yield return Frames("dragon-story-stays-paused", 20);
+                        paused = paused && !video.isPlaying && System.Math.Abs(video.time - pausedAt) < .09;
+                        check("dragon-story-looks-away-pauses", paused,
+                            $"Actual paused position={pausedAt:F3}s -> {video.time:F3}s");
+                        if (!paused) yield break;
+                        for (int i = 0; i < 40 && Arena(); ++i)
+                        {
+                            SlimeLook(video.transform.position);
+                            SlimeInput("dragon-story-looks-back");
+                            yield return null;
+                        }
+                        yield return WaitFor("dragon-story-resume-past-position", () => video.isPlaying && video.time > pausedAt + .12, 12f);
+                        bool resumed = video.isPlaying && video.time > pausedAt + .12;
+                        check("dragon-story-resumes-from-pause", resumed,
+                            $"Previous position={pausedAt:F3}s; actual={video.time:F3}s");
+                        if (!resumed) yield break;
+                        Shot("dragon-story-resumed-visible");
+                    }
                     bool complete = false;
                     void End(UnityEngine.Video.VideoPlayer _) => complete = true;
                     if (video != null) video.loopPointReached += End;
@@ -3061,6 +3252,7 @@ namespace Podz.EditorLab
                             $"natural loopPointReached={complete}; frames={video?.frameCount}; audio={video?.audioTrackCount}");
                         if (!complete) yield break;
                         Shot("dragon-story-full-video-end");
+                        yield return Frames("dragon-story-hold-camera-after-end-shot",2);
                         for (int page = 0; page < 12 && Arena() && PanelButton("Далее") != null; page++)
                         {
                             var previousPanel = Panel();

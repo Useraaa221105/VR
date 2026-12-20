@@ -208,7 +208,7 @@ namespace Podz
                     // Never raise new geometry above the existing floor.
                     if (floor == 3)
                     {
-                        if (!HasFortressSurface(i)) FortressFoundation(r, i);
+                        // RepairFortressContinuity supplies the same closed apron and bedrock for both saved and fallback rooms.
                         continue;
                     }
                     var lower = r.center + Vector3.down*1.91f;

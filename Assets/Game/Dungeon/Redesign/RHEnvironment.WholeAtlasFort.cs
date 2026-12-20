@@ -29,7 +29,7 @@ namespace Podz
                         // No old wall, vault, carpet or inlay is emitted in this branch.
                         int slot = i;
                         objects += AppendPrefabMeshes(module.transform, module.Preview, room.center,
-                            part => module.Includes(part, openings, slot));
+                            part => module.Includes(part, openings, slot) && !module.IsLegacyFoundation(part));
                         authored++;
                         _authoredVaultCount++;
                         continue;

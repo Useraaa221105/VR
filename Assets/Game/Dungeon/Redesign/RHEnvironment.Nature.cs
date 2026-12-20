@@ -318,23 +318,6 @@ namespace Podz
         {
             b.Quad(a,c,d,e,tone); b.Quad(e,d,c,a,tone);
         }
-        static void NatureCascade(Backdrop b,Vector3 top,Vector3 end,float width,Color fall,Color foam,int seed)
-        {
-            // Offset sheets, not a particle storm. Curtain is parallax correct for both eyes.
-            for(int j=0;j<7;++j) {
-                float x=(j-3)*width/7f, w=width*.091f;
-                var a=top+new Vector3(x,.28f*Mathf.Sin(j*2.87f+seed),j%2*.16f);
-                var q=Vector3.Lerp(top,end,.44f)+new Vector3(x*1.15f,0,.81f+(j%3)*.17f);
-                var e=end+new Vector3(x*1.59f,.07f*Mathf.Sin(j*1.78f),j%3*.26f);
-                var tone=Color.Lerp(fall,foam,j%3==0?.45f:.13f);
-                b.WaterQuad(a+Vector3.left*w,q+Vector3.left*w,q+Vector3.right*w,a+Vector3.right*w,tone);
-                b.WaterQuad(q+Vector3.left*w,e+Vector3.left*w*1.37f,e+Vector3.right*w*1.36f,q+Vector3.right*w,tone*.92f);
-            }
-            for(int j=0;j<8;++j) {
-                var p=end+new Vector3(-width*1.04f+j*width*.28f,-.01f,-.3f-Mathf.Sin(j*1.8f)*.68f);
-                NatureWater(b,p.x,p.y,p.z,p.x+width*.28f,p.z+.24f+(j%2)*.12f,Color.Lerp(foam,fall,.37f+(j%3)*.1f));
-            }
-        }
         static void NatureShroom(Backdrop b,Vector3 p,float scale,Color stem,Color cap)
         {
             if(b.Model("mushroom",p,new Vector3(scale,scale*1.45f,scale),48+scale*21,cap)) return;

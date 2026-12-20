@@ -77,6 +77,17 @@ namespace Podz
         Vector3 lastFeet;
         Transform packHome;
         readonly Quaternion[] handBase=new Quaternion[30];
+        struct RuinsArmFrame
+        {
+            public bool valid;
+            public float leftGrip, rightGrip, leftTrigger, rightTrigger, scale;
+            public int leftProfile, rightProfile;
+            public Tool leftTool, rightTool;
+            public Vector3 leftPosition, rightPosition;
+            public Quaternion leftRotation, rightRotation;
+        }
+        RuinsArmFrame ruinsArms;
+        bool hideRuinsLeft, hideRuinsRight;
 
         // Visual accessories may be removed in Prefab Mode; core pose
         // anchors must remain so PC and tracked controller poses still bind.
@@ -212,8 +223,7 @@ namespace Podz
 
         void SetVisible(bool show)
         {
-            if(left.wrist.gameObject.activeSelf!=show)left.wrist.gameObject.SetActive(show);
-            if(right.wrist.gameObject.activeSelf!=show)right.wrist.gameObject.SetActive(show);
+            SetWristVisibility(show);
             bool showBody=show && visibleBody;
             if(chest.gameObject.activeSelf==showBody)return;
             foreach(var root in bodyParts)root.gameObject.SetActive(showBody);
@@ -257,8 +267,12 @@ namespace Podz
             walkCycle += pace * dt * 5.2f;
             DrawLeg(leftLeg,-1,hip,walkCycle,drop);
             DrawLeg(rightLeg,1,hip,walkCycle+Mathf.PI,drop);
-            DrawArm(left,-1,leftTrack,leftGrip,leftTrigger,leftProfile,adultScale,0,leftTool);
-            DrawArm(right,1,rightTrack,rightGrip,rightTrigger,rightProfile,adultScale,15,rightTool);
+            DrawHands(leftTrack, rightTrack, new RuinsArmFrame
+            {
+                leftGrip = leftGrip, rightGrip = rightGrip, leftTrigger = leftTrigger, rightTrigger = rightTrigger,
+                leftProfile = leftProfile, rightProfile = rightProfile, scale = adultScale,
+                leftTool = leftTool, rightTool = rightTool
+            });
 
             if (rig != null && eyes == rig.Cam.transform)
             {
@@ -335,11 +349,73 @@ namespace Podz
             Point(leg.lower,transform.TransformPoint(knee),transform.TransformPoint(foot),.42f);
         }
 
-        void DrawArm(Hand arm,int side,Transform track,float grip,float trigger,int profile,float scale,int cache,Tool tool)
+        void SetWristVisibility(bool show)
+        {
+            bool l = show && !hideRuinsLeft, r = show && !hideRuinsRight;
+            if (left.wrist.gameObject.activeSelf != l) left.wrist.gameObject.SetActive(l);
+            if (right.wrist.gameObject.activeSelf != r) right.wrist.gameObject.SetActive(r);
+        }
+
+        internal void RefreshRuinsHandsForRender()
+        {
+            if (!ruinsArms.valid || rig == null || !rig.IsXR || RuinsHandPresentation.World == null) return;
+            var l = rig.Left.transform;
+            var r = rig.Right.transform;
+            if ((l.position - ruinsArms.leftPosition).sqrMagnitude < .0000001f &&
+                (r.position - ruinsArms.rightPosition).sqrMagnitude < .0000001f &&
+                Mathf.Abs(Quaternion.Dot(l.rotation, ruinsArms.leftRotation)) > .999999f &&
+                Mathf.Abs(Quaternion.Dot(r.rotation, ruinsArms.rightRotation)) > .999999f) return;
+            DrawHands(l, r, ruinsArms);
+            SetWristVisibility(true);
+        }
+
+        void DrawHands(Transform l, Transform r, RuinsArmFrame pose)
+        {
+            var world = rig != null && rig.IsXR && rig.Left.transform == l && rig.Right.transform == r
+                ? RuinsHandPresentation.World : null;
+            var ls = Vector3.zero; var rs = Vector3.zero;
+            hideRuinsLeft = hideRuinsRight = false;
+            if (world != null)
+            {
+                WristPose(left, -1, l, pose.leftProfile, pose.leftTool, out var lw, out var lr);
+                WristPose(right, 1, r, pose.rightProfile, pose.rightTool, out var rw, out var rr);
+                if (pose.leftProfile == 4 && pose.leftTool != null && pose.leftTool == pose.rightTool)
+                {
+                    hideRuinsLeft = hideRuinsRight = !RuinsHandPresentation.Resolve(world, rig, rw, rr,
+                        pose.rightTool, lw, lr, out rs);
+                    ls = rs;
+                }
+                else if (pose.rightProfile == 4 && pose.rightTool != null && pose.rightTool == pose.leftTool)
+                {
+                    hideRuinsLeft = hideRuinsRight = !RuinsHandPresentation.Resolve(world, rig, lw, lr,
+                        pose.leftTool, rw, rr, out ls);
+                    rs = ls;
+                }
+                else
+                {
+                    hideRuinsLeft = !RuinsHandPresentation.Resolve(world, rig, lw, lr, pose.leftTool, null, default, out ls);
+                    hideRuinsRight = !RuinsHandPresentation.Resolve(world, rig, rw, rr, pose.rightTool, null, default, out rs);
+                }
+                if (pose.leftTool != null && pose.leftTool.Holder == rig.Left)
+                    pose.leftTool.SetRuinsPresentation(ls, !hideRuinsLeft);
+                if (pose.rightTool != null && pose.rightTool.Holder == rig.Right)
+                    pose.rightTool.SetRuinsPresentation(rs, !hideRuinsRight);
+                pose.valid = true;
+                pose.leftPosition = l.position; pose.rightPosition = r.position;
+                pose.leftRotation = l.rotation; pose.rightRotation = r.rotation;
+            }
+            else pose.valid = false;
+            ruinsArms = pose;
+            DrawArm(left,-1,l,pose.leftGrip,pose.leftTrigger,pose.leftProfile,pose.scale,0,pose.leftTool,ls);
+            DrawArm(right,1,r,pose.rightGrip,pose.rightTrigger,pose.rightProfile,pose.scale,15,pose.rightTool,rs);
+        }
+
+        void WristPose(Hand arm, int side, Transform track, int profile, Tool tool,
+            out Vector3 wrist, out Quaternion rotation)
         {
             Quaternion calibration = Quaternion.Euler(arm.controllerRotationOffset);
-            Vector3 wrist = track.TransformPoint(arm.controllerPositionOffset);
-            Quaternion rotation = track.rotation * calibration;
+            wrist = track.TransformPoint(arm.controllerPositionOffset);
+            rotation = track.rotation * calibration;
             HeldToolPose held = FindGrip(tool);
             if (profile >= 2 && held != null)
             {
@@ -351,6 +427,13 @@ namespace Podz
                     - rotation * new Vector3(0, -.018f, .030f);
                 wrist += Vector3.ClampMagnitude(contact - wrist, profile == 4 ? .10f : .12f);
             }
+        }
+
+        void DrawArm(Hand arm,int side,Transform track,float grip,float trigger,int profile,float scale,int cache,Tool tool,
+            Vector3 presentationShift)
+        {
+            WristPose(arm, side, track, profile, tool, out var wrist, out var rotation);
+            wrist += presentationShift;
             arm.wrist.SetPositionAndRotation(wrist,rotation);
             arm.palm.localPosition = profile == 1 ? new Vector3(side*.012f,0,-.01f) : Vector3.zero;
             var shoulder=chest.TransformPoint(new Vector3(side*.205f*scale,.16f,0));

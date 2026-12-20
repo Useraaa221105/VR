@@ -22,6 +22,10 @@ namespace Podz
         Vector3 _last;
         float _phase, _speed;
         Transform _mushroomPhaseReference, _mushroomOppositeLeg;
+        Mushroom _sporeChargeOwner;
+        Transform _sporeChargeCap;
+        Vector3 _sporeChargeRestScale;
+        bool _sporeCapInflated;
         Basilisk _basiliskTail;
         Quaternion _basiliskTailSwing = Quaternion.identity;
         readonly Dictionary<Transform, Quaternion> _rest = new Dictionary<Transform, Quaternion>();
@@ -44,6 +48,14 @@ namespace Podz
             if (Wobble != null)
             {
                 _rest[Wobble] = Wobble.localRotation;
+                // The authored renderer group is not the separate gameplay "Cap" hitbox.
+                if (Owner is Mushroom mushroom && Owner.HasSavedGeometry && Wobble != Squash &&
+                    Wobble.name == "RoundedRedBrownCap" && Wobble.GetComponentInChildren<Collider>(true) == null)
+                {
+                    _sporeChargeOwner = mushroom;
+                    _sporeChargeCap = Wobble;
+                    _sporeChargeRestScale = Wobble.localScale;
+                }
                 // Other wobble rigs and alternate model fallbacks keep the existing pose path.
                 if (Wobble.name == "LivingSnakeTailVisual") _basiliskTail = Owner as Basilisk;
             }
@@ -53,11 +65,29 @@ namespace Podz
 
         public float Speed => _speed;
 
+        void SetSporeChargeVisual(float charge)
+        {
+            if (_sporeChargeCap == null) return;
+            if (charge <= 0f)
+            {
+                if (_sporeCapInflated) _sporeChargeCap.localScale = _sporeChargeRestScale;
+                _sporeCapInflated = false;
+                return;
+            }
+            float t = Mathf.SmoothStep(0f, 1f, charge);
+            _sporeChargeCap.localScale = Vector3.Scale(_sporeChargeRestScale,
+                new Vector3(1f + .055f * t, 1f + .09f * t, 1f + .055f * t));
+            _sporeCapInflated = true;
+        }
+
+        void OnDisable() => SetSporeChargeVisual(0f);
+
         void LateUpdate()
         {
-            if (Owner == null || Owner.Dead) return;
+            if (Owner == null || Owner.Dead) { SetSporeChargeVisual(0f); return; }
             foreach (var r in HiddenAlways) if (r != null && r.enabled) r.enabled = false;
-            if (!Animate) return;
+            if (!Animate) { SetSporeChargeVisual(0f); return; }
+            if (_sporeChargeOwner != null) SetSporeChargeVisual(_sporeChargeOwner.SporeChargeVisual);
             float dt = DTime.Delta;
             if (dt <= 0f) return;
             var d = transform.position - _last; d.y = 0;

@@ -219,10 +219,16 @@ namespace Podz
             if (Dead) return;
             if (State == "Маскировка")
             {
-                if (h.Speed < TapMinSpeed) { ReportHuntHit(h, "too-slow"); return; }
+                if (h.Speed < TapMinSpeed)
+                {
+                    var hint = h.Type == ToolType.Hammer && zone == Zone.Lid && h.Speed > .05f
+                        ? "Чуть сильнее постучи молотком по крышке" : null;
+                    ReportHuntHit(h, "too-slow", hint);
+                    return;
+                }
                 Vector3 direction = transform.InverseTransformDirection(h.Dir);
                 // Крышку простукивают сверху или спереди. Боковое скольжение не является тычком.
-                bool inward = Mathf.Max(-direction.y, -direction.z) > Mathf.Abs(direction.x);
+                bool inward = Mathf.Max(-direction.y, -direction.z) > Mathf.Max(Mathf.Abs(direction.x), Mathf.Max(direction.y, direction.z));
                 if (h.Type == ToolType.Hammer && zone == Zone.Lid && inward && h.Speed < .5f)
                 {
                     Reveal(true);
@@ -230,7 +236,8 @@ namespace Podz
                 }
                 else if (h.Type == ToolType.Hammer && zone == Zone.Lid)
                     ReportHuntHit(h, "incorrect-tap", "Слегка постучи молотком по крышке");
-                else ReportHuntHit(h, "incorrect-tap");
+                else ReportHuntHit(h, "incorrect-tap", h.Type == ToolType.Hammer
+                    ? "Постучи по крышке, не по корпусу сундука" : null);
                 return;
             }
             if (State == "Треснул") { ReportHuntHit(h, "grab-window", "Хватай открытую ногу"); return; }

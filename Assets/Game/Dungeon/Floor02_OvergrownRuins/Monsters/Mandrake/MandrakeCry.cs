@@ -5,6 +5,17 @@ namespace Podz {
     public class MandrakeCry : MonoBehaviour {
         static readonly List<MandrakeCry> Pending = new List<MandrakeCry>();
         public static int PendingCount => Pending.Count;
+        // A spoken warning stays in the audio FIFO but cannot reserve an attack turn.
+        // Real cries, including their stun and any warning promoted to damage, keep priority.
+        internal static bool HasPendingAttack
+        {
+            get
+            {
+                foreach (var cry in Pending)
+                    if (cry != null && !cry._soundOnly) return true;
+                return false;
+            }
+        }
         float _damage; int _ownerId; bool _soundOnly; AudioClip _clip;
         public static bool Contains(int id) {foreach(var c in Pending)if(c!=null && c._ownerId==id)return true;return false;}
         public static void Enqueue(Vector3 pos,float damage,Transform parent,int ownerId=0,bool soundOnly=false,AudioClip clip=null) {

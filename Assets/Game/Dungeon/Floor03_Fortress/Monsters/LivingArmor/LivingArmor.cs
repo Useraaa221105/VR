@@ -88,7 +88,9 @@ namespace Podz
         const float SwingSeconds = .28f;
         const float SweepAngle = 67f;
         const float SweepReach = 1.75f;
-        const float SweepRecovery = 1.25f;
+        public const float SweepRecovery = 1.25f;
+        public const float DefaultOverheadRecovery = 3f;
+        public const float DefaultKneelTime = 3f;
         const float OverheadAngle = 24f;
         float WindupSeconds => _attack == SwordAttack.Sweep ? attackWindup + .15f : attackWindup;
         bool HasFrontOpening => (State == "Меч застрял" && StateTime < stuckTime) ||
@@ -108,8 +110,10 @@ namespace Podz
         [SerializeField, Range(0f, Dmg.Max)] float swordDamage = Dmg.ArmorSword;
         [SerializeField, Tooltip("Замена звука предупреждения перед замахом; пусто = прежний звук.")] AudioClip swordCueSound;
         [Header("Окна охоты")]
-        [SerializeField, Min(.01f)] float stuckTime = 3f;
-        [SerializeField, Min(.01f)] float kneelTime = 3f;
+        [SerializeField, Min(.01f)] float stuckTime = DefaultOverheadRecovery;
+        [SerializeField, Min(.01f)] float kneelTime = DefaultKneelTime;
+        public float OverheadOpeningSeconds => stuckTime;
+        public float HelmetWindowSeconds => kneelTime;
 
         protected override void OnSavedModelBound()
         {
@@ -402,12 +406,12 @@ namespace Podz
             else if (_attack == SwordAttack.Overhead)
             {
                 SetState("Меч застрял");
-                Hints.Show("Меч застрял — бей молотком по броне, минуя щит!", HintPri.Window);
+                Hints.Show($"Удар сверху мимо — бей по броне {stuckTime:0.##} с, минуя щит!", HintPri.Window);
             }
             else
             {
                 SetState("Открыт после взмаха");
-                Hints.Show("Боковой взмах прошёл мимо — бей по открытой броне!", HintPri.Window);
+                Hints.Show($"Боковой взмах мимо — бей по открытой броне {SweepRecovery:0.##} с!", HintPri.Window);
             }
         }
 
@@ -420,8 +424,8 @@ namespace Podz
                 case "На колене":
                     if (!CanRemoveHelmet) return HuntStep.Of(4, 4, "Доспех опускается на колено");
                     return HuntStep.Of(4, 4, IsXR ? "Схвати шлем свободной рукой и подними на 20 см" : "На колене! Нажми E на шлеме", _helm, true, true);
-                case "Меч застрял": return HuntStep.Of(3, 4, $"Меч застрял! Бей по открытой броне, минуя щит — {Lmb} ({_hits}/3)", _torso, true);
-                case "Открыт после взмаха": return HuntStep.Of(3, 4, $"Взмах прошёл мимо! Бей по броне — {Lmb} ({_hits}/3)", _torso, true);
+                case "Меч застрял": return HuntStep.Of(3, 4, $"Удар сверху мимо — окно {stuckTime:0.##} с. Бей по броне — {Lmb} ({_hits}/3)", _torso, true);
+                case "Открыт после взмаха": return HuntStep.Of(3, 4, $"Боковой взмах мимо — окно {SweepRecovery:0.##} с. Бей по броне — {Lmb} ({_hits}/3)", _torso, true);
                 case "Замах": return HuntStep.Of(2, 4, SwordTell);
             }
             if (PlayerBehind) return HuntStep.Of(3, 4, $"Ты за спиной — бей молотком {Lmb} ({_hits}/3)", _torso, true);

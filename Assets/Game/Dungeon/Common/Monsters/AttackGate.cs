@@ -38,7 +38,7 @@ namespace Podz
             if (_owner == m) { _leaseUntil = DTime.Now + .6f; return true; }
             if (!_queue.Contains(m)) _queue.Add(m);
             _requests[m] = DTime.Now;
-            if (_owner != null || _worldUntil > 0 || MandrakeCry.PendingCount > 0 || DTime.Now < _nextAt || _queue[0] != m) { Denied++; return false; }
+            if (_owner != null || _worldUntil > 0 || MandrakeCry.HasPendingAttack || DTime.Now < _nextAt || _queue[0] != m) { Denied++; return false; }
             _queue.RemoveAt(0); _requests.Remove(m);
             _owner = m; _leaseUntil = DTime.Now + .6f; _lastStart = DTime.Now; MaxSeen = 1; return true;
         }

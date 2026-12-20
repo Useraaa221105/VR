@@ -22,6 +22,8 @@ namespace Podz
 
         PlayerRig _rig;
         [SerializeField] Renderer _vis;
+        Vector3 _fallbackHandLocal;
+        bool _fallbackOverride, _fallbackWasHidden;
         Edge _grip, _trig, _sec;
         Transform _equipmentCue;
         TextMesh _equipmentCueText;
@@ -58,7 +60,11 @@ namespace Podz
             if (_vis == null && rig.Avatar == null)
                 _vis = Prim.Cube("HandVis", transform, Vector3.zero, new Vector3(0.07f, 0.04f, 0.1f),
                                 new Color(0.95f, 0.78f, 0.62f), false).GetComponent<Renderer>();
-            if (_vis != null) _vis.enabled = false;
+            if (_vis != null)
+            {
+                _fallbackHandLocal = _vis.transform.localPosition;
+                _vis.enabled = false;
+            }
         }
 
         public void SetMode(bool xr)
@@ -108,6 +114,39 @@ namespace Podz
             if (_xr) { UpdatePose(); XRUpdate(); }
             else if (!IsLeft) DesktopUpdate();
             if (TrackingAvailable) TrackVelocity();
+        }
+
+        void LateUpdate()
+        {
+            if (_rig != null && _rig.Avatar == null) RefreshRuinsFallback();
+        }
+
+        internal void RefreshRuinsFallback()
+        {
+            var world = _xr ? RuinsHandPresentation.World : null;
+            var tool = HeldTool;
+            if (world == null)
+            {
+                if (_fallbackOverride && _vis != null)
+                {
+                    if (_vis.transform != transform) _vis.transform.localPosition = _fallbackHandLocal;
+                    _vis.forceRenderingOff = _fallbackWasHidden;
+                }
+                _fallbackOverride = false;
+                return;
+            }
+            var okay = RuinsHandPresentation.Resolve(world, _rig, transform.position, transform.rotation,
+                tool, null, Quaternion.identity, out var offset);
+            if (_vis != null)
+            {
+                if (!_fallbackOverride) _fallbackWasHidden = _vis.forceRenderingOff;
+                _fallbackOverride = true;
+                if (_vis.transform != transform)
+                    _vis.transform.localPosition = _fallbackHandLocal + transform.InverseTransformVector(offset);
+                _vis.forceRenderingOff = _fallbackWasHidden || !okay ||
+                    (_vis.transform == transform && offset.sqrMagnitude > .000001f);
+            }
+            tool?.SetRuinsPresentation(offset, okay);
         }
 
         void OnDisable() => CancelHuntSwing();
@@ -204,9 +243,35 @@ namespace Podz
         {
             // Same free-hand and handle criteria used by DragonFinisher. The supporting hand
             // stays free in Held until ownership actually changes.
-            return cleaver != null && cleaver.Type == ToolType.Cleaver && cleaver.Holder == OtherHand &&
-                   TrackingAvailable && OtherHand.TrackingAvailable && Held == null && !ElixirOut &&
-                   Vector3.Distance(transform.position, cleaver.transform.TransformPoint(new Vector3(0, 0, -.035f))) < .16f;
+            if (cleaver == null || cleaver.Type != ToolType.Cleaver || cleaver.Holder != OtherHand ||
+                !TrackingAvailable || !OtherHand.TrackingAvailable || Held != null || ElixirOut) return false;
+            var handle = cleaver.transform.TransformPoint(new Vector3(0, 0, -.035f));
+            return Vector3.Distance(transform.position, handle) < .16f &&
+                   RuinsContactAllowed(handle, cleaver.transform) && OtherHand.RuinsContactAllowed(handle, cleaver.transform);
+        }
+
+        internal bool RuinsContactAllowed(Vector3 point, Transform target)
+        {
+            var world = _xr ? RuinsHandPresentation.World : null;
+            if (world == null) return true;
+            bool? clearArm = null;
+            return FloorOneReach.CanTouch(world, _rig, transform.position, point, target, ref clearArm);
+        }
+
+        internal bool AllowsRuinsWorldPress(Pressable target, Collider hit = null)
+        {
+            var world = _xr ? RuinsHandPresentation.World : null;
+            if (world == null || target == null || HudPanel.ModalOpen) return true;
+            hit ??= target.GetComponent<Collider>();
+            var hand = transform.position;
+            // The chosen handle can itself be solid. Ignore only that collider hierarchy,
+            // never its door leaf or frame, when probing the controller endpoint.
+            var door = target.GetComponentInParent<TransitionDoor>();
+            var ignore = door != null && door.LeafCollider != null &&
+                door.LeafCollider.transform.IsChildOf(target.transform) ? null : target.transform;
+            return FloorOneReach.ArmClear(world, _rig, hand, ignore) &&
+                   FloorOneReach.SegmentClear(world, hand,
+                       hit != null ? hit.ClosestPoint(hand) : target.transform.position, ignore);
         }
 
         void ReleaseFromGrip(bool otherGripHeld)
@@ -316,6 +381,12 @@ namespace Podz
                 VrMotionDiagnostics.BackpackChoice(_rig, this, null, "hand-occupied");
                 return;
             }
+            var ruins = _xr ? RuinsHandPresentation.World : null;
+            if (ruins != null && !FloorOneReach.ArmClear(ruins, _rig, transform.position))
+            {
+                VrMotionDiagnostics.Item(_rig, "grip-denied", this, null, reason: "environment-blocked");
+                return;
+            }
             var supported = OtherHand.HeldTool;
             if (CanSupport(supported))
             {
@@ -324,15 +395,21 @@ namespace Podz
                     supported.transform.TransformPoint(new Vector3(0, 0, -.035f)));
                 return;
             }
-            int n = Physics.OverlapSphereNonAlloc(transform.position, 0.13f, _cols, ~0, QueryTriggerInteraction.Collide);
+            var hand = transform.position;
+            var reachWorld = FloorOneReach.World;
+            bool? clearArm = ruins != null ? true : (bool?)null;
+            int n = Physics.OverlapSphereNonAlloc(hand, 0.13f, _cols, ~0, QueryTriggerInteraction.Collide);
             MonsterGrabPoint face = null;
             float faceDistance = float.MaxValue;
             for (int i = 0; i < n; i++)
             {
                 if (!_cols[i].TryGetComponent<MonsterGrabPoint>(out var point) ||
                     !(point.Owner is Slime slime) || !slime.IsFaceGrip(point) || !point.CanGrab(this)) continue;
-                float distance = (transform.position - point.transform.position).sqrMagnitude;
-                if (distance < faceDistance) { face = point; faceDistance = distance; }
+                float distance = (hand - point.transform.position).sqrMagnitude;
+                if (distance < faceDistance &&
+                    (reachWorld == null || FloorOneReach.CanTouch(reachWorld, _rig, hand,
+                        _cols[i].ClosestPoint(hand), point.Owner.transform, ref clearArm)))
+                { face = point; faceDistance = distance; }
             }
             if (face != null)
             {
@@ -342,7 +419,7 @@ namespace Podz
             }
 
             var equipment = NearbyEquipment(out var equipmentPoint, out var ambiguous);
-            if (equipment != null)
+            if (equipment != null && FloorOneReach.SegmentClear(ruins, hand, equipmentPoint, equipment.transform))
             {
                 VrMotionDiagnostics.BackpackChoice(_rig, this, equipment, equipment is BackpackView ? "bag-zone" : "tool-mount");
                 GrabAt(equipment, equipmentPoint);
@@ -360,9 +437,10 @@ namespace Podz
                 if (g == null) continue;
                 if (!g.CanGrab(this)) { unavailable ??= g; continue; }
                 if (g is BackpackView || (g is Tool parked && parked.IsHome && _rig.Tools.ContainsValue(parked))) continue;
-                var point = _cols[i].ClosestPoint(transform.position);
-                float d = Vector3.Distance(point, transform.position);
-                if (d < bd) { bd = d; best = g; hitPoint = point; }
+                var point = _cols[i].ClosestPoint(hand);
+                float d = Vector3.Distance(point, hand);
+                if (d < bd && FloorOneReach.CanTouch(reachWorld, _rig, hand, point, g.transform, ref clearArm))
+                { bd = d; best = g; hitPoint = point; }
             }
             string reason = best != null ? "loose-object" :
                 ambiguous ? "ambiguous-mounts" : unavailable != null ? "item-unavailable" : "no-target";
@@ -387,7 +465,7 @@ namespace Podz
             {
                 var collider = _cols[i];
                 var p = collider.GetComponentInParent<Pressable>();
-                if (!VrRig.AllowsTriggerPress(p)) continue;
+                if (!VrRig.AllowsTriggerPress(p) || (dungeonWorldTouch && !AllowsRuinsWorldPress(p, collider))) continue;
                 if (!menuRanksTouch && !dungeonWorldTouch)
                 { VrRig.DispatchTriggerPress(p); return true; }
 
@@ -624,7 +702,12 @@ namespace Podz
             if (found)
             {
                 var loot = hit.collider.GetComponentInParent<DungeonLoot>();
-                if (loot != null && InDungeonNow) { loot.Collect(this); return; }
+                if (loot != null && InDungeonNow)
+                {
+                    if (FloorOneReach.SegmentClear(FloorOneReach.World, cam.position, hit.point, loot.transform))
+                        loot.Collect(this);
+                    return;
+                }
                 var press = hit.collider.GetComponentInParent<Pressable>();
                 if (press != null) { press.Press(); return; }
                 if (Held is Bowl && hit.collider.GetComponentInParent<Cauldron>() != null)
@@ -657,6 +740,7 @@ namespace Podz
                 var g = hit.collider.GetComponentInParent<IGrabbable>();
                 if (g != null && g.CanGrab(this))
                 {
+                    if (!FloorOneReach.SegmentClear(FloorOneReach.World, cam.position, hit.point, g.transform)) return;
                     if (g is MonsterGrabPoint) { left.Grab(g); return; }
                     if ((g is LiquidVessel || g is Firewood || g is Bowl { IsEmpty: true }) && (Held is Ingredient || Held is Bowl))
                     {
@@ -942,6 +1026,185 @@ namespace Podz
             }
             transform.position = handPos;
             transform.rotation = rotAt(a1);
+        }
+    }
+
+    // Upper Caves and Overgrown Ruins interaction guard. Restricts actions, not raw tracked poses.
+    // Keep the historical helper name for existing QA diagnostics.
+    // Reversing short casts sees one-sided wall meshes without changing the project's global queries.
+    internal static class FloorOneReach
+    {
+        static readonly RaycastHit[] Hits = new RaycastHit[24];
+        static readonly Collider[] PointHits = new Collider[16];
+
+        internal static Transform World
+        {
+            get
+            {
+                var dungeon = DungeonManager.I;
+                return dungeon != null && dungeon.InDungeon &&
+                       (dungeon.Level == 1 || dungeon.Level == 2 || RuinsHandPresentation.IsExtension(dungeon))
+                    ? dungeon.WorldRoot : null;
+            }
+        }
+
+        internal static bool SolidWorld(Collider collider, Transform world, Transform target)
+        {
+            if (collider == null) return false;
+            var t = collider.transform;
+            return t.IsChildOf(world) && (target == null || !t.IsChildOf(target)) &&
+                   !MonsterCache.TryGetMonster(collider, out _) &&
+                   collider.GetComponentInParent<Monster>() == null &&
+                   collider.GetComponentInParent<IGrabbable>() == null;
+        }
+
+        static bool DirectionClear(Transform world, Vector3 start, Vector3 dir, float distance, Transform target)
+        {
+            int count = Physics.RaycastNonAlloc(start, dir, Hits, distance, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+                if (SolidWorld(Hits[i].collider, world, target)) return false;
+            // A full NonAlloc buffer can omit a nearer wall.
+            return count < Hits.Length;
+        }
+
+        internal static bool SegmentClear(Transform world, Vector3 from, Vector3 to, Transform target)
+        {
+            if (world == null) return true;
+            var delta = to - from;
+            float distance = delta.magnitude;
+            if (distance < .001f) return true;
+            var dir = delta / distance;
+            return DirectionClear(world, from, dir, distance, target) &&
+                   DirectionClear(world, to, -dir, distance, target);
+        }
+
+        internal static bool TryArmAnchor(PlayerRig rig, Vector3 hand, out Vector3 anchor)
+        {
+            anchor = default;
+            var capsule = rig == null ? null : rig.CollisionCapsule;
+            if (capsule == null) return false;
+            // Use the physical player capsule, never the tracked HMD that may have leaned past it.
+            var capsuleTransform = capsule.transform;
+            anchor = capsuleTransform.TransformPoint(capsule.center);
+            float extent = Mathf.Max(0f, capsule.height * .5f * Mathf.Abs(capsuleTransform.lossyScale.y) - .08f);
+            anchor.y += Mathf.Clamp(hand.y - anchor.y, -extent, extent);
+            return true;
+        }
+
+        internal static bool ArmClear(Transform world, PlayerRig rig, Vector3 hand, Transform ignore = null)
+        {
+            if (!TryArmAnchor(rig, hand, out var anchor) || !SegmentClear(world, anchor, hand, ignore)) return false;
+
+            // Both rays can miss when their origins are in the same solid. A tiny endpoint
+            // probe rejects a hand inside a volumetric collider without padding the cave walls.
+            int count = Physics.OverlapSphereNonAlloc(hand, .004f, PointHits, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+                if (SolidWorld(PointHits[i], world, ignore)) return false;
+            return count < PointHits.Length;
+        }
+
+        internal static bool CanTouch(Transform world, PlayerRig rig, Vector3 hand, Vector3 contact,
+            Transform target, ref bool? clearArm)
+        {
+            if (world == null) return true;
+            clearArm ??= ArmClear(world, rig, hand);
+            return clearArm.Value && SegmentClear(world, hand, contact, target);
+        }
+    }
+
+    // Dungeon XR presentation, originally authored for the Ruins. Never moves a
+    // tracked Transform, Tool, Tip or collider.
+    internal static class RuinsHandPresentation
+    {
+        static readonly Collider[] Overlaps = new Collider[32];
+        const float Padding = .008f;
+        static readonly Vector3 GloveCenter = new Vector3(0f, 0f, .046f);
+        static readonly Vector3 GloveHalf = new Vector3(.064f, .048f, .103f);
+
+        // Floor 2 keeps its original shared reach path, including Desktop sweeps.
+        // Floors 1/3/4 get the additional safeguards only with the XR rig active.
+        internal static bool IsExtension(DungeonManager dungeon) =>
+            dungeon != null && dungeon.InDungeon && (dungeon.Level is 1 or 3 or 4) &&
+            PlayerRig.I != null && PlayerRig.I.IsXR;
+
+        internal static Transform World
+        {
+            get
+            {
+                var dungeon = DungeonManager.I;
+                return dungeon != null && dungeon.InDungeon && (dungeon.Level == 2 || IsExtension(dungeon))
+                    ? dungeon.WorldRoot : null;
+            }
+        }
+
+        internal static bool BoxClear(Transform world, Vector3 center, Vector3 half, Quaternion rotation)
+        {
+            if (world == null) return true;
+            int count = Physics.OverlapBoxNonAlloc(center, half + Vector3.one * Padding, Overlaps, rotation,
+                ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+                if (FloorOneReach.SolidWorld(Overlaps[i], world, null)) return false;
+            return count < Overlaps.Length;
+        }
+
+        internal static bool Resolve(Transform world, PlayerRig rig, Vector3 wrist, Quaternion wristRotation,
+            Tool tool, Vector3? supportWrist, Quaternion supportRotation, out Vector3 shift)
+        {
+            shift = Vector3.zero;
+            if (world == null) return true;
+            if (!FloorOneReach.TryArmAnchor(rig, wrist, out var anchor)) return false;
+            var supportAnchor = anchor;
+            if (supportWrist.HasValue && !FloorOneReach.TryArmAnchor(rig, supportWrist.Value, out supportAnchor))
+                return false;
+
+            Vector3 toolCenter = default, toolHalf = default;
+            Quaternion toolRotation = Quaternion.identity;
+            bool toolBounds = tool != null && tool.GetRuinsBounds(out toolCenter, out toolHalf, out toolRotation);
+            bool Clear(Vector3 offset)
+            {
+                var palm = wrist + offset;
+                if (!FloorOneReach.SegmentClear(world, anchor, palm, null) ||
+                    !BoxClear(world, palm + wristRotation * GloveCenter, GloveHalf, wristRotation)) return false;
+                if (supportWrist.HasValue)
+                {
+                    var second = supportWrist.Value + offset;
+                    if (!FloorOneReach.SegmentClear(world, supportAnchor, second, null) ||
+                        !BoxClear(world, second + supportRotation * GloveCenter, GloveHalf, supportRotation)) return false;
+                }
+                return !toolBounds || BoxClear(world, toolCenter + offset, toolHalf, toolRotation);
+            }
+
+            // In clear air, keep the exact original render pose.
+            if (Clear(Vector3.zero)) return true;
+
+            var body = anchor - wrist;
+            var back = body.sqrMagnitude > .0001f ? body.normalized : -(wristRotation * Vector3.forward);
+            // Find a genuinely clear pose on the capsule side before approaching the wall.
+            // A long net or a corner can leave no safe position; hide instead of drawing in solid rock.
+            Vector3 safe = body;
+            if (!Clear(safe))
+            {
+                safe = body + back * .24f;
+                if (!Clear(safe))
+                {
+                    safe = body + back * .48f;
+                    if (!Clear(safe))
+                    {
+                        shift = body;
+                        return false;
+                    }
+                }
+            }
+
+            Vector3 blocked = Vector3.zero;
+            for (int i = 0; i < 7; i++)
+            {
+                var middle = (safe + blocked) * .5f;
+                if (Clear(middle)) safe = middle;
+                else blocked = middle;
+            }
+            shift = safe;
+            return true;
         }
     }
 }

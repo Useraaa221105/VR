@@ -366,8 +366,8 @@ namespace Podz
             var wellPos=RoomCenter(6)+new Vector3(0,0,-1.8f);OvergrownRuins.Reserve(wellPos);
             HealPickup.Create(_root,wellPos,25,HealKind.Well,2);
             var vines=Hazard.Create(_root,RoomCenter(1)+new Vector3(-2.7f,0,2.0f),"лозы",new Color(.38f,.47f,.19f),1,Dmg.TrapVines,Status.Slowed);vines.RuinsVisual(0);
-            var collapsePos=RoomCenter(5)+new Vector3(2.3f,0,-1.9f);var collapse=Hazard.Create(_root,collapsePos,"камнепад",new Color(.65f,.58f,.40f),1.1f,Dmg.TrapRockfall);
-            if(Physics.Raycast(collapsePos+Vector3.up,Vector3.up,out var roof,8,~0,QueryTriggerInteraction.Ignore))collapse.RuinsVisual(roof.point.y-collapsePos.y);
+            var collapsePos = RoomCenter(5) + new Vector3(2.3f,0,-1.9f);
+            RuinsCollapseTrap.Create(_root, collapsePos, RoomCenter(5));
             var platePos=RoomCenter(2)+new Vector3(-6.4f,0,-1.8f);var darts=Hazard.Create(_root,platePos,"дротики",new Color(.62f,.51f,.30f),.8f,Dmg.TrapDarts);darts.RuinsVisual(0);
             if (!darts.UsesSavedVisual) OvergrownRuins.DartWallVisual(_root,RoomCenter(2)+new Vector3(-7.87f,0,-1.8f));
             ElixirsOnFloor = 0;
@@ -1092,7 +1092,7 @@ namespace Podz
             long memBefore = GC.GetTotalMemory(false);
             yield return Resources.UnloadUnusedAssets();
             GC.Collect();
-            long memAfter = GC.GetTotalMemory(true);
+            long memAfter = GC.GetTotalMemory(false);
             Debug.Log($"[Cleanup] этаж выгружен: было монстров {before}, в реестре {MonsterRegistry.AliveCount}, в кеше {MonsterRegistry.CacheCount}, " +
                       $"подписчиков MonsterDied {GameEvents.MonsterDiedSubscribers}, PlayerDied {GameEvents.PlayerDiedSubscribers}, " +
                       $"память {memBefore / 1048576f:0.0} → {memAfter / 1048576f:0.0} МБ. {MonsterRegistry.Audit()}");

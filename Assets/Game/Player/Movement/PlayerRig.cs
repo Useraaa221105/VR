@@ -46,6 +46,7 @@ namespace Podz
         [SerializeField] CharacterController _cc;
         float _yaw, _pitch, _vy;
         bool _deskCrouch, _modeSet;
+        VrRig _vrRig;
         bool _snapReady = true;
         Vector3 _lastHead;
 
@@ -182,6 +183,9 @@ namespace Podz
         public bool ShieldRaisedTowards(Vector3 source)
         {
             if (!Tools.TryGetValue(ToolType.Shield, out var s) || s.Holder == null) return false;
+            if (DungeonManager.I is { Level: 4 } dungeon && RuinsHandPresentation.IsExtension(dungeon) &&
+                !s.Holder.RuinsContactAllowed(s.transform.position, s.transform))
+                return false;
             var toSrc = (source - s.transform.position).normalized;
             return Vector3.Dot(s.transform.forward, toSrc) > 0.55f;
         }
@@ -194,10 +198,11 @@ namespace Podz
             {
                 IsXR = xr; _modeSet = true;
                 Left.SetMode(xr); Right.SetMode(xr);
-                if (xr) { XRIn.SetFloorOrigin(); VrRig.Attach(this); Capture(false); }
+                if (xr) { XRIn.SetFloorOrigin(); _vrRig = VrRig.Attach(this); Capture(false); }
                 else
                 {
                     VrRig.Detach(this);
+                    _vrRig = null;
                     if (_cc.transform.localPosition.sqrMagnitude > .0001f)
                         PlaceBody(Feet);
                     Capture(true);
@@ -223,16 +228,14 @@ namespace Podz
             UpdateXRHead();
             Left.UpdatePose();
             Right.UpdatePose();
+            if (RuinsHandPresentation.World == null) return;
+            if (Avatar != null) Avatar.RefreshRuinsHandsForRender();
+            else { Left.RefreshRuinsFallback(); Right.RefreshRuinsFallback(); }
         }
 
         void UpdateXRHead()
         {
-            HasValidHeadPose = XRIn.HeadPose(out var p, out var r);
-            if (HasValidHeadPose)
-            {
-                Cam.transform.localPosition = p;
-                Cam.transform.localRotation = r;
-            }
+            HasValidHeadPose = _vrRig != null && _vrRig.RefreshHeadPose();
         }
 
         void UpdateDesktopLook()

@@ -33,6 +33,9 @@ namespace Podz
         const float SporeRange = 1f, SporeDelay = 3f, SporeWindup = .9f;
         GameObject _sporeWarning;
         Transform[] _sporeMotes;
+        internal float SporeChargeVisual => _sporeWarning != null && _sporeWarning.activeInHierarchy
+            ? Mathf.InverseLerp(SporeDelay - SporeWindup, SporeDelay, _near)
+            : 0f;
 
         protected override void Build()
         {
@@ -54,9 +57,13 @@ namespace Podz
             _escapeBias = Random.Range(-80f, 80f); _zigSign = Random.value < .5f ? -1f : 1f;
         }
 
+        // Full-stick / keyboard crouch is 1.8 m/s in both input modes. Allow a small
+        // measured-head-speed margin, but keep fast physical VR movement audible.
+        const float QuietCrouchSpeed = 1.95f;
+
         bool Detects()
         {
-            float range = (P.Crouched && P.Speed < 1.3f) ? 2f : 5f; // присел и идёшь медленно — заметит только с 2 м
+            float range = P.Crouched && P.Speed <= QuietCrouchSpeed ? 2f : 5f;
             return DistToPlayer < range && CanSeePlayer(range);
         }
 

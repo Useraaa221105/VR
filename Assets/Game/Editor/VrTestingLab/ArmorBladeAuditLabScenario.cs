@@ -161,6 +161,34 @@ namespace Podz.EditorLab
                 return null;
             }
 
+            bool TryArmorEvasionPosition(LivingArmor enemy, Vector3 start, out Vector3 chosen, out string why)
+            {
+                chosen = default;
+                why = "";
+                // Keep the intended real sidestep (>0.45m at the strike), but select a test
+                // mark by today's room. Do not prescribe a mark inside a pillar or through a wall.
+                var candidates = new[] { -.84f, 1f, -.72f, .84f, -1.02f, .72f };
+                var depths = new[] { 1.22f, 1.35f, 1.12f };
+                float best = float.PositiveInfinity;
+                foreach (float x in candidates)
+                {
+                    if (Mathf.Sign(x) * (x - start.x) < .57f) continue;
+                    foreach (float z in depths)
+                    {
+                        var local = new Vector3(x, 0f, z);
+                        var blocked = ArmorProbeObstruction(enemy, local);
+                        if (blocked != null)
+                        {
+                            if (string.IsNullOrEmpty(why)) why = blocked;
+                            continue;
+                        }
+                        float cost = Flat(local - start).sqrMagnitude + Mathf.Abs(z - 1.22f) * .32f;
+                        if (cost < best) { best = cost; chosen = local; }
+                    }
+                }
+                return !float.IsPositiveInfinity(best);
+            }
+
             bool ArmorProbeRallyPoint(LivingArmor enemy, out Vector3 chosen)
             {
                 chosen = default;
@@ -215,9 +243,12 @@ namespace Podz.EditorLab
                 bool rallyAvailable = false;
                 Vector3 rally = default;
                 int spaceRetries = 0;
-                while (FortressLive && enemy != null && !enemy.Dead && attempts < 10 &&
+                int firstProbeFrame = Time.frameCount;
+                while (FortressLive && enemy != null && !enemy.Dead && attempts < 14 &&
+                       Time.frameCount - firstProbeFrame < 7200 &&
                        Time.realtimeSinceStartup < deadline && (counts[0] < 3 || counts[1] < 3))
                 {
+                    if (rallyAvailable && Flat(P.Feet - rally).magnitude <= .22f) rallyAvailable = false;
                     var state = enemy.State;
                     if (state == "Замах")
                     {
@@ -236,21 +267,28 @@ namespace Podz.EditorLab
                                 };
                                 probe.desired = ArmorProbePosition(over, probe.plan);
                                 probe.localAtStart = enemy.transform.InverseTransformPoint(P.Feet);
-                                if (over && probe.plan != 1 && counts[key] < 3)
+                                if (rallyAvailable)
                                 {
-                                    var blocked = ArmorProbeObstruction(enemy, probe.desired);
-                                    if (probe.plan == 2 && blocked != null)
+                                    // Retreat may span an intervening sweep; do not abandon the
+                                    // collision-checked rally just because a new tell appeared.
+                                    probe.skipForSpace = true;
+                                    probe.approach = "continuing real-stick rally to " + rally.ToString("F3");
+                                }
+                                else if ((over && probe.plan != 1 || !over && probe.plan == 2) && counts[key] < 3)
+                                {
+                                    string blocked;
+                                    if (over && probe.plan == 2)
                                     {
-                                        var right = new Vector3(1.00f, 0f, 1.22f);
-                                        var rightBlocked = ArmorProbeObstruction(enemy, right);
-                                        if (rightBlocked == null)
+                                        if (TryArmorEvasionPosition(enemy, probe.localAtStart, out var clear, out blocked))
                                         {
-                                            probe.desired = right;
-                                            probe.approach = "right sidestep; previous left mark blocked: " + blocked;
+                                            probe.desired = clear;
+                                            probe.approach = "capsule-clear lateral mark " + clear.ToString("F3");
                                             blocked = null;
                                         }
-                                        else blocked = "left: " + blocked + " | right: " + rightBlocked;
+                                        else if (string.IsNullOrEmpty(blocked))
+                                            blocked = "no reachable lateral mark with the required displacement";
                                     }
+                                    else blocked = ArmorProbeObstruction(enemy, probe.desired);
                                     if (blocked != null)
                                     {
                                         probe.skipForSpace = true;
@@ -261,8 +299,7 @@ namespace Podz.EditorLab
                                                   $"real-stick open-room rally={(rallyAvailable ? rally.ToString("F3") : "no clear rally")}");
                                     }
                                 }
-                                if (!probe.skipForSpace) rallyAvailable = false;
-                                attempts++;
+                                if (!probe.skipForSpace || !rallyAvailable) attempts++;
                             }
                         }
                         if (probe != null)
@@ -395,7 +432,13 @@ namespace Podz.EditorLab
                                 pass = pass && sideways >= .45f && probe.liveStickFrames >= 5 && probe.minimumActiveGap > .025f;
                                 overheadEvasion = pass;
                             }
-                            check(probe.Name, pass, $"{probe.Detail}; signedSideStep={sideways:F3}m");
+                            float backStep = witness.z - probe.localAtStart.z;
+                            if (!probe.overhead && probe.plan == 2)
+                            {
+                                pass = pass && backStep >= .45f && probe.liveStickFrames >= 5 &&
+                                    probe.minimumActiveGap > .025f;
+                            }
+                            check(probe.Name, pass, $"{probe.Detail}; signedSideStep={sideways:F3}m; measuredBackStep={backStep:F3}m");
                             if (probe.plan == 2 && pass) Shot("armor-" + probe.Type + "-completed-dodge-window");
                         }
                         probe = null;
@@ -466,7 +509,9 @@ namespace Podz.EditorLab
                 check("armor-edge-route", reached && FortressLive,
                     $"room={targetRoom}; target={target.Id}; all progress via real simulated controls");
                 if (!reached || !FortressLive) yield break;
-                yield return ArmorBladeProbeTarget(target, Time.realtimeSinceStartup + 66f);
+                // The physical attack remains on its original simulated timer. Give the
+                // Editor wall clock headroom for a collision-checked rally and a third tell.
+                yield return ArmorBladeProbeTarget(target, Time.realtimeSinceStartup + 215f);
             }
         }
     }

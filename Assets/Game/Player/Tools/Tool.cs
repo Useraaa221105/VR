@@ -52,6 +52,16 @@ namespace Podz
         [SerializeField] Color[] _baseColors;
         bool _greyed, _restoreAuthoredMaterials;
 
+        Bounds _ruinsBounds;
+        bool _ruinsBoundsReady, _ruinsHasBounds;
+        GameObject _ruinsProxy;
+        MeshRenderer[] _ruinsProxyParts;
+        bool[] _ruinsOriginalHidden;
+        MaterialPropertyBlock _ruinsMaterialBlock;
+        bool _ruinsOverride, _ruinsProxyComplete;
+        internal Vector3 RuinsRenderOffset { get; private set; }
+        internal bool RuinsRenderVisible { get; private set; } = true;
+
         readonly Vector3[] _bufPos = new Vector3[10];
         readonly float[] _bufT = new float[10];
         int _bi;
@@ -103,6 +113,7 @@ namespace Podz
         {
             _worldTools.Remove(this);
             _all.Remove(this);
+            if (_ruinsProxy != null) Destroy(_ruinsProxy);
             if (Holder != null) Holder.ClearIfHolding(this);
         }
 
@@ -225,6 +236,7 @@ namespace Podz
         public void Release(HandController hand, Vector3 v)
         {
             Holder = null;
+            RestoreRuinsPresentation();
             ResetHitTracking();
             var player = PlayerRig.I;
             if (ToolRules.IsKitchenTool(Type) || (player != null && !player.IsXR))
@@ -232,7 +244,8 @@ namespace Podz
                 ReturnHome();
                 return;
             }
-            if (Home != null && Vector3.Distance(transform.position, Home.position) < HolsterReturnRadius)
+            if ((hand != null && !hand.RuinsContactAllowed(Tip != null ? Tip.position : transform.position, transform)) ||
+                (Home != null && Vector3.Distance(transform.position, Home.position) < HolsterReturnRadius))
             {
                 ReturnHome();
                 InteractionFeedback.Emit(Home.position, hand);
@@ -291,6 +304,7 @@ namespace Podz
 
         public void ReturnHome()
         {
+            RestoreRuinsPresentation();
             StopDrop();
             ResetHitTracking();
             if (Holder != null) { var h = Holder; Holder = null; h.ClearIfHolding(this); }
@@ -330,6 +344,136 @@ namespace Podz
             }
         }
 
+        internal bool GetRuinsBounds(out Vector3 center, out Vector3 half, out Quaternion rotation)
+        {
+            if (!_ruinsBoundsReady)
+            {
+                _ruinsBoundsReady = true;
+                var inverse = transform.worldToLocalMatrix;
+                if (_rends != null)
+                foreach (var renderer in _rends)
+                {
+                    if (renderer == null) continue;
+                    var m = inverse * renderer.localToWorldMatrix;
+                    var b = renderer.localBounds;
+                    // Including the raw grip origin prevents a disconnected far-side render box.
+                    _ruinsHasBounds = true;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        var e = b.extents;
+                        var p = b.center + new Vector3((i & 1) == 0 ? -e.x : e.x,
+                            (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z);
+                        _ruinsBounds.Encapsulate(m.MultiplyPoint3x4(p));
+                    }
+                }
+                if (!_ruinsHasBounds && TryGetComponent<BoxCollider>(out var box))
+                {
+                    _ruinsBounds = new Bounds(box.center, box.size);
+                    _ruinsBounds.Encapsulate(Vector3.zero);
+                    _ruinsHasBounds = true;
+                }
+            }
+
+            center = transform.TransformPoint(_ruinsBounds.center);
+            var scale = transform.lossyScale;
+            half = Vector3.Max(Vector3.one * .004f, Vector3.Scale(_ruinsBounds.extents,
+                new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z))));
+            rotation = transform.rotation;
+            return _ruinsHasBounds;
+        }
+
+        void BuildRuinsProxy()
+        {
+            if (_ruinsProxy != null || _rends == null || _rends.Length == 0) return;
+            _ruinsProxy = new GameObject("Ruins tool render only: " + Type);
+            _ruinsProxy.SetActive(false);
+            // Do not parent to the raw hand. BeforeRender may receive a newer tracking pose.
+            if (PlayerRig.I != null) _ruinsProxy.transform.SetParent(PlayerRig.I.transform, false);
+            _ruinsProxyParts = new MeshRenderer[_rends.Length];
+            _ruinsMaterialBlock = new MaterialPropertyBlock();
+            _ruinsProxyComplete = true;
+            for (int i = 0; i < _rends.Length; i++)
+            {
+                var source = _rends[i];
+                if (source == null) continue;
+                if (!(source is MeshRenderer meshRenderer) || !source.TryGetComponent<MeshFilter>(out var filter) ||
+                    filter.sharedMesh == null)
+                {
+                    _ruinsProxyComplete = false;
+                    continue;
+                }
+                var piece = new GameObject(source.name);
+                piece.transform.SetParent(_ruinsProxy.transform, false);
+                piece.AddComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
+                var copy = piece.AddComponent<MeshRenderer>();
+                copy.sharedMaterials = source.sharedMaterials;
+                copy.shadowCastingMode = source.shadowCastingMode;
+                copy.receiveShadows = source.receiveShadows;
+                copy.lightProbeUsage = source.lightProbeUsage;
+                copy.reflectionProbeUsage = source.reflectionProbeUsage;
+                copy.probeAnchor = source.probeAnchor;
+                copy.renderingLayerMask = source.renderingLayerMask;
+                copy.motionVectorGenerationMode = source.motionVectorGenerationMode;
+                copy.sortingLayerID = source.sortingLayerID;
+                copy.sortingOrder = source.sortingOrder;
+                _ruinsProxyParts[i] = copy;
+            }
+        }
+
+        internal void SetRuinsPresentation(Vector3 offset, bool visible)
+        {
+            if (visible && offset.sqrMagnitude < .0000001f)
+            {
+                RestoreRuinsPresentation();
+                return;
+            }
+            RuinsRenderOffset = offset;
+            if (_rends == null || _rends.Length == 0) { RuinsRenderVisible = false; return; }
+            if (visible) BuildRuinsProxy();
+            if (!_ruinsOverride)
+            {
+                _ruinsOverride = true;
+                _ruinsOriginalHidden ??= new bool[_rends.Length];
+                for (int i = 0; i < _rends.Length; i++)
+                    if (_rends[i] != null) _ruinsOriginalHidden[i] = _rends[i].forceRenderingOff;
+            }
+
+            var renderProxy = visible && _ruinsProxyComplete && _ruinsProxy != null;
+            RuinsRenderVisible = renderProxy;
+            if (_ruinsProxy != null && _ruinsProxy.activeSelf != renderProxy) _ruinsProxy.SetActive(renderProxy);
+            var rootScale = _ruinsProxy != null ? _ruinsProxy.transform.lossyScale : Vector3.one;
+            for (int i = 0; i < _rends.Length; i++)
+            {
+                var source = _rends[i];
+                if (source == null) continue;
+                source.forceRenderingOff = true;
+                if (!renderProxy || _ruinsProxyParts[i] == null) continue;
+                var copy = _ruinsProxyParts[i];
+                var t = source.transform;
+                var scale = t.lossyScale;
+                copy.transform.SetPositionAndRotation(t.position + offset, t.rotation);
+                copy.transform.localScale = new Vector3(scale.x / rootScale.x, scale.y / rootScale.y, scale.z / rootScale.z);
+                copy.gameObject.layer = source.gameObject.layer;
+                copy.enabled = source.enabled && source.gameObject.activeInHierarchy && !_ruinsOriginalHidden[i];
+                source.GetPropertyBlock(_ruinsMaterialBlock);
+                copy.SetPropertyBlock(_ruinsMaterialBlock);
+                _ruinsMaterialBlock.Clear();
+            }
+        }
+
+        void RestoreRuinsPresentation()
+        {
+            RuinsRenderOffset = Vector3.zero;
+            RuinsRenderVisible = true;
+            if (!_ruinsOverride) return;
+            _ruinsOverride = false;
+            if (_ruinsProxy != null) _ruinsProxy.SetActive(false);
+            for (int i = 0; i < _rends.Length; i++)
+                if (_rends[i] != null) _rends[i].forceRenderingOff = _ruinsOriginalHidden[i];
+        }
+
+        void OnDisable() => RestoreRuinsPresentation();
+
         internal void ResetHitTracking()
         {
             _hasLast = false;
@@ -341,6 +485,8 @@ namespace Podz
 
         void LateUpdate()
         {
+            if (_ruinsOverride && (Holder == null || PlayerRig.I?.IsXR != true || RuinsHandPresentation.World == null))
+                RestoreRuinsPresentation();
             if (Holder == null || !Holder.TrackingAvailable || Tip == null || Type == ToolType.Shield ||
                 ToolRules.HuntActionsBlocked || DebugOverlay.VrMenuOpen || (Fader.I != null && Fader.I.Busy))
             {
@@ -386,13 +532,16 @@ namespace Podz
             int sweeps = moving ? Physics.SphereCastNonAlloc(previousTip, _castR, d / dist,
                 _castBuf, dist, ~0, QueryTriggerInteraction.Collide) : 0;
             int overlaps = Physics.OverlapSphereNonAlloc(tip, _castR, _overBuf, ~0, QueryTriggerInteraction.Collide);
+            var reachWorld = FloorOneReach.World;
+            bool? clearArm = null;
             for (int i = 0; i < sweeps; i++)
             {
                 var hit = _castBuf[i];
-                Consider(hit.collider, hit.point == Vector3.zero ? tip : hit.point, previousTip, tip, sweeps, overlaps);
+                Consider(hit.collider, hit.point == Vector3.zero ? tip : hit.point, previousTip, tip, sweeps, overlaps,
+                    reachWorld, ref clearArm);
             }
             for (int i = 0; i < overlaps; i++)
-                Consider(_overBuf[i], tip, previousTip, tip, sweeps, overlaps, frame == null || moving);
+                Consider(_overBuf[i], tip, previousTip, tip, sweeps, overlaps, reachWorld, ref clearArm, frame == null || moving);
 
             var tmp = _contactPrev; _contactPrev = _contactNow; _contactNow = tmp;
             _lastTip = sample;
@@ -409,7 +558,8 @@ namespace Podz
             return false;
         }
 
-        void Consider(Collider col, Vector3 point, Vector3 previousTip, Vector3 tip, int sweeps, int overlaps, bool allowHit = true)
+        void Consider(Collider col, Vector3 point, Vector3 previousTip, Vector3 tip, int sweeps, int overlaps,
+            Transform reachWorld, ref bool? clearArm, bool allowHit = true)
         {
             if (col == null) return;
             var t = col.transform;
@@ -419,16 +569,47 @@ namespace Podz
             if (target == null) return;
             if (Type == ToolType.Net && target is HitZone zone && zone.Owner is Mushroom mushroom)
             {
-                if (allowHit && _contactNow.Add(mushroom.GetHashCode())) TryCatchMushroom(mushroom, previousTip, tip);
+                if (allowHit && _contactNow.Add(mushroom.GetHashCode()))
+                    TryCatchMushroom(mushroom, previousTip, tip, reachWorld, ref clearArm);
                 return;
             }
             if (Type == ToolType.Cleaver && target is HitZone neck && neck.Zone == Zone.Neck &&
                 neck.Owner is Basilisk basilisk && BroadNeckContact(col, basilisk, _castBuf, sweeps, _overBuf, overlaps)) return;
             int id = ((Component)target).GetHashCode();
             if (_contactNow.Contains(id)) return;
+            if (!allowHit || _contactPrev.Contains(id) ||
+                (_cooldown.TryGetValue(id, out var last) && Time.time - last < 0.25f))
+            {
+                _contactNow.Add(id);
+                return; // касание продолжается — это не новый удар
+            }
+            // An overlap's point is the tip, not necessarily the victim's surface.
+            // Check the actual contact before registering a hit or starting the cooldown.
+            if (reachWorld != null && target is HitZone contact && contact.Owner != null)
+            {
+                var surface = col.ClosestPoint(point);
+                if (Holder == null || !FloorOneReach.CanTouch(reachWorld, PlayerRig.I, Holder.transform.position,
+                        surface, contact.Owner.transform, ref clearArm))
+                    return;
+                // At a thin wall the prior swept tip can be on the wrong side, even when
+                // the current wrist and contact are clear. Keep raw samples; reject only that hit.
+                if (RuinsHandPresentation.World != null &&
+                    !FloorOneReach.SegmentClear(reachWorld, previousTip, surface, contact.Owner.transform))
+                    return;
+            }
+            else if (reachWorld != null && target is Component worldTarget &&
+                     worldTarget.transform.IsChildOf(reachWorld) &&
+                     RuinsHandPresentation.IsExtension(DungeonManager.I))
+            {
+                // Authored targets such as fortress chests and training armor are not
+                // monster HitZones. Ignore just that target; still block solid masonry.
+                var surface = col.ClosestPoint(point);
+                if (Holder == null || !FloorOneReach.CanTouch(reachWorld, PlayerRig.I, Holder.transform.position,
+                        surface, worldTarget.transform, ref clearArm) ||
+                    !FloorOneReach.SegmentClear(reachWorld, previousTip, surface, worldTarget.transform))
+                    return;
+            }
             _contactNow.Add(id);
-            if (!allowHit || _contactPrev.Contains(id)) return; // касание продолжается — это не новый удар
-            if (_cooldown.TryGetValue(id, out var last) && Time.time - last < 0.25f) return;
             _cooldown[id] = Time.time;
 
             var h = new HitInfo
@@ -448,7 +629,8 @@ namespace Podz
             target.OnToolHit(h);
         }
 
-        void TryCatchMushroom(Mushroom mushroom, Vector3 previousTip, Vector3 tip)
+        void TryCatchMushroom(Mushroom mushroom, Vector3 previousTip, Vector3 tip,
+            Transform reachWorld, ref bool? clearArm)
         {
             var cap = mushroom.CaptureCap;
             if (mushroom.Dead || cap == null || !cap.enabled || (tip - previousTip).sqrMagnitude <= .000001f) return;
@@ -467,7 +649,16 @@ namespace Podz
             }
 
             var opening = Vector3.Lerp(previousTip, tip, previousHeight / (previousHeight - height));
-            if (Holder != null && Tools.InDungeon && Rays.Blocked(Holder.transform.position, opening, transform))
+            var holder = Holder;
+            bool floorOneBlocked = reachWorld != null &&
+                (holder == null ||
+                 !FloorOneReach.CanTouch(reachWorld, PlayerRig.I, holder.transform.position,
+                     cap.ClosestPoint(opening), mushroom.transform, ref clearArm) ||
+                 !FloorOneReach.SegmentClear(reachWorld, holder.transform.position, opening, mushroom.transform));
+            if (floorOneBlocked ||
+                (reachWorld != null && RuinsHandPresentation.IsExtension(DungeonManager.I) &&
+                 !FloorOneReach.SegmentClear(reachWorld, previousTip, opening, mushroom.transform)) ||
+                (holder != null && Tools.InDungeon && Rays.Blocked(holder.transform.position, opening, transform)))
             {
                 mushroom.TraceNet("environment-blocked", TipVelocity);
                 return;

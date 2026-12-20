@@ -9,6 +9,9 @@ namespace Podz
         [SerializeField] GameObject _leavesGo, _rootGo;
         HandController _leafHand;
         const float LeafPullHeight = .25f;
+        public const float RootPullHeight = .18f;
+        const float RootGripMaxTravel = .52f;
+        static readonly Vector3 RootReadyLocalPosition = new Vector3(0f, .15f, 0f);
         internal BoxCollider CutZone { get; private set; }
         public const float HoldTime = 3f;   // пункт 12: окно — 3 с держишь листья до среза
         [SerializeField, Min(0)] float holdTime = HoldTime;
@@ -162,9 +165,50 @@ namespace Podz
                 case "Срезана":
                     Window();
                     WindowTimer(wiltTime - StateTime, wiltTime);
-                    if (StateTime > wiltTime) Ruin(ControlHints.ForMode("Корень завял. Срезал листья — сразу схвати корень (E).", "Корень завял. После среза сразу схвати его кнопкой Grip."));
+                    if (StateTime >= wiltTime) ExpireRoot();
+                    else if (IsXR && _root.Held) TickRootPull();
                     break;
             }
+        }
+
+        static string RootPrompt => ControlHints.ForMode("E — схвати корень, Q — вытяни.", "Зажми Grip и подними руку на 18 см.");
+
+        void SetRootLift(float lift)
+        {
+            var rootTransform = _rootGo.transform;
+            rootTransform.localPosition = RootReadyLocalPosition +
+                rootTransform.parent.InverseTransformVector(Vector3.up * lift);
+        }
+
+        void TickRootPull()
+        {
+            var wrist = _root.HoldPosition;
+            var anchor = _rootGo.transform.parent.TransformPoint(RootReadyLocalPosition);
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            if (_root.PullDistance > RootGripMaxTravel || (world != null &&
+                (!FloorOneReach.ArmClear(world, P, wrist, transform) ||
+                 !FloorOneReach.SegmentClear(world, anchor, wrist, transform))))
+            {
+                _root.ForceDrop();
+                SetRootLift(0f);
+                Hints.Show("Рука слишком далеко или за преградой. Отпусти Grip и возьми корень снова.", HintPri.Action);
+                return;
+            }
+
+            var rise = Mathf.Clamp(_root.PullUp, 0f, RootPullHeight);
+            SetRootLift(rise);
+            if (rise >= RootPullHeight) FinishRootPull();
+        }
+
+        void FinishRootPull()
+        {
+            Capture(ItemId.MandrakeRoot);
+        }
+
+        void ExpireRoot()
+        {
+            _root.ForceDrop();
+            Ruin("Корень завял. После среза сразу возьми и вытяни его.");
         }
 
         public override HuntStep Hunt()
@@ -172,7 +216,10 @@ namespace Podz
             switch (State)
             {
                 case "Схвачена": return HuntStep.Of(3, 4, $"Держишь! Срежь основание листьев тесаком — {Rmb}!", CutZone.transform, true);
-                case "Срезана": return HuntStep.Of(4, 4, $"Срезано! {GrabCmd} — вытяни корень!", _rootGo.transform, true, true);
+                case "Срезана":
+                    return HuntStep.Of(4, 4, _root.Held
+                        ? ControlHints.ForMode("Держишь корень! Q — вытяни.", "Держишь! Не отпуская Grip, подними руку.")
+                        : RootPrompt, _rootGo.transform, true, true);
                 default: return HuntStep.Of(2, 4, $"Подойди тихо ({CrouchCmd}) и {(IsXR ? "схвати листья рукой" : "ЖМИ E — схвати листья")}", _leavesGo.transform, DistToPlayer < 2f);
             }
         }
@@ -207,13 +254,23 @@ namespace Podz
             }
             else if (p == _root && State == "Срезана")
             {
-                if (StateTime < wiltTime) Capture(ItemId.MandrakeRoot);
-                else Ruin("Корень завял — хватай его сразу после среза");
+                if (StateTime >= wiltTime) { ExpireRoot(); return; }
+                Hints.Show(ControlHints.ForMode("Держишь корень! Q — вытяни.",
+                    "Держишь корень! Не отпуская Grip, подними руку на 18 см."), HintPri.Window);
             }
         }
 
         public override void OnGrabRelease(MonsterGrabPoint p, HandController hand, bool pulled)
         {
+            if (p == _root && State == "Срезана")
+            {
+                if (StateTime >= wiltTime) { ExpireRoot(); return; }
+                // Desktop Q dispatches the existing upward pull action. In VR only a
+                // measured lift while the grip is held can extract the rooted object.
+                if (!IsXR && pulled) FinishRootPull();
+                else SetRootLift(0f);
+                return;
+            }
             if (p != _leaves || State != "Схвачена") return;
             _leafHand = null;
             if (pulled) { Scream(pulledCryDamage); Ruin(ControlHints.ForMode("Выдернул рано. Сначала срежь листья тесаком (3).", "Выдернул рано. Удерживай листья и срежь их тесаком.")); }
@@ -245,12 +302,12 @@ namespace Podz
                 _leafHand = null;
                 CutZone.enabled = false;
                 _leavesGo.SetActive(false);
-                _rootGo.transform.localPosition = new Vector3(0, 0.15f, 0);
+                SetRootLift(0f);
                 _rootGo.GetComponent<Renderer>().enabled = true;
                 _rootGo.GetComponent<Collider>().enabled = true;
                 _root.Active = true;
                 SetState("Срезана");
-                ReportHuntHit(h, "mandrake-cut", IsXR ? "Срезано! Вытяни корень рукой" : "Срезано! Вытяни корень · E", true);
+                ReportHuntHit(h, "mandrake-cut", RootPrompt, true);
             }
             else if (h.IsHuntingTool && h.Speed >= 1f) RuinFromHit(h, "wrong-tool", "Мандрагора испорчена. Листья срезают тесаком");
         }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Video;
+using UnityEngine.Rendering;
 
 namespace Podz
 {
@@ -51,6 +52,20 @@ namespace Podz
         Material storyImage;
         VideoPlayer storyVideo;
         RenderTexture storyTarget;
+        TextMesh storyVideoHint;
+        bool storyVideoRunning, storyVideoFinished;
+        float storyGazeTime, storyAwayTime;
+        readonly List<Renderer> storyNearOccluders=new List<Renderer>();
+        readonly HashSet<Renderer> storyPackOccluders=new HashSet<Renderer>();
+        BackpackView storyBackpack;
+        Transform storyPackVisual;
+        readonly List<Renderer> storySuppressed=new List<Renderer>();
+        readonly Stack<Camera> storyRenderStack=new Stack<Camera>();
+        readonly HashSet<Renderer> storyClipCandidates=new HashSet<Renderer>();
+        readonly HashSet<Tool> storySeenTools=new HashSet<Tool>();
+        readonly Dictionary<Renderer,Tool> storyToolParts=new Dictionary<Renderer,Tool>();
+        readonly Plane[] storyClipMono=new Plane[6], storyClipLeft=new Plane[6], storyClipRight=new Plane[6];
+        bool storyVisibilitySubscribed;
         readonly Color buttonColor=new Color(.13f,.29f,.30f);
 
         void Awake()
@@ -62,6 +77,12 @@ namespace Podz
             GameEvents.MonsterDied+=MonsterResult;
             GameEvents.LootGained+=Loot;
         }
+
+        void OnEnable()
+        {
+            if(storyVideo!=null)BindStoryVisibility();
+        }
+        void OnDisable(){ReleaseStoryVisibility();}
 
         void OnDestroy()
         {
@@ -87,7 +108,20 @@ namespace Podz
             GameFlow.I.SaveNow();
         }
 
-        void OnApplicationPause(bool paused){if(paused && Stats!=null)GameFlow.I.SaveNow();}
+        void OnApplicationPause(bool paused)
+        {
+            if(!paused)return;
+            storyGazeTime=0f;
+            PauseStoryPlayback();
+            if(Stats!=null)GameFlow.I.SaveNow();
+        }
+
+        void OnApplicationFocus(bool focused)
+        {
+            if(focused)return;
+            storyGazeTime=0f;
+            PauseStoryPlayback();
+        }
         void OnApplicationQuit(){if(Stats!=null)GameFlow.I.SaveNow();}
         public void Visit(int level){var s=Stats;if(s!=null)s.floors|=1<<(level-1);}
         public void EndVisit(){fighting=false;fightSeconds=0;Close();}
@@ -281,12 +315,296 @@ namespace Podz
             storyVideo.sendFrameReadyEvents=true;
             storyVideo.frameReady+=StoryVideoFrameReady;
             storyVideo.errorReceived+=StoryVideoError;
-            storyVideo.Play();
+            storyVideo.loopPointReached+=StoryVideoEnded;
+            storyVideoHint=Prim.Text(panel,new Vector3(0,-.365f,-.020f),
+                "Посмотри на экран, чтобы начать",.027f,new Color(.64f,.92f,.84f));
+            BindStoryVisibility();
+            storyVideo.Prepare();
+        }
+
+        void BindStoryVisibility()
+        {
+            if(storyVisibilitySubscribed)return;
+            var rig=PlayerRig.I;
+            var world=DungeonManager.I?.WorldRoot;
+            if(rig==null || world==null || panel==null || panel.parent!=world)return;
+            var dragon=world.GetComponentInChildren<Dragon>();
+            if(dragon==null || !dragon.Victory || !dragon.Dead)return;
+
+            // Limit the presentation exception to the confirmed close occluders.
+            // Neither the statue nor the equipment is removed or otherwise changed.
+            var bones=dragon.GetComponentInChildren<ModelPlaytestBones>(true);
+            if(bones!=null && bones.Skull!=null)
+                foreach(var part in bones.Skull.GetComponentsInChildren<MeshRenderer>(true))
+                    if(part.name=="Batched surface" && part.sharedMaterial!=null &&
+                        part.sharedMaterial.name=="Dragon Stone")storyNearOccluders.Add(part);
+            if(rig.Avatar!=null)
+                foreach(var part in rig.Avatar.GetComponentsInChildren<MeshRenderer>(true))
+                    if(part.name=="Сложенный ворот экспедиционного плаща")storyNearOccluders.Add(part);
+            // AttachBackpack moves this one model under the actual bag, not the avatar.
+            // Never include the inventory list, the bag's collider or an unrelated item.
+            var packVisual=rig.Avatar!=null?rig.Avatar.packVisual:null;
+            var bag=BackpackView.I;
+            if(packVisual!=null && bag!=null && packVisual.parent==bag.transform &&
+                bag.transform.IsChildOf(rig.transform))
+            {
+                storyBackpack=bag;
+                storyPackVisual=packVisual;
+                foreach(var part in packVisual.GetComponentsInChildren<MeshRenderer>(true))
+                    if(storyPackOccluders.Add(part))storyNearOccluders.Add(part);
+            }
+            if(rig.Avatar!=null)
+            {
+                AddStoryArm(rig.Avatar.left);
+                AddStoryArm(rig.Avatar.right);
+            }
+            AddStoryHandProxy(rig.Left);
+            AddStoryHandProxy(rig.Right);
+            foreach(var tool in rig.Tools.Values)AddStoryTool(tool);
+            if(storyNearOccluders.Count==0)return;
+            RenderPipelineManager.beginCameraRendering+=BeforeStoryCamera;
+            RenderPipelineManager.endCameraRendering+=AfterStoryCamera;
+            storyVisibilitySubscribed=true;
+        }
+
+        void AddStoryArm(HunterAvatar.Hand arm)
+        {
+            if(arm==null)return;
+            AddStoryArt(arm.upper,null);
+            AddStoryArt(arm.elbow,null);
+            AddStoryArt(arm.lower,null);
+            AddStoryArt(arm.wrist,null);
+        }
+
+        void AddStoryHandProxy(HandController hand)
+        {
+            // Generated fallback only; do not enumerate a controller's grabbed items,
+            // interaction cues, pose drivers or gameplay children.
+            var proxy=hand!=null?hand.transform.Find("HandVis"):null;
+            var renderer=proxy!=null?proxy.GetComponent<Renderer>():null;
+            if(renderer!=null && storyClipCandidates.Add(renderer))storyNearOccluders.Add(renderer);
+        }
+
+        void AddStoryTool(Tool tool)
+        {
+            if(tool==null || !storySeenTools.Add(tool))return;
+            AddStoryArt(tool.transform,tool);
+        }
+
+        void AddStoryArt(Transform root,Tool tool)
+        {
+            if(root==null)return;
+            foreach(var part in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if(!(part is MeshRenderer) && !(part is SkinnedMeshRenderer))continue;
+                if(storyClipCandidates.Add(part))storyNearOccluders.Add(part);
+                if(tool!=null)storyToolParts[part]=tool;
+            }
+        }
+
+        static bool StoryCarriesTool(PlayerRig rig,Tool tool,Renderer part)
+        {
+            if(tool==null || !part.transform.IsChildOf(tool.transform))return false;
+            if(tool.IsHome && tool.Home.IsChildOf(rig.transform))return true;
+            return (rig.Left!=null && tool.Holder==rig.Left && rig.Left.HeldTool==tool) ||
+                (rig.Right!=null && tool.Holder==rig.Right && rig.Right.HeldTool==tool);
+        }
+
+        static Plane StorySide(Vector3 eye,Vector3 a,Vector3 b,Vector3 inside)
+        {
+            var plane=new Plane(eye,a,b);
+            if(!plane.GetSide(inside))plane.Flip();
+            return plane;
+        }
+
+        static void SetStoryClipPlanes(Plane[] planes,Camera camera,Transform card,Vector3 eye)
+        {
+            // These are the actual Quad's four projected sides, not sparse test rays.
+            // Truncate at the camera near plane and just in front of the video surface.
+            var a=card.TransformPoint(new Vector3(-.5f,-.5f,0));
+            var b=card.TransformPoint(new Vector3(.5f,-.5f,0));
+            var c=card.TransformPoint(new Vector3(.5f,.5f,0));
+            var d=card.TransformPoint(new Vector3(-.5f,.5f,0));
+            var inside=(eye+card.position)*.5f;
+            planes[0]=StorySide(eye,a,b,inside);
+            planes[1]=StorySide(eye,b,c,inside);
+            planes[2]=StorySide(eye,c,d,inside);
+            planes[3]=StorySide(eye,d,a,inside);
+            var forward=camera.transform.forward;
+            planes[4]=new Plane(forward,eye+forward*(camera.nearClipPlane+.001f));
+            planes[5]=new Plane(-card.forward,card.position-card.forward*.008f);
+        }
+
+        void BeforeStoryCamera(ScriptableRenderContext context,Camera camera)
+        {
+            RestoreStoryOccluders();
+            storyRenderStack.Push(camera);
+            SuppressStoryOccluders(camera);
+        }
+
+        void AfterStoryCamera(ScriptableRenderContext context,Camera camera)
+        {
+            RestoreStoryOccluders();
+            if(storyRenderStack.Count==0)return;
+            if(storyRenderStack.Peek()!=camera){storyRenderStack.Clear();return;}
+            storyRenderStack.Pop();
+            if(storyRenderStack.Count>0)SuppressStoryOccluders(storyRenderStack.Peek());
+        }
+
+        void SuppressStoryOccluders(Camera camera)
+        {
+            var rig=PlayerRig.I;
+            if(camera==null || rig==null || camera!=rig.Cam || (rig.IsXR && !rig.HasValidHeadPose) ||
+                storyVideo==null || panel==null || !panel.gameObject.activeInHierarchy)return;
+            var card=storyVideo.transform;
+            var view=camera.WorldToViewportPoint(card.position);
+            if(Vector3.Dot(card.forward,card.position-camera.transform.position)<=.03f ||
+                view.z<=camera.nearClipPlane || view.z>1.3f ||
+                view.x<=.10f || view.x>=.90f || view.y<=.10f || view.y>=.90f)return;
+
+            // Held equipment can legitimately change after the page opens. Learn only
+            // Tool components directly held by this rig; dropped/world actors are excluded below.
+            if(rig.Left!=null)AddStoryTool(rig.Left.HeldTool);
+            if(rig.Right!=null)AddStoryTool(rig.Right.HeldTool);
+            SetStoryClipPlanes(storyClipMono,camera,card,camera.transform.position);
+            bool stereo=camera.stereoEnabled;
+            if(stereo)
+            {
+                SetStoryClipPlanes(storyClipLeft,camera,card,
+                    camera.GetStereoViewMatrix(Camera.StereoscopicEye.Left).inverse.MultiplyPoint3x4(Vector3.zero));
+                SetStoryClipPlanes(storyClipRight,camera,card,
+                    camera.GetStereoViewMatrix(Camera.StereoscopicEye.Right).inverse.MultiplyPoint3x4(Vector3.zero));
+            }
+
+            bool packWorn=storyBackpack!=null && storyBackpack==BackpackView.I && !storyBackpack.IsHeld &&
+                storyPackVisual!=null && rig.Avatar!=null && rig.Avatar.packVisual==storyPackVisual &&
+                storyPackVisual.parent==storyBackpack.transform && storyBackpack.transform.IsChildOf(rig.transform);
+            foreach(var part in storyNearOccluders)
+            {
+                if(part==null || !part.enabled || part.forceRenderingOff || !part.gameObject.activeInHierarchy ||
+                    (camera.cullingMask & (1<<part.gameObject.layer))==0 ||
+                    (storyPackOccluders.Contains(part) && (!packWorn || !part.transform.IsChildOf(storyPackVisual))))continue;
+                bool toolPart=storyToolParts.TryGetValue(part,out var tool);
+                if(toolPart && !StoryCarriesTool(rig,tool,part))continue;
+                var bounds=part.bounds;
+                if((bounds.ClosestPoint(camera.transform.position)-camera.transform.position).sqrMagnitude>1.25f*1.25f)
+                    continue;
+                bool clipOnly=storyClipCandidates.Contains(part);
+                bool overlaps=clipOnly && (GeometryUtility.TestPlanesAABB(storyClipMono,bounds) ||
+                    (stereo && (GeometryUtility.TestPlanesAABB(storyClipLeft,bounds) ||
+                                GeometryUtility.TestPlanesAABB(storyClipRight,bounds))));
+                // Preserve the verified wider panel check for the statue, collar,
+                // backpack and previously covered worn shield. New pieces target only the video quadrilateral.
+                bool legacyPanelCheck=!clipOnly || (toolPart && tool.Type==ToolType.Shield && tool.IsHome);
+                for(int row=-2;row<=2 && !overlaps && legacyPanelCheck;row++)
+                    for(int column=-3;column<=3 && !overlaps;column++)
+                    {
+                        var point=panel.TransformPoint(new Vector3(column*.226f,row*.223f-.008f,-.020f));
+                        var pixel=camera.WorldToViewportPoint(point);
+                        if(pixel.z<=camera.nearClipPlane)continue;
+                        var ray=camera.ViewportPointToRay(pixel);
+                        float toPanel=Vector3.Dot(point-ray.origin,ray.direction);
+                        overlaps=toPanel>.02f && (bounds.Contains(ray.origin) ||
+                            (bounds.IntersectRay(ray,out float hit) && hit<toPanel-.02f));
+                    }
+                if(!overlaps)continue;
+                storySuppressed.Add(part);
+                part.forceRenderingOff=true;
+            }
+        }
+
+        void RestoreStoryOccluders()
+        {
+            // Only renderers whose flag was originally false were put in this list.
+            foreach(var part in storySuppressed)if(part!=null)part.forceRenderingOff=false;
+            storySuppressed.Clear();
+        }
+
+        void ReleaseStoryVisibility()
+        {
+            if(storyVisibilitySubscribed)
+            {
+                RenderPipelineManager.beginCameraRendering-=BeforeStoryCamera;
+                RenderPipelineManager.endCameraRendering-=AfterStoryCamera;
+                storyVisibilitySubscribed=false;
+            }
+            RestoreStoryOccluders();
+            storyRenderStack.Clear();
+            storyNearOccluders.Clear();
+            storyPackOccluders.Clear();
+            storyBackpack=null;
+            storyPackVisual=null;
+            storyClipCandidates.Clear();
+            storySeenTools.Clear();
+            storyToolParts.Clear();
+        }
+
+        void LateUpdate()
+        {
+            if(storyVideo==null || storyVideoFinished)return;
+            var rig=PlayerRig.I;
+            var camera=rig!=null?rig.Cam:null;
+            if(camera==null || !camera.isActiveAndEnabled || (rig.IsXR && !rig.HasValidHeadPose) ||
+                !(Application.isFocused || Application.isBatchMode) || DTime.Paused)
+            {
+                // In XR the camera can retain its last pose after tracking is lost.
+                storyGazeTime=0f;
+                PauseStoryPlayback();
+                return;
+            }
+
+            var card=storyVideo.transform;
+            var toward=card.position-camera.transform.position;
+            var view=camera.WorldToViewportPoint(card.position);
+            float margin=storyVideoRunning ? .12f : .22f;
+            bool watching=Vector3.Dot(card.forward,toward)>.03f && view.z>camera.nearClipPlane &&
+                view.x>margin && view.x<1f-margin && view.y>margin && view.y<1f-margin &&
+                Vector3.Dot(camera.transform.forward,toward.normalized)>(storyVideoRunning ? .86f : .94f);
+            // Do not turn a single long frame or editor stall into intentional viewing.
+            float step=Mathf.Min(Time.unscaledDeltaTime,.05f);
+            if(watching)
+            {
+                storyAwayTime=0f;
+                if(storyVideoRunning)return;
+                storyGazeTime+=step;
+                if(storyGazeTime>=.25f && storyVideo.isPrepared)
+                {
+                    storyGazeTime=0f;
+                    storyVideoRunning=true;
+                    if(storyVideoHint!=null)storyVideoHint.gameObject.SetActive(false);
+                    storyVideo.Play();
+                }
+            }
+            else
+            {
+                storyGazeTime=0f;
+                if(storyVideoRunning && (storyAwayTime+=Time.unscaledDeltaTime)>=.65f)PauseStoryPlayback();
+            }
+        }
+
+        void PauseStoryPlayback()
+        {
+            storyAwayTime=0f;
+            if(!storyVideoRunning)return;
+            storyVideoRunning=false;
+            if(storyVideo!=null)storyVideo.Pause();
+            if(storyVideoHint!=null)
+            {
+                storyVideoHint.text="Посмотри на экран, чтобы продолжить";
+                storyVideoHint.gameObject.SetActive(true);
+            }
+        }
+
+        void StoryVideoEnded(VideoPlayer player)
+        {
+            if(player!=storyVideo)return;
+            storyVideoRunning=false;
+            storyVideoFinished=true;
         }
 
         void StoryVideoFrameReady(VideoPlayer player,long frame)
         {
-            if(player!=storyVideo || storyImage==null || storyTarget==null)return;
+            if(player!=storyVideo || !storyVideoRunning || storyImage==null || storyTarget==null)return;
             storyImage.SetTexture("_BaseMap",storyTarget);
             player.frameReady-=StoryVideoFrameReady;
             player.sendFrameReadyEvents=false;
@@ -300,20 +618,32 @@ namespace Podz
                 var poster=Resources.Load<Texture2D>("DragonEndingPoster");
                 storyImage.SetTexture("_BaseMap",poster!=null?poster:Texture2D.blackTexture);
             }
+            storyVideoRunning=false;
+            storyVideoFinished=true;
+            if(storyVideoHint!=null)
+            {
+                storyVideoHint.text="Ролик недоступен. Можно продолжить.";
+                storyVideoHint.gameObject.SetActive(true);
+            }
             player.Stop();
             Debug.LogWarning("Dragon epilogue video could not play: "+error);
         }
 
         void StopStoryVideo()
         {
+            ReleaseStoryVisibility();
             if(storyVideo!=null)
             {
                 storyVideo.frameReady-=StoryVideoFrameReady;
                 storyVideo.errorReceived-=StoryVideoError;
+                storyVideo.loopPointReached-=StoryVideoEnded;
                 storyVideo.Stop();
                 storyVideo.targetTexture=null;
             }
             storyVideo=null;
+            storyVideoHint=null;
+            storyVideoRunning=storyVideoFinished=false;
+            storyGazeTime=storyAwayTime=0f;
             if(storyTarget!=null)
             {
                 storyTarget.Release();

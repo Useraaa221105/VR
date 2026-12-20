@@ -38,6 +38,17 @@ namespace Podz
             return false;
         }
 
+        // In the runtime batch, the closed load-bearing-looking apron supersedes
+        // the baked floating rock silhouette. This only filters MeshFilters,
+        // never instantiates, deactivates or deletes any source Transform.
+        internal bool IsLegacyFoundation(Transform part)
+        {
+            for (var p=part;p!=null && p!=transform;p=p.parent)
+                for(int i=0;i<foundations.Length;i++)
+                    if(p==foundations[i])return true;
+            return false;
+        }
+
         public bool Includes(Transform part, int openings, int index)
         {
             for (var p = part; p != null && p != transform; p = p.parent)

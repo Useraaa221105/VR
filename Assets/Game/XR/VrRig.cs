@@ -3,6 +3,7 @@ using System.Linq;
 using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.XR;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
@@ -30,6 +31,9 @@ namespace Podz
 
         static readonly List<Pressable> _pending = new List<Pressable>();
         readonly List<InputAction> _actions = new List<InputAction>();
+        PodzHeadPoseDriver _headPose;
+
+        internal bool RefreshHeadPose() => _headPose != null && _headPose.RefreshPose();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() { I = null; XriPresses = 0; _dungeonUiPressFrame = -1; _pending.Clear(); }
@@ -53,13 +57,21 @@ namespace Podz
         {
             I = this;
             var rig = GetComponent<PlayerRig>();
-            // XR Origin: корень = игрок, смещение = CameraOffset, камера = голова
-            Origin = gameObject.AddComponent<XROrigin>();
+            _headPose = rig.Cam.gameObject.AddComponent<PodzHeadPoseDriver>();
+
+            // Configure the origin before its Awake, without disabling the active player or camera.
+            var host = new GameObject("XR Origin");
+            host.SetActive(false);
+            host.transform.SetParent(rig.Offset.parent, false);
+            Origin = host.AddComponent<XROrigin>();
             Origin.Origin = gameObject;
-            Origin.CameraFloorOffsetObject = rig.Offset.gameObject;
             Origin.Camera = rig.Cam;
-            Origin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
             Origin.CameraYOffset = 0f;
+            Origin.CameraFloorOffsetObject = rig.Offset.gameObject;
+            host.SetActive(true);
+            // The new parent is active and identity relative to the old one; preserve the local pose.
+            rig.Offset.SetParent(host.transform, false);
+            Origin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
 
             Manager = FindAnyObjectByType<XRInteractionManager>();
             if (Manager == null) Manager = new GameObject("XR Interaction Manager").AddComponent<XRInteractionManager>();
@@ -105,6 +117,7 @@ namespace Podz
         void OnEnable()
         {
             I = this;
+            if (_headPose != null) _headPose.enabled = true;
             if (LeftInteractor != null) LeftInteractor.gameObject.SetActive(true);
             if (RightInteractor != null) RightInteractor.gameObject.SetActive(true);
             foreach (var a in _actions) a.Enable();
@@ -112,6 +125,7 @@ namespace Podz
 
         void OnDisable()
         {
+            if (_headPose != null) _headPose.enabled = false;
             if (LeftInteractor != null) LeftInteractor.gameObject.SetActive(false);
             if (RightInteractor != null) RightInteractor.gameObject.SetActive(false);
             foreach (var a in _actions) a.Disable();
@@ -175,7 +189,7 @@ namespace Podz
             {
                 var c = hovered[i] as Component;
                 var p = c != null ? c.GetComponent<Pressable>() : null;
-                if (!AllowsTriggerPress(p)) continue;
+                if (!AllowsTriggerPress(p) || !hand.AllowsRuinsWorldPress(p)) continue;
                 XriPresses++;
                 DispatchTriggerPress(p);
                 return;
@@ -208,6 +222,21 @@ namespace Podz
             PressHovered(left ? rig.Left : rig.Right);
             if (simulatedHover) Manager.HoverExit((IXRHoverInteractor)it, si);
             return XriPresses > before;
+        }
+    }
+
+    // Keep Podz's pose validity and device fallback in one real camera driver.
+    // The player calls it in gameplay and before render, in the same order as hand/body updates.
+    internal sealed class PodzHeadPoseDriver : TrackedPoseDriver
+    {
+        protected override void OnUpdate() { }
+        protected override void OnBeforeRender() { }
+
+        internal bool RefreshPose()
+        {
+            if (!isActiveAndEnabled || !XRIn.HeadPose(out var position, out var rotation)) return false;
+            transform.SetLocalPositionAndRotation(position, rotation);
+            return true;
         }
     }
 }

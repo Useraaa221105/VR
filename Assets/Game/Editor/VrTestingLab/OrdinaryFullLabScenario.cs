@@ -567,6 +567,274 @@ namespace Podz.EditorLab
                 check("ruins-corridor-three-real-crossings", passes == 3,
                     $"Completed forward crossings: {passes}/3; reverse movement and repositioning used normal input; God OFF.");
             }
+            // Room 6 (the Well) only. The runner navigates around the actual current bodies
+            // and visible peck cue. The game still owns all tracking, collisions, damage and progress.
+            static readonly float[] WellRoom6EscapeAngles = { 0f, 90f, -90f, 45f, -45f, 135f, -135f, 180f };
+            IEnumerator ApproachRuinsRoom6NorthMouth(Vector3 mouth, Bounds room)
+            {
+                const string label = "ordinary-l2-room-6-mouth-room-detour";
+                const float exact = .20f;
+                reached = false;
+                var cc = P.GetComponentInChildren<CharacterController>();
+                var limiterMethod = typeof(PlayerRig).GetMethod("LimitMonsterStep",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (cc == null || limiterMethod == null)
+                {
+                    check("ordinary-l2-room-6-bounded-approach", false, "Missing native capsule/body-limit reader; did not drive.");
+                    yield break;
+                }
+                // This call is read-only: PlayerRig scans registered bodies and returns a by-value Vector3.
+                var nativeBody = (System.Func<Vector3, Vector3, Vector3>)limiterMethod.CreateDelegate(
+                    typeof(System.Func<Vector3, Vector3, Vector3>), P);
+                var casts = new RaycastHit[32];
+                var touches = new Collider[32];
+                var first = P.Feet;
+                float hp = P.Health.HP, damage = P.Health.TotalDamage;
+                int begin = Time.frameCount, planned = 0, dodges = 0, avoidanceFrames = 0, stalls = 0,
+                    bodyReadings = 0, architectureReadings = 0, inputFrames = 0, still = 0, node = 0, status = 0;
+                float end = Time.realtimeSinceStartup + 75f, deadlineForDodge = 0f, nextDodge = 0f, nextPlan = 0f;
+                Vector3 sample = first, dodgeStart = first;
+                Vector3? escape = null, rejectedWaypoint = null;
+                var usedEscapes = new List<Vector3>(8);
+                List<Vector3> waypoints = null;
+                string diagnostic = "none", lastBlocker = "none", lastThreat = "none";
+                bool pushed = false;
+                bool InRoom() => OrdinarySafe && D.InDungeon && D.Level == 2 && D.RoomIndexAt(P.Feet) == 6;
+                bool Arrived() => InRoom() && Flat(P.Feet - mouth).sqrMagnitude <= exact * exact;
+                Vector3 Ground(Vector3 p) => new Vector3(p.x, room.center.y, p.z);
+                bool Inside(Vector3 p) => p.x >= room.min.x + .26f && p.x <= room.max.x - .26f &&
+                    p.z >= room.min.z + .26f && p.z <= room.max.z - .26f;
+                bool Solid(Collider c) => c != null && c.enabled && !c.isTrigger && !c.transform.IsChildOf(P.transform) &&
+                    !Physics.GetIgnoreLayerCollision(cc.gameObject.layer, c.gameObject.layer) && !Physics.GetIgnoreCollision(cc, c);
+                string ColliderName(Collider c) => c != null ? c.transform.parent?.name + "/" + c.name : "none";
+                // Directional pure preview, not a call to Move (no physics or actor state changes).
+                float Kept(Vector3 at, Vector3 dir, float step)
+                {
+                    var requested = dir * step;
+                    return Vector3.Dot(Flat(nativeBody(at, requested)), dir) / step;
+                }
+                void Capsule(Vector3 at, out Vector3 lower, out Vector3 upper, out float radius)
+                {
+                    var s = cc.transform.lossyScale;
+                    radius = Mathf.Max(.035f, cc.radius * Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z)) - .5f * cc.skinWidth);
+                    float edge = Mathf.Max(0f, cc.height * Mathf.Abs(s.y) * .5f - radius);
+                    var center = cc.transform.TransformPoint(cc.center) + at - P.Feet + Vector3.up * .016f;
+                    lower = center - cc.transform.up * edge;
+                    upper = center + cc.transform.up * edge;
+                }
+                bool WorldCast(Vector3 from, Vector3 direction, float distance, out string hitName)
+                {
+                    hitName = "none";
+                    Capsule(from, out var a, out var b, out float r);
+                    int n = Physics.CapsuleCastNonAlloc(a, b, r, direction, casts, distance, ~0, QueryTriggerInteraction.Ignore);
+                    if (n == casts.Length) { hitName = "capsule sweep saturated"; return true; }
+                    float closest = float.PositiveInfinity;
+                    for (int i = 0; i < n; i++)
+                    {
+                        var hit = casts[i];
+                        if (!Solid(hit.collider) || Vector3.Dot(hit.normal, direction) > -.15f || hit.distance >= closest) continue;
+                        closest = hit.distance;
+                        hitName = ColliderName(hit.collider) + $" @{closest:F3}";
+                    }
+                    return closest != float.PositiveInfinity;
+                }
+                bool ClearLine(Vector3 from, Vector3 to)
+                {
+                    var delta = Flat(to - from);
+                    float len = delta.magnitude;
+                    if (len < .06f || !Inside(to) || WorldCast(from, delta / len, len, out _)) return false;
+                    int segments = Mathf.CeilToInt(len / .24f);
+                    for (int i = 1; i <= segments; i++)
+                    {
+                        var point = Ground(from + delta * (i / (float)segments));
+                        if (!Inside(point)) return false;
+                        int n = Physics.RaycastNonAlloc(point + Vector3.up * .30f, Vector3.down, casts, .50f, ~0,
+                            QueryTriggerInteraction.Ignore);
+                        if (n == casts.Length) return false;
+                        Collider support = null;
+                        float supportGap = .17f;
+                        for (int j = 0; j < n; j++)
+                        {
+                            var hit = casts[j];
+                            float gap = Mathf.Abs(hit.point.y - point.y);
+                            if (Solid(hit.collider) && hit.normal.y >= .65f && gap < supportGap)
+                            { support = hit.collider; supportGap = gap; }
+                        }
+                        if (support == null || Kept(Ground(from + delta * ((i - 1f) / segments)), delta / len,
+                            Mathf.Max(.03f, len / segments)) < .80f) return false;
+                        Capsule(point, out var a, out var b, out float r);
+                        n = Physics.OverlapCapsuleNonAlloc(a, b, r, touches, ~0, QueryTriggerInteraction.Ignore);
+                        if (n == touches.Length) return false;
+                        for (int j = 0; j < n; j++) if (touches[j] != support && Solid(touches[j])) return false;
+                    }
+                    return true;
+                }
+                Monster Threat(Vector3 feet, out Vector3? peck)
+                {
+                    peck = null;
+                    Monster nearest = null, attacker = null;
+                    float dist = 3.5f * 3.5f, cueGap = 1.06f * 1.06f;
+                    foreach (var m in MonsterRegistry.Alive)
+                    {
+                        if (m == null || m.Dead || !m.transform.IsChildOf(D.WorldRoot)) continue;
+                        float gap = Flat(m.transform.position - feet).sqrMagnitude;
+                        if (gap < dist) { dist = gap; nearest = m; }
+                        if (gap > 3.5f * 3.5f || m.Kind != MonsterKind.Basilisk ||
+                            (m.State != "\u0417\u0430\u043c\u0430\u0445" && m.State != "\u041a\u043b\u0435\u0432\u043e\u043a")) continue;
+                        // This scene object is the visible yellow telegraph, not a hidden AI command.
+                        var cue = m.transform.Find("PeckTarget");
+                        var marker = cue != null ? cue.GetComponent<Renderer>() : null;
+                        if (marker == null || !marker.enabled || !marker.gameObject.activeInHierarchy) continue;
+                        float dg = Flat(cue.position - feet).sqrMagnitude;
+                        if (dg < cueGap) { cueGap = dg; peck = cue.position; attacker = m; }
+                    }
+                    return attacker != null ? attacker : nearest;
+                }
+                Vector3? ChooseEscape(Vector3 feet, Vector3 wish, Monster threat, Vector3? peck)
+                {
+                    var away = threat != null ? Flat(feet - threat.transform.position).normalized : -wish;
+                    if (away.sqrMagnitude < .01f) away = -wish;
+                    var tangent = Vector3.Cross(Vector3.up, away);
+                    var baseDir = threat != null ? tangent : wish;
+                    Vector3? best = null; float score = float.NegativeInfinity;
+                    foreach (float angle in WellRoom6EscapeAngles)
+                    {
+                        var dir = Quaternion.AngleAxis(angle, Vector3.up) * baseDir;
+                        float length = peck.HasValue ? 1.16f : 1.08f;
+                        var goal = Ground(feet + dir * length);
+                        if (!Inside(goal) || goal.z > mouth.z + .09f) continue;
+                        bool repeated = false;
+                        foreach (var old in usedEscapes)
+                            if (Flat(old - goal).sqrMagnitude < .38f * .38f) { repeated = true; break; }
+                        if (repeated || !ClearLine(feet, goal)) continue;
+                        float peckDistance = peck.HasValue ? Flat(goal - peck.Value).magnitude : 0f;
+                        if (peck.HasValue && (peckDistance < .98f ||
+                            Vector3.Dot(Flat(feet - peck.Value), dir) < -.13f)) continue;
+                        float candidate = .37f * Vector3.Dot(dir, wish) + .42f * dir.z +
+                            .38f * Vector3.Dot(dir, away) + .43f * peckDistance;
+                        if (candidate > score) { score = candidate; best = goal; }
+                    }
+                    return best;
+                }
+                void Drive(Vector3 d, string state)
+                {
+                    // Same virtual headset/controllers. Look below eyes; steer relative to the head
+                    // orientation being queued in this same input sample, not the previous yaw.
+                    SlimeLook(P.Feet + Vector3.forward * 1.42f + Vector3.up * .42f);
+                    var f = Flat(P.Offset.rotation * frame.head.rotation * Vector3.forward).normalized;
+                    var r = Vector3.Cross(Vector3.up, f);
+                    var axis = new Vector2(Vector3.Dot(r, d), Vector3.Dot(f, d));
+                    StickL(axis.normalized * (state == "-committed-dodge" ? .98f : Mathf.Clamp(d.magnitude * 4.65f, .43f, .97f)));
+                    SlimeInput(label + state);
+                    pushed = true; inputFrames++;
+                }
+                void Wait(string state)
+                {
+                    StickL(Vector2.zero);
+                    SlimeInput(label + state);
+                    pushed = false; still = 0; sample = P.Feet;
+                }
+                while (InRoom() && !Arrived() && Time.frameCount - begin < 1800 && Time.realtimeSinceStartup < end)
+                {
+                    var feet = P.Feet;
+                    float now = Time.time;
+                    if (DTime.Paused || P.Health.MoveMultiplier <= .01f || Mathf.Abs(feet.y - room.center.y) > .27f)
+                    {
+                        status++;
+                        Wait("-wait-status-or-landing");
+                        yield return null;
+                        continue;
+                    }
+                    if (!pushed || Flat(feet - sample).sqrMagnitude >= .085f * .085f) { still = 0; sample = feet; }
+                    else ++still;
+
+                    if (escape.HasValue && Flat(feet - escape.Value).sqrMagnitude <= .15f * .15f)
+                    {
+                        escape = null; waypoints = null; still = 0;
+                        if (Flat(feet - dodgeStart).sqrMagnitude >= .75f * .75f) usedEscapes.Clear();
+                    }
+                    if (escape.HasValue && now > deadlineForDodge)
+                    {
+                        escape = null; waypoints = null; still = 0;
+                    }
+                    if (!escape.HasValue && waypoints == null && now >= nextPlan)
+                    {
+                        nextPlan = now + .23f;
+                        waypoints = BuildHallPath(Ground(feet), mouth, out diagnostic, room, rejectedWaypoint);
+                        planned++; node = 0;
+                    }
+                    if (waypoints != null)
+                        while (node < waypoints.Count && Flat(waypoints[node] - feet).sqrMagnitude <= .15f * .15f) node++;
+
+                    var target = escape ?? (waypoints != null && node < waypoints.Count ? waypoints[node] : mouth);
+                    var delta = Flat(target - feet);
+                    var dir = delta.normalized;
+                    var threat = Threat(feet, out var peck);
+                    float kept = delta.sqrMagnitude > .0004f ? Kept(feet, dir, .060f) : 1f;
+                    bool bodyBlocked = kept < .63f;
+                    bool worldBlocked = WorldCast(feet, dir, .095f, out string hit);
+                    bool peckTurn = !escape.HasValue && peck.HasValue &&
+                        Vector3.Dot(dir, Flat(feet - peck.Value).normalized) < .72f;
+                    bool stalled = still >= 28;
+                    if (bodyBlocked) ++bodyReadings;
+                    if (worldBlocked) ++architectureReadings;
+                    if (stalled) ++stalls;
+                    if (bodyBlocked || worldBlocked || stalled || peckTurn)
+                    {
+                        lastBlocker = $"retained={kept:F2}; sweep={hit}; stalled={stalled}; actual={feet}; goal={target}";
+                        if (threat != null) lastThreat = $"{threat.Kind}#{threat.Id} {threat.State} at {threat.transform.position}; cue={peck}";
+                        // Keep a clear committed target across frames. Choose another only when
+                        // actual motion or the exact current contact says this step cannot advance.
+                        if (now >= nextDodge)
+                        {
+                            // Exclude the blocked target (including a failed escape), never the player's room.
+                            if (escape.HasValue) usedEscapes.Add(escape.Value);
+                            rejectedWaypoint = !escape.HasValue && stalled && Flat(target - mouth).sqrMagnitude > .8f * .8f
+                                ? target : (Vector3?)null;
+                            var turn = ChooseEscape(feet, dir.sqrMagnitude > .1f ? dir : Vector3.forward, threat, peck);
+                            nextDodge = now + .22f;
+                            if (turn.HasValue)
+                            {
+                                escape = turn; dodgeStart = feet; deadlineForDodge = now + .98f; dodges++;
+                                waypoints = null; sample = feet; still = 0;
+                                delta = Flat(turn.Value - feet);
+                                Drive(delta, "-committed-dodge");
+                                avoidanceFrames++;
+                                yield return null;
+                                continue;
+                            }
+                            if (stalled || (escape.HasValue && (bodyBlocked || worldBlocked)))
+                            { escape = null; waypoints = null; }
+                        }
+                        if (bodyBlocked || worldBlocked || stalled)
+                        {
+                            // Never keep pumping unchanged input into a proven blocker.
+                            Wait("-wait-for-clear-physical-step");
+                            yield return null;
+                            continue;
+                        }
+                    }
+                    if (delta.sqrMagnitude <= .0004f || (!escape.HasValue && (waypoints == null || node >= waypoints.Count)))
+                    {
+                        Wait("-wait-for-room-plan");
+                        yield return null;
+                        continue;
+                    }
+                    if (escape.HasValue) avoidanceFrames++;
+                    Drive(delta, escape.HasValue ? "-committed-dodge" : "-planned-step");
+                    yield return null;
+                }
+                StickL(Vector2.zero);
+                yield return RuinsFrames(label + "-verify-after-release", 5);
+                reached = Arrived();
+                check("ordinary-l2-room-6-bounded-approach", reached,
+                    $"actual {first}->{P.Feet}; mouth={mouth}; HP {hp:F1}->{P.Health.HP:F1}; " +
+                    $"damage={P.Health.TotalDamage-damage:F1}; last source={P.Health.LastSource}; " +
+                    $"plans={planned}, dodges={dodges}/{avoidanceFrames} frames, input={inputFrames}, status={status}, " +
+                    $"stalls={stalls}, body-preview={bodyReadings}, solid-preview={architectureReadings}; {diagnostic}; " +
+                    $"last blocker={lastBlocker}; threat={lastThreat}; room-only, actual stick and native collisions");
+            }
+
             IEnumerator ApproachBeyondCaveStair(TransitionDoor door)
             {
                 reached = false;
@@ -629,7 +897,10 @@ namespace Podz.EditorLab
                         yield return RuinsCorridorTraverse(at, next, $"ordinary-l{level}-adaptive-edge-{at}-{next}");
                     else
                     {
-                        yield return RouteLeg(mouth, $"ordinary-l{level}-room-{at}-mouth", at);
+                        if (level == 2 && at == 6 && next == 7)
+                            yield return ApproachRuinsRoom6NorthMouth(mouth, a);
+                        else
+                            yield return RouteLeg(mouth, $"ordinary-l{level}-room-{at}-mouth", at);
                         if (reached)
                             yield return RouteLeg(next == finish ? stop : entrance, $"ordinary-l{level}-walk-{at}-to-{next}");
                     }

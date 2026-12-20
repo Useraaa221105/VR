@@ -313,6 +313,11 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
           half strata=.56h + .44h*smoothstep(.22h,.72h,GrottoNoise(p.xz*.064+p.y*.19));
           half3 farColor=lerp(half3(.009h,.024h,.032h),half3(.053h,.27h,.32h),opening*strata);
           farColor*=lerp(.80h,1.04h,dim)*(.68h+bed*.34h+feather*.29h);
+          // Keep the wet horizon; darken only distant stone high over the open first-floor basin.
+          half upperVault=smoothstep(12.0,28.0,p.y)*smoothstep(27.0,53.0,length(p.xz-eye.xz));
+          half rockGrain=smoothstep(.22h,.76h,bed*.63h+feather*.37h);
+          half3 roofStone=lerp(half3(.011h,.019h,.022h),half3(.030h,.047h,.047h),rockGrain);
+          farColor=lerp(farColor,roofStone,upperVault*.70h);
           return half4(GrottoHaze(farColor,p,eye),1);
       }
       half masonry=step(.126h,role);

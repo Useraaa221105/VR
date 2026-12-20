@@ -18,7 +18,9 @@ public sealed class ModelPlaytestLink : MonoBehaviour
     Monster owner;
     ModelPlaytestBones rig;
     Transform frame, armorSword, armorHand, armorElbow, armorShoulder, proxyLid;
-    Transform basiliskNeck,basiliskHead,dragonNeck,dragonHead;
+    Transform basiliskNeck,basiliskHead,dragonNeck,dragonHead,dragonJawSource;
+    GameObject dragonScaleMark, dragonWingMark;
+    Mesh dragonScaleMarkMesh, dragonWingMarkMesh;
     Vector3 n0,h0,standSkull0;
     Quaternion skullRot0,sourceRot0;
     float armUpper,armLower;
@@ -60,7 +62,8 @@ public sealed class ModelPlaytestLink : MonoBehaviour
             binding.owner=parent;binding.rig=result;binding.frame=parent.transform;
             binding.Bind();
             foreach(var renderer in result.GetComponentsInChildren<MeshRenderer>(true))
-                Prim.SetColor(renderer,Color.white,Color.black);
+                if (renderer.gameObject != binding.dragonScaleMark && renderer.gameObject != binding.dragonWingMark)
+                    Prim.SetColor(renderer,Color.white,Color.black);
             binding.bound=true;
             binding.LateUpdate();
             if(kind==MonsterKind.Mimic)binding.BindMimicContacts();
@@ -259,6 +262,8 @@ public sealed class ModelPlaytestLink : MonoBehaviour
     void BindDragon()
     {
         dragonHead=Required("HeadPivot");
+        var motion = owner.GetComponent<DragonReferenceMotion>();
+        dragonJawSource = motion != null ? motion.Jaw : null;
         Required("HeadPivot/BreathStream");Required("HeadPivot/Throat");
         var paw=Required("Paw");var tail=Required("Tail");
         if(rig.Head==null||rig.Skull==null||rig.Tail==null||rig.Jaw==null)throw new InvalidOperationException("dragon visual skeleton incomplete");
@@ -291,6 +296,122 @@ public sealed class ModelPlaytestLink : MonoBehaviour
         }
         SetupNeck(rig.Head,true);
         dragonNeck=rig.Head;
+        dragonScaleMark = DragonScar(rig.transform.Find("Batched surface"), Find(frame,"Разлом чешуи"),
+            "Разлом чешуи · отметка фазы", false, out dragonScaleMarkMesh);
+        dragonWingMark = DragonScar(L(4) != null ? L(4).Find("Batched surface") : null, Find(frame,"Надрыв перепонки"),
+            "Wing · надрыв перепонки после падения", true, out dragonWingMarkMesh);
+    }
+
+    // Keep the approved surface mesh and colliders. Fit the existing crack/tear colours
+    // to the current batched shell, because the legacy marks sit outside this narrower wing.
+    static GameObject DragonScar(Transform surface, Transform oldMark, string name, bool wing, out Mesh mesh)
+    {
+        mesh = null;
+        var filter = surface != null ? surface.GetComponent<MeshFilter>() : null;
+        var template = oldMark != null ? oldMark.GetComponent<MeshRenderer>() : null;
+        if (filter == null || filter.sharedMesh == null || !filter.sharedMesh.isReadable ||
+            template == null || template.sharedMaterial == null) return null;
+        var shell = filter.sharedMesh.vertices;
+        var shellTriangles = filter.sharedMesh.triangles;
+        var vertices = new List<Vector3>();
+        var normals = new List<Vector3>();
+        var uv = new List<Vector2>();
+        var indices = new List<int>();
+
+        bool Project(Vector3 rayStart, Vector3 ray, out Vector3 point, out Vector3 normal)
+        {
+            point = normal = Vector3.zero;
+            float best = float.PositiveInfinity;
+            for (int i = 0; i + 2 < shellTriangles.Length; i += 3)
+            {
+                var a = shell[shellTriangles[i]];
+                var uAxis = shell[shellTriangles[i + 1]] - a;
+                var vAxis = shell[shellTriangles[i + 2]] - a;
+                var h = Vector3.Cross(ray, vAxis);
+                float determinant = Vector3.Dot(uAxis, h);
+                if (Mathf.Abs(determinant) < .000001f) continue;
+                float inverse = 1f / determinant;
+                var delta = rayStart - a;
+                float u = Vector3.Dot(delta, h) * inverse;
+                if (u < 0f || u > 1f) continue;
+                var q = Vector3.Cross(delta, uAxis);
+                float v = Vector3.Dot(ray, q) * inverse;
+                if (v < 0f || u + v > 1f) continue;
+                float distance = Vector3.Dot(vAxis, q) * inverse;
+                if (distance <= 0f || distance >= best) continue;
+                best = distance;
+                normal = Vector3.Cross(uAxis, vAxis).normalized;
+                if (Vector3.Dot(normal, ray) > 0) normal = -normal;
+            }
+            if (float.IsPositiveInfinity(best)) return false;
+            point = rayStart + ray * best + normal * .009f;
+            return true;
+        }
+
+        void Trace(int side, params Vector2[] trace)
+        {
+            bool hadPoint = false;
+            Vector3 last = Vector3.zero, lastNormal = Vector3.zero;
+            float lastWidth = 0f;
+            int samples = (trace.Length - 1) * 2;
+            for (int i = 0; i <= samples; i++)
+            {
+                int segment = Mathf.Min(i / 2, trace.Length - 2);
+                var p = Vector2.Lerp(trace[segment], trace[segment + 1], (i - 2 * segment) * .5f);
+                var origin = wing ? new Vector3(p.x, p.y, side > 0 ? 1.4f : -3.5f)
+                    : new Vector3(side * 1.35f, p.y, p.x);
+                var direction = (wing ? Vector3.back : Vector3.left) * side;
+                if (!Project(origin, direction, out var at, out var n)) { hadPoint = false; continue; }
+                float width = (wing ? .025f : .020f) * (.36f + .64f * Mathf.Sin(Mathf.PI * i / samples));
+                var tangent = at - last;
+                if (hadPoint && tangent.sqrMagnitude > .00001f && tangent.sqrMagnitude < .24f * .24f)
+                {
+                    var across = Vector3.Cross((lastNormal + n).normalized, tangent).normalized;
+                    if (across.sqrMagnitude > .5f)
+                    {
+                        int k = vertices.Count;
+                        vertices.Add(last - across * lastWidth); vertices.Add(at - across * width);
+                        vertices.Add(at + across * width); vertices.Add(last + across * lastWidth);
+                        normals.Add(lastNormal); normals.Add(n); normals.Add(n); normals.Add(lastNormal);
+                        uv.Add(Vector2.zero); uv.Add(Vector2.right); uv.Add(Vector2.one); uv.Add(Vector2.up);
+                        indices.Add(k); indices.Add(k + 1); indices.Add(k + 2);
+                        indices.Add(k); indices.Add(k + 2); indices.Add(k + 3);
+                    }
+                }
+                last = at; lastNormal = n; lastWidth = width; hadPoint = true;
+            }
+        }
+
+        for (int side = -1; side <= 1; side += 2)
+        {
+            if (wing)
+            {
+                Trace(side, new Vector2(-.69f,.89f), new Vector2(-.67f,.76f), new Vector2(-.61f,.63f),
+                    new Vector2(-.64f,.52f), new Vector2(-.54f,.40f));
+                Trace(side, new Vector2(-.61f,.63f), new Vector2(-.56f,.61f), new Vector2(-.52f,.52f));
+            }
+            else
+            {
+                Trace(side, new Vector2(.78f,1.30f), new Vector2(.67f,1.24f), new Vector2(.64f,1.16f),
+                    new Vector2(.54f,1.12f), new Vector2(.48f,1.02f), new Vector2(.34f,.98f));
+                Trace(side, new Vector2(.64f,1.16f), new Vector2(.58f,1.23f), new Vector2(.49f,1.27f));
+            }
+        }
+        if (indices.Count == 0) return null;
+        mesh = new Mesh { name = name };
+        mesh.SetVertices(vertices); mesh.SetNormals(normals); mesh.SetUVs(0, uv); mesh.SetTriangles(indices, 0, true);
+        var mark = new GameObject(name);
+        mark.SetActive(false);
+        mark.transform.SetParent(surface, false);
+        mark.layer = surface.gameObject.layer;
+        mark.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var render = mark.AddComponent<MeshRenderer>();
+        render.sharedMaterial = template.sharedMaterial;
+        var material = render.sharedMaterial;
+        Prim.SetColor(render, material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") : material.color, Color.black);
+        render.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        render.receiveShadows = template.receiveShadows;
+        return mark;
     }
 
     void SetupNeck(Transform parent,bool dragon)
@@ -387,11 +508,19 @@ public sealed class ModelPlaytestLink : MonoBehaviour
             rig.Skull.SetPositionAndRotation(frame.TransformPoint(standSkull0+b),frame.rotation*rot);
             rig.Jaw.localRotation=Quaternion.Euler(owner.State=="Клевок"?12:0,0,0);
         }
-        else if(owner.Kind==MonsterKind.Dragon&&dragonNeck!=null&&dragonHead!=null)
+        else if(owner is Dragon dragon&&dragonNeck!=null&&dragonHead!=null)
         {
             Vector3 end=LocalPoint(rig.Skull)-standSkull0;
             Warp(Vector3.zero,end);
-            rig.Jaw.localRotation=Quaternion.Euler(owner.State=="Огонь"?27:owner.State=="Вдох"?14:0,0,0);
+            // Retain the approved fire/mouth cue alignment; for bite, wake and last breath
+            // read the authored jaw after its LateUpdate instead of forcing the mouth shut.
+            rig.Jaw.localRotation = dragon.State=="Огонь" ? Quaternion.Euler(27,0,0) :
+                dragon.State=="Вдох" ? Quaternion.Euler(14,0,0) :
+                dragonJawSource != null ? dragonJawSource.localRotation : Quaternion.identity;
+            if (dragonScaleMark != null && dragonScaleMark.activeSelf != dragon.ScalesDamaged)
+                dragonScaleMark.SetActive(dragon.ScalesDamaged);
+            if (dragonWingMark != null && dragonWingMark.activeSelf != dragon.WingDamaged)
+                dragonWingMark.SetActive(dragon.WingDamaged);
         }
     }
     void AlignSword()
@@ -423,5 +552,7 @@ public sealed class ModelPlaytestLink : MonoBehaviour
     {
         foreach(var x in neckParts)if(x.mesh!=null)Destroy(x.mesh);
         if(mimicHull!=null)Destroy(mimicHull);
+        if(dragonScaleMarkMesh!=null)Destroy(dragonScaleMarkMesh);
+        if(dragonWingMarkMesh!=null)Destroy(dragonWingMarkMesh);
     }
 }

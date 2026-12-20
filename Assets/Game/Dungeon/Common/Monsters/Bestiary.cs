@@ -40,7 +40,7 @@ namespace Podz
                 Window = "2 с, пока оглушён (после удара лопаткой или промаха)" } },
             { MonsterKind.Mushroom, new MonsterInfo { Name = "Ходячий гриб", Floor = "−1", FloorName = "Пещеры слизи", Danger = 1, Tool = ToolType.Net, Loot = ItemId.MushroomLegs,
                 Steps = new[] {
-                    "Присядь ({C}) — так гриб заметит тебя только с 2 м.",
+                    "Подходи в приседе ({C}): медленное движение гриб замечает с 2 м.",
                     "Подкрадись или гони его в угол: побегав, он устаёт.",
                     "Гриб «Устал» (3 с; таймер — в добровольной помощи) или «Загнан в угол» — накрой сачком СВЕРХУ{7pc}" },
                 Dont = new[] {
@@ -55,7 +55,7 @@ namespace Podz
                     "Подходи тихо, присев ({C}): громкие шаги её будят.",
                     "Удерживай листья одной рукой{1pc} и сразу срезай.",
                     "Другой рукой срежь основание листьев тесаком у земли: горизонтально, лезвием{2pc}.",
-                    "Сразу вытяни корень рукой{3pc}" },
+                    "После среза {mandrakePull}." },
                 Dont = new[] {
                     "Выдёргивать, не срезав листья, — крик (−15 HP), корень испорчен.",
                     "Рубить её прямо в земле — испорчена.",
@@ -80,15 +80,15 @@ namespace Podz
             { MonsterKind.Armor, new MonsterInfo { Name = "Живые доспехи", Floor = "−3", FloorName = "Подземный город", Danger = 2, Tool = ToolType.Hammer, NeedsHand = true, Loot = ItemId.ShellfishMeat,
                 Steps = new[] {
                     "Зайди ему за спину — или дождись удара мечом и отступи.",
-                    "Бей молотком трижды по спине или по открытой броне, пока меч застрял. В щит бить нельзя.{4pc}",
+                    "Бей молотком трижды по спине или по открытой броне после промаха. Не бей в щит.{4pc}",
                     "Доспех на колене 3 с. Зажми грип свободной рукой и подними шлем на 20 см.{5pc}" },
                 Dont = new[] {
                     "Щит отклоняет удар всегда. Спереди и сбоку бей по броне после промаха меча.",
                     "Лопатка, сачок, тесак ломаются о броню на 10 с.",
                     "Пустой (ложный) доспех без слизи в щелях шлема — лута нет." },
                 Threat = "Меч перед собой: −12 HP.",
-                Dodge = "Меч поднят и светится красным — 2 шага назад или вбок.",
-                Window = "3 с, пока меч застрял; спина открыта всегда; 3 с на колене" } },
+                Dodge = "Меч над шлемом — шаг вбок. Меч у бедра — отойди назад.",
+                Window = FormatArmorWindow(LivingArmor.DefaultOverheadRecovery, LivingArmor.DefaultKneelTime) } },
             { MonsterKind.Mimic, new MonsterInfo { Name = "Мимик", Floor = "−3", FloorName = "Подземный город", Danger = 2, Tool = ToolType.Hammer, NeedsHand = true, Loot = ItemId.MimicMeat,
                 Steps = new[] {
                     "На сундуке нет пыли и крышка шевелится. Слегка постучи молотком по крышке сверху или спереди.{6pc}",
@@ -119,8 +119,17 @@ namespace Podz
         {
             var info = Info[k];
             if (k == MonsterKind.Mandrake) info.Window = MandrakeWindow();
+            if (k == MonsterKind.Armor)
+            {
+                var armor = DungeonManager.I?.SavedMonsters?.Get(MonsterKind.Armor) as LivingArmor;
+                info.Window = FormatArmorWindow(armor?.OverheadOpeningSeconds ?? LivingArmor.DefaultOverheadRecovery,
+                    armor?.HelmetWindowSeconds ?? LivingArmor.DefaultKneelTime);
+            }
             return info;
         }
+
+        static string FormatArmorWindow(float overhead, float kneel)
+            => $"Сверху мимо: {overhead:0.##} с; боковой промах: {LivingArmor.SweepRecovery:0.##} с; шлем на колене: {kneel:0.##} с.";
 
         internal static string MandrakeWindow()
         {
@@ -159,6 +168,8 @@ namespace Podz
             .Replace("{1pc}", ControlHints.ForMode(" (E)", " (Grip)"))
             .Replace("{2pc}", ControlHints.ForMode(" (ПКМ)", ""))
             .Replace("{3pc}", ControlHints.ForMode(" (E).", " (Grip)."))
+            .Replace("{mandrakePull}", ControlHints.ForMode("нажми E на корне, затем Q, чтобы вытащить",
+                "удерживай Grip на корне и подними руку на 18 см"))
             .Replace("{4pc}", ControlHints.ForMode(" ПК: ЛКМ.", ""))
             .Replace("{5pc}", ControlHints.ForMode(" ПК: E.", ""))
             .Replace("{6pc}", ControlHints.ForMode(" ПК: F.", ""))
