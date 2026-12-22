@@ -10,6 +10,8 @@ namespace Podz
         [SerializeField] MonsterGrabPoint _grab;
         [SerializeField] Renderer _eyes;
         float _gaze, _tailCd;
+        const float ChasePace = 1.30f, ChaseTurn = 230f, AcquireRange = 10.75f;
+        const float PeckPreparationPace = .88f, VrPeckMinimum = .90f, PeckHitRecovery = .85f;
         int _neckHits;
         float _stuckLeft;
         public const float StuckTime = 5f, StunTime = 5f, AfterHitMin = 3f; // пункт 12: у василиска окна по 5 с
@@ -173,22 +175,27 @@ namespace Podz
             {
                 case "Патруль":
                     NoGlow();
-                    Wander(patrolSpeed, dt);
-                    if (CanSeePlayer(10f)) SetState("Наступает");
+                    if (CanSeePlayer(AcquireRange))
+                    {
+                        Face(ToPlayerFlat, dt, ChaseTurn);
+                        SetState("Наступает");
+                    }
+                    else Wander(patrolSpeed, dt);
                     break;
                 case "Наступает":
                     NoGlow();
-                    Face(ToPlayerFlat, dt, 180f);
+                    Face(ToPlayerFlat, dt, ChaseTurn);
                     if (DistToPlayer > 14f) SetState("Патруль");
                     else if (DistToPlayer < 2.3f && PlayerInFront(.3f)) SetState("Замах");
-                    else Move(ToPlayerFlat, chaseSpeed, dt);
+                    else Move(ToPlayerFlat, chaseSpeed * ChasePace, dt);
                     break;
                 case "Замах":
                     Telegraph();
-                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / peckWindup);
+                    float windupDuration = (IsXR ? Mathf.Max(peckWindup, VrPeckMinimum) : peckWindup) * PeckPreparationPace;
+                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / windupDuration);
                     _neck.localPosition = _neckRest + new Vector3(0,.07f,-.10f) * windup;
                     _head.localPosition = _headRest + new Vector3(0,.16f,-.19f) * windup;
-                    if (StateTime > peckWindup) SetState("Клевок");
+                    if (StateTime > windupDuration) SetState("Клевок");
                     break;
                 case "Клевок":
                     if (!_peckObstructed)
@@ -207,7 +214,7 @@ namespace Podz
                     break;
                 case "Пауза":
                     NoGlow();
-                    if (StateTime > 1f) SetState("Наступает");
+                    if (StateTime > PeckHitRecovery) SetState("Наступает");
                     break;
                 case "Оглушён":
                     Window();
@@ -341,7 +348,7 @@ namespace Podz
                 _peckCue.transform.position = new Vector3(_peckPoint.x, transform.position.y + .025f, _peckPoint.z);
                 _peckCue.enabled = true;
                 if (!TryPlayPrefabCue(peckCueSound, _head.position, .35f))
-                    Sfx.Play(SfxId.Warn, _head.position, .35f);
+                    MonsterSpatialCue.Play(Kind, MonsterSpatialCue.Event.Warning, _head.position);
             }
             else if (_peckCue != null) _peckCue.enabled = to == "Клевок";
             if (from == "Хвост: замах" && _tail != null) _tail.localRotation = _tailRest;

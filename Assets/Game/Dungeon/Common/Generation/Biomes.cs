@@ -163,52 +163,6 @@ namespace Podz
             }
         }
 
-        static void Fortress(Transform t, int type, Biome b)
-        {
-            // факелы на стенах и знамёна
-            for (int s = -1; s <= 1; s += 2)
-            {
-                var torch = Prim.Cyl("Torch", t, new Vector3(s * 3.8f, 1.8f, 1.5f), new Vector3(0.08f, 0.45f, 0.08f), new Color(0.35f, 0.2f, 0.1f));
-                var flame = Glow(Prim.Sphere("TorchFlame", t, new Vector3(s * 3.8f, 2.1f, 1.5f), new Vector3(0.14f, 0.22f, 0.14f), new Color(1f, 0.6f, 0.2f)), new Color(1f, 0.5f, 0.1f) * 3f);
-                flame.AddComponent<Flicker>().Init(Prim.PointLight(flame.transform, Vector3.zero, b.Light, 6f, 1.2f));
-            }
-            Prim.Part(PrimitiveType.Cube, "Banner", t, new Vector3(2.2f, 2.0f, 3.85f), new Vector3(0.9f, 1.4f, 0.03f), new Color(0.6f, 0.08f, 0.08f));
-            Glow(Prim.Sphere("BannerSign", t, new Vector3(2.2f, 2.1f, 3.82f), new Vector3(0.35f, 0.35f, 0.02f), new Color(1f, 0.8f, 0.2f)), new Color(0.6f, 0.4f, 0.05f));
-            switch (type)
-            {
-                case 0: // ворота
-                    for (int s = -1; s <= 1; s += 2) Prim.Part(PrimitiveType.Cube, "GateTower", t, new Vector3(s * 1.7f, 1.5f, -3.4f), new Vector3(0.7f, 3f, 0.7f), b.Wall * 1.2f);
-                    break;
-                case 1: // оружейная — стойки с оружием
-                    for (int i = 0; i < 3; i++)
-                    {
-                        Prim.Part(PrimitiveType.Cube, "Rack", t, new Vector3(-3.4f, 0.7f, -1.5f + i * 1.3f), new Vector3(0.3f, 1.4f, 1.0f), new Color(0.4f, 0.28f, 0.15f));
-                        Prim.Part(PrimitiveType.Cube, "Spear", t, new Vector3(-3.2f, 1.1f, -1.5f + i * 1.3f), new Vector3(0.04f, 1.9f, 0.04f), new Color(0.75f, 0.75f, 0.8f));
-                    }
-                    break;
-                case 2: // казарма — койки
-                    for (int i = 0; i < 3; i++) Prim.Part(PrimitiveType.Cube, "Bunk", t, new Vector3(3f, 0.3f, -2.5f + i * 1.7f), new Vector3(1.0f, 0.3f, 1.6f), new Color(0.45f, 0.35f, 0.25f));
-                    break;
-                case 3: // коридор знамён
-                    for (int i = -1; i <= 1; i++) Prim.Part(PrimitiveType.Cube, "Banner", t, new Vector3(-3.85f, 2.0f, i * 2.2f), new Vector3(0.03f, 1.4f, 0.8f), new Color(0.15f, 0.2f, 0.6f));
-                    break;
-                case 4: // сокровищница — монеты
-                    for (int i = 0; i < 12; i++) Glow(Prim.Cyl("Coin", t, R(2.5f, 2.5f) + Vector3.up * 0.02f, new Vector3(0.18f, 0.03f, 0.18f), new Color(1f, 0.8f, 0.2f)), new Color(0.5f, 0.35f, 0f));
-                    break;
-                case 5: // кладовая — бочки и мешки
-                    for (int i = 0; i < 4; i++) Prim.Cyl("Barrel", t, new Vector3(3.2f, 0.45f, -2.6f + i * 0.9f), new Vector3(0.7f, 0.9f, 0.7f), new Color(0.5f, 0.32f, 0.16f));
-                    for (int i = 0; i < 3; i++) Prim.Sphere("Sack", t, new Vector3(-3.1f, 0.25f, -2f + i * 0.8f), new Vector3(0.6f, 0.5f, 0.5f), new Color(0.75f, 0.65f, 0.45f));
-                    break;
-                case 6: // часовня
-                    Prim.Part(PrimitiveType.Cube, "Pew", t, new Vector3(-1.2f, 0.25f, -1f), new Vector3(1.8f, 0.5f, 0.4f), new Color(0.4f, 0.28f, 0.15f));
-                    Prim.Part(PrimitiveType.Cube, "Pew", t, new Vector3(1.2f, 0.25f, -1f), new Vector3(1.8f, 0.5f, 0.4f), new Color(0.4f, 0.28f, 0.15f));
-                    break;
-                case 7: // золотые врата к логову
-                    Arch(t, b);
-                    Glow(Prim.Part(PrimitiveType.Cube, "GoldGate", t, new Vector3(0, 1.4f, 3.7f), new Vector3(2.0f, 2.8f, 0.1f), new Color(1f, 0.75f, 0.2f)), new Color(0.6f, 0.4f, 0.05f));
-                    break;
-            }
-        }
 
         static void Camp(Transform t, Vector3 p)
         {

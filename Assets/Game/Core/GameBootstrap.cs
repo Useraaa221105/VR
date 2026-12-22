@@ -38,6 +38,7 @@ namespace Podz
             SavedDungeonAssets.Active = savedWorld;
             Recipes.ApplyTuning(savedWorld?.RecipeParameters);
             var kitchen = Kitchen.Create(tavernArchitecture);
+            ApprovedToolDisplays.Apply(kitchen);
             var rig = PlayerRig.Create(kitchen.Spawn, 0f);
             var hints = new GameObject("Hints").AddComponent<Hints>();
             Hints.I = hints;

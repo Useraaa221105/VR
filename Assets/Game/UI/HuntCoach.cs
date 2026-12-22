@@ -15,6 +15,7 @@ namespace Podz
         [SerializeField] Transform _outline;
         [SerializeField] Renderer[] _edges = new Renderer[12];
         string _shown = "";
+        Vector2 _extent;
         Transform _target;
 
         /// <summary>Что сейчас написано (для автотеста).</summary>
@@ -46,10 +47,11 @@ namespace Podz
         {
             I = this;
             transform.SetParent(cam, false);
-            transform.localPosition = new Vector3(0, Y, 1.2f); // по центру, над строкой обычных подсказок (−0,36)
+            transform.localPosition = new Vector3(0, HudBottom.Y(HudBottom.Extent, HudBottom.HintInset), HudPanel.Z);
             transform.localRotation = Quaternion.identity;
             if (_text == null) BuildVisual();
             else SavedDungeonAssets.RestoreText(gameObject, true);
+            Prim.SetOverlayColor(_bg, HudPanel.HudTint);
             if (Application.isPlaying) _outline.SetParent(null, false);
         }
 
@@ -128,9 +130,11 @@ namespace Podz
                 }
                 col = s.Strike ? new Color(1f, 0.82f, 0.2f) : new Color(1f, 0.95f, 0.85f);
             }
-            if (msg != _shown)
+            var extent = HudBottom.Extent;
+            if (msg != _shown || _extent != extent)
             {
                 _shown = msg;
+                _extent = extent;
                 string text = msg;
                 if (msg.Length > 50)
                 {   // длинная — в две строки по пробелу ближе к середине
@@ -139,8 +143,7 @@ namespace Podz
                     if (cut > 0) text = msg.Substring(0, cut) + "\n" + msg.Substring(cut + 1);
                 }
                 _text.text = text;
-                int lines = text.Split('\n').Length;
-                _bg.transform.localScale = new Vector3(Mathf.Clamp(HudPanel.TextWidth(_text) + 0.07f, 0.4f, 2f * HudPanel.HalfW - 0.06f), 0.072f * lines + 0.035f, 1f);
+                HudBottom.PlaceHint(transform, _bg, _text, extent);
             }
             _text.color = col;
             Show(!Hints.Visible);

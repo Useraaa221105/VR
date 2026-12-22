@@ -32,7 +32,16 @@ namespace Podz
         [SerializeField, Range(0f, Dmg.Max)] float rainDamage = Dmg.DragonRain;
         [SerializeField, Range(0f, Dmg.Max)] float breathDamagePerSecond = Dmg.DragonBreathPerSec;
         float K => _phase >= 3 ? .8f : 1f;
+        // VR preserves the fast third phase but leaves time for a head/body movement or a real shield lift.
+        float PawWindup => (IsXR ? (_phase >= 3 ? .86f : .95f) : .8f * K) + .17f;
+        float TailWindup => (IsXR ? (_phase >= 3 ? .96f : 1.04f) : K) + .14f;
+        float BiteWindup => (IsXR ? (_phase >= 3 ? .78f : .88f) : .7f * K) + .20f;
 
+        // Keep shared warning/impact clocks in sync; extend time, not damage or hit geometry.
+        const float WindowGrace = .60f, RainWarningGrace = .32f, RainRecoveryGrace = .25f;
+        float RainFlightStart => 1.29f * K + RainWarningGrace;
+        float RainFlightDuration => .54f * K;
+        float RainWaveEnd => RainFlightStart + RainFlightDuration + .15f * K + RainRecoveryGrace;
         float _breathIn, _breathBlocked;
         Vector3 _rainSource, _breathDir, _biteOrigin, _biteTarget, _biteStart, _biteEnd, _flightStart, _flightEnd, _landingPoint;
         [SerializeField, Min(.1f)] float groundRecovery=.95f;
@@ -432,8 +441,10 @@ namespace Podz
             if(to=="Вдох" || to=="Лапа: замах" || to=="Хвост: замах" || to=="Укус: замах" || to=="Тень посадки")
             {
                 scoreDuckUntil = Time.unscaledTime + .42f;
-                if (!TryPlayPrefabCue(attackWarningClip, transform.position, .65f))
-                    Sfx.Play(SfxId.Warn,transform.position,.65f);
+                var origin = to == "Вдох" || to == "Укус: замах" ? Mouth :
+                    to == "Лапа: замах" ? _paw.position : to == "Хвост: замах" ? _tail.position : transform.position;
+                if (!TryPlayPrefabCue(attackWarningClip, origin, .65f))
+                    MonsterSpatialCue.Play(Kind, MonsterSpatialCue.Event.Warning, origin);
             }
             if(to=="Перелёт")Sfx.Play(SfxId.Whoosh,transform.position,.55f);
             if(to=="Укус" || to=="Снижение")Sfx.Play(SfxId.Strike,transform.position,.55f);
@@ -503,7 +514,7 @@ namespace Podz
                     NoGlow();HeadTo(HeadRest,dt);_paw.localPosition=_pawRest;Pursue(dt);break;
                 case "Вдох":
                     Telegraph();HeadTo(HeadRest+Vector3.up*.4f,dt);
-                    if(StateTime>1.5f*K)
+                    if(StateTime>1.5f*K+.30f)
                     {
 
                         _head.rotation=Quaternion.LookRotation(_breathDir,Vector3.up);
@@ -528,27 +539,27 @@ namespace Podz
                         else SetState("Восстановление");
                     }
                     break;
-                case "Перегрев": OpenWindow(overheatTime,dt);break;
-                case "Хвост пролетел": OpenWindow(tailOpenTime,dt);break;
-                case "После посадки": OpenWindow(landingOpenTime,dt);break;
+                case "Перегрев": OpenWindow(overheatTime+WindowGrace,dt);break;
+                case "Хвост пролетел": OpenWindow(tailOpenTime+WindowGrace,dt);break;
+                case "После посадки": OpenWindow(landingOpenTime+WindowGrace,dt);break;
                 case "Восстановление":
                     HeadTo(HeadRest,dt);
                     _head.localRotation=Quaternion.RotateTowards(_head.localRotation,Quaternion.identity,dt*95);
                     _paw.localPosition=Vector3.MoveTowards(_paw.localPosition,_pawRest,dt*4);
                     SwingTail(Mathf.LerpAngle(_tail.localEulerAngles.y,0,Mathf.Clamp01(dt*9)));
-                    if(StateTime>=groundRecovery+(_phase==3?.55f:0)){_paw.localPosition=_pawRest;SwingTail(0);SetState("Ждёт");}
+                    if(StateTime>=groundRecovery+.40f+(_phase==3?.65f:0)){_paw.localPosition=_pawRest;SwingTail(0);SetState("Ждёт");}
                     break;
                 case "Лапа: замах":
-                    Telegraph();_paw.localPosition=Vector3.Lerp(_pawRest,_pawRest+new Vector3(0,1.16f,-.34f),Mathf.SmoothStep(0,1,StateTime/(.8f*K)));
-                    if(StateTime>=.8f*K){_hitDone=false;SetState("Лапа: удар");}break;
+                    Telegraph();_paw.localPosition=Vector3.Lerp(_pawRest,_pawRest+new Vector3(0,1.16f,-.34f),Mathf.SmoothStep(0,1,StateTime/PawWindup));
+                    if(StateTime>=PawWindup){_hitDone=false;SetState("Лапа: удар");}break;
                 case "Лапа: удар":
                     _paw.localPosition=Vector3.Lerp(_pawRest+new Vector3(0,1.16f,-.34f),pawTarget,Mathf.SmoothStep(0,1,StateTime/.30f));
                     Physics.SyncTransforms();
                     if(!_hitDone && PlayerTouches(pawBox)){_hitDone=true;HurtFrom(_paw.position,pawDamage,"удар лапой");}
                     if(StateTime>=.32f)SetState("Восстановление");break;
                 case "Хвост: замах":
-                    Telegraph();SwingTail(Mathf.Lerp(0,tailAim+62,Mathf.SmoothStep(0,1,StateTime/K)));
-                    if(StateTime>=K){tailDodged=false;_hitDone=false;SetState("Хвост: удар");}break;
+                    Telegraph();SwingTail(Mathf.Lerp(0,tailAim+62,Mathf.SmoothStep(0,1,StateTime/TailWindup)));
+                    if(StateTime>=TailWindup){tailDodged=false;_hitDone=false;SetState("Хвост: удар");}break;
                 case "Хвост: удар":
                     SwingTail(Mathf.Lerp(tailAim+62,tailAim-62,Mathf.SmoothStep(0,1,StateTime/.65f)));
                     Physics.SyncTransforms();
@@ -562,7 +573,7 @@ namespace Podz
                     if(StateTime>=.65f)SetState(tailDodged && !_hitDone?"Хвост пролетел":"Восстановление");break;
                 case "Укус: замах":
                     Telegraph();HeadTo(HeadRest+new Vector3(0,.2f,-.9f),dt*2);
-                    if(StateTime>.7f*K)
+                    if(StateTime>BiteWindup)
                     {
                         _biteStart=_head.localPosition;
                         _biteOrigin=Mouth;
@@ -594,8 +605,8 @@ namespace Podz
                     break;
                 case "Дождь":
                     Telegraph();HeadTo(HeadRest,dt);
-                    float t=Mathf.Clamp01((StateTime-1.29f*K)/(.54f*K));
-                    bool visibleRain = StateTime >= 1.29f*K;
+                    float t=Mathf.Clamp01((StateTime-RainFlightStart)/RainFlightDuration);
+                    bool visibleRain = StateTime >= RainFlightStart;
                     if (visibleRain)
                     {
                         // Same visible trajectory, checks and timing as before.
@@ -610,10 +621,10 @@ namespace Podz
                         }
                     }
                     if(!_hitDone && t>=1){_hitDone=true;ResolveRain();}
-                    if(StateTime>1.98f*K){ClearRain();if(_wave<3)StartRainWave();else StartLanding();}break;
+                    if(StateTime>RainWaveEnd){ClearRain();if(_wave<3)StartRainWave();else StartLanding();}break;
                 case "Тень посадки":
                     Telegraph();
-                    if(StateTime>=landingWarning){
+                    if(StateTime>=landingWarning+.40f){
                         var look=Vector3.ProjectOnPlane(P.Feet-_landingPoint,Vector3.up);
                         flightFacing=look.sqrMagnitude>.02f?Quaternion.LookRotation(look):transform.rotation;
                         BeginTransfer("Снижение",_landingPoint);

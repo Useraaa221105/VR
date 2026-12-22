@@ -12,9 +12,11 @@ namespace Podz
         public const float Duration=2f;
         struct Notice { public bool Good; public string Title,Sub,Reason; public float Created; }
         readonly Queue<Notice> _pending=new Queue<Notice>();
-        Transform _root; Renderer _bg; TextMesh _text; float _until;
+        Transform _root; Renderer _bg, _textRenderer; TextMesh _text; float _until;
+        Vector2 _extent;
+        Rect _area;
         public static bool Visible => I != null && I._root != null && I._root.gameObject.activeSelf;
-        public static Rect Area => !Visible ? Rect.zero : new Rect(I.transform.localPosition.x-.46f,I.transform.localPosition.y+.08f,.92f,.16f);
+        public static Rect Area => !Visible || HudPanel.ModalOpen ? Rect.zero : I._area;
         static readonly string[] _names={"Слайм","Ходячий гриб","Мандрагора","Василиск","Живые доспехи","Мимик","Красный дракон"};
         public static void Captured(MonsterKind k,ItemId loot,int count)
         {
@@ -37,45 +39,50 @@ namespace Podz
             _root=new GameObject("CornerNotice").transform;_root.SetParent(transform,false);
             _bg=Prim.Hud(Prim.Quad("NoticeBg",_root,new Vector3(0,0,.004f),new Vector2(.92f,.16f),new Color(.05f,.05f,.04f,1f)));
             _bg.sortingOrder=20;
-            _text=Prim.Text(_root,new Vector3(-.43f,.055f,0),"",.032f,Color.white,TextAnchor.UpperLeft);_text.GetComponent<MeshRenderer>().sortingOrder=21;
+            Prim.SetOverlayColor(_bg, HudPanel.HudTint);
+            _text=Prim.Text(_root,new Vector3(-.43f,.055f,0),"",.032f,Color.white,TextAnchor.UpperLeft);
+            _textRenderer=_text.GetComponent<MeshRenderer>();_textRenderer.sortingOrder=21;
             _root.gameObject.SetActive(false);
         }
         void Enqueue(Notice n)
         {
             if(_pending.Count>=4)_pending.Dequeue();
-            n.Created=Time.time;
+            n.Created=Time.unscaledTime;
             _pending.Enqueue(n);if(!Visible)Next();
         }
         void Next()
         {
             if(_pending.Count==0){_root.gameObject.SetActive(false);return;}
-            while(_pending.Count>0 && Time.time-_pending.Peek().Created>4f)_pending.Dequeue();
+            while(_pending.Count>0 && Time.unscaledTime-_pending.Peek().Created>4f)_pending.Dequeue();
             if(_pending.Count==0){_root.gameObject.SetActive(false);return;}
             var n=_pending.Dequeue();
             string message=n.Title+(string.IsNullOrEmpty(n.Sub)?"":"\n"+n.Sub);
             // Обоснование порчи хранится в бестиарии/добровольной помощи, не заполняет угол длинными инструкциями.
             _text.text=message;_text.color=n.Good?new Color(.65f,1f,.7f):new Color(1f,.65f,.55f);
-            _until=Time.time+Duration;_root.gameObject.SetActive(true);
+            _until=Time.unscaledTime+Duration;_root.gameObject.SetActive(true);
+            Layout(HudBottom.Extent);
+        }
+        void Layout(Vector2 extent)
+        {
+            _extent = extent;
+            var size = HudBottom.Fit(_text, extent, .77f, ControlHints.XR ? .032f : .030f);
+            float x = -extent.x + HudPanel.Margin;
+            float y = HudBottom.Y(extent, HudBottom.NoticeInset);
+            transform.localPosition = new Vector3(x + size.x * .5f, y, HudPanel.Z);
+            _bg.transform.localScale = new Vector3(size.x, size.y, 1f);
+            _text.transform.localPosition = new Vector3(-size.x * .5f + .014f, size.y * .5f - .012f, 0);
+            _area = new Rect(x, y + size.y * .5f, size.x, size.y);
         }
         void Update()
         {
-            float w=Mathf.Min(.92f,HudPanel.HalfW*1.1f);
-            float hw=HudPanel.HalfW, hh=HudPanel.HalfH;
-            // Keep dungeon notifications inside the common view: each eye can have a different frustum.
-            if(ControlHints.XR && Tools.InDungeon)
-            {
-                hw=Mathf.Min(hw,.75f);
-                hh=Mathf.Min(hh,.79f);
-            }
-            transform.localPosition=new Vector3(-hw+HudPanel.Margin+w*.5f,-hh+HudPanel.Margin+.09f,HudPanel.Z);
-            _bg.transform.localScale=new Vector3(w,.16f,1);
-            _text.transform.localPosition=new Vector3(-w*.5f+.02f,.055f,0);
-            _text.characterSize=.032f*10f/64f;
-            float tw=HudPanel.TextWidth(_text);if(tw>w-.04f)_text.characterSize*=Mathf.Max(.6f,(w-.04f)/tw);
-            if(Visible && Time.time>=_until)Next();
-            if(_root!=null)foreach(var r in _root.GetComponentsInChildren<Renderer>())r.enabled=!HudPanel.ModalOpen;
+            if (!Visible) return;
+            if (Time.unscaledTime >= _until) Next();
+            if (!Visible) return;
+            var extent = HudBottom.Extent;
+            if (_extent != extent) Layout(extent);
+            _bg.enabled = _textRenderer.enabled = !HudPanel.ModalOpen;
         }
-        public static void DebugHold(){if(I!=null)I._until=Time.time+Duration;}
+        public static void DebugHold(){if(I!=null)I._until=Time.unscaledTime+Duration;}
         void OnDestroy(){if(I==this)I=null;}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]static void Reset(){I=null;LastTitle=LastText="";ShownGood=ShownBad=0;}
     }

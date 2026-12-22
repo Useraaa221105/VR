@@ -9,6 +9,8 @@ namespace Podz
     {
         const float Duty = .60f; // 60% stance per foot; right is exactly half a cycle later.
         const float Clearance = .003f;
+        const float TurnTravelPerDegree = .0035f;
+        const float MaxPhaseStep = .095f; // cannot skip the .10 cycle of double support
         readonly LivingArmor owner;
         readonly Transform root;
         readonly Leg left, right;
@@ -141,7 +143,7 @@ namespace Podz
                 - leg.ankleRotation * (hinge * leg.scale);
         }
 
-        void Foot(Leg leg, float q, float dt, float speed, float yawRate, float stride, float translationShare, bool moving)
+        void Foot(Leg leg, float q, float dt, float speed, float yawRate, float stride, float phaseRate, float translationShare, bool moving)
         {
             bool raised = q >= Duty;
             if (raised)
@@ -151,15 +153,15 @@ namespace Podz
                     leg.swing = true;
                     leg.swingStart = leg.plant;
                     leg.fromYaw = leg.plantYaw;
-                    float prediction = Mathf.Clamp((1f - Duty) * stride / Mathf.Max(.48f, speed) + .060f, .20f, .40f);
-                    float predictedTurn = Mathf.Clamp(yawRate * prediction, -32f, 32f);
+                    float prediction = (1f - q) / Mathf.Max(.6f, phaseRate);
+                    float predictedTurn = Mathf.Clamp(yawRate * prediction, -38f, 38f);
                     Vector3 neutral = root.TransformVector(leg.neutralSole);
                     // Aim ahead of the *future* hips at landing by half the upcoming
                     // stance travel, not merely ahead of today's hips. Capping the
                     // whole forward target at a quarter metre would force slippage
                     // near toe-off at 1 m/s.
                     Vector3 strideDirection = velocity.sqrMagnitude > .012f ? velocity.normalized : Vector3.zero;
-                    float lead = (1f - q + Duty * .5f) * stride * translationShare;
+                    float lead = Mathf.Min(.43f, (1f - q + Duty * .5f) * stride * translationShare);
                     leg.swingGoal = root.position + Quaternion.Euler(0f, predictedTurn, 0f) * neutral
                         + strideDirection * lead;
                     leg.swingGoal.y = Surface(leg.swingGoal);
@@ -262,12 +264,15 @@ namespace Podz
             bool moving = !isAttack && dt > 0f && (step > .00025f || Mathf.Abs(yawDelta) > .10f);
             if (dt > 0f)
             {
-                Vector3 actual = moving ? Vector3.ClampMagnitude(delta / dt, 1.15f) : Vector3.zero;
-                velocity = Vector3.Lerp(velocity, actual, 1f - Mathf.Exp(-15f * dt));
+                Vector3 actual = moving ? Vector3.ClampMagnitude(delta / dt, 1.8f) : Vector3.zero;
+                velocity = Vector3.Lerp(velocity, actual, 1f - Mathf.Exp(-20f * dt));
             }
             float speed = velocity.magnitude;
-            float stride = Mathf.Lerp(.68f, .88f, Mathf.Clamp01(speed));
-            if (moving) phase = Mathf.Repeat(phase + Mathf.Min(.20f, (step + Mathf.Abs(yawDelta) * .0024f) / stride), 1f);
+            float stride = Mathf.Lerp(.66f, .76f, Mathf.InverseLerp(0f, 1.45f, speed));
+            float turnTravel = Mathf.Abs(yawDelta) * TurnTravelPerDegree;
+            float gaitTravel = step + turnTravel;
+            float advance = Mathf.Min(MaxPhaseStep, gaitTravel / stride);
+            if (moving) phase = Mathf.Repeat(phase + advance, 1f);
             else if (dt > 0f && (left.swing || right.swing))
             {
                 // Land the last lifted foot even when AI has stopped; don't start a second
@@ -276,9 +281,10 @@ namespace Podz
                 phase = Mathf.Repeat(phase + Mathf.Min(1.00001f - q, dt * (isAttack ? 4.5f : 2.8f)), 1f);
             }
             float yawRate = dt > .00001f ? yawDelta / dt : 0f;
-            float share = Mathf.Clamp01(step / Mathf.Max(.0001f, step + Mathf.Abs(yawDelta) * .0024f));
-            Foot(left, phase, dt, speed, yawRate, stride, share, moving);
-            Foot(right, Mathf.Repeat(phase + .5f, 1f), dt, speed, yawRate, stride, share, moving);
+            float share = Mathf.Clamp01(step / Mathf.Max(.0001f, gaitTravel));
+            float phaseRate = dt > .00001f ? advance / dt : 0f;
+            Foot(left, phase, dt, speed, yawRate, stride, phaseRate, share, moving);
+            Foot(right, Mathf.Repeat(phase + .5f, 1f), dt, speed, yawRate, stride, phaseRate, share, moving);
 
             gaitWeight = isAttack ? 0f : Mathf.MoveTowards(gaitWeight, moving ? 1f : 0f, dt * 5.5f);
             float sway = Mathf.Sin(2f * Mathf.PI * phase) * gaitWeight;

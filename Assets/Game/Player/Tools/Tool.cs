@@ -39,13 +39,14 @@ namespace Podz
 
         [SerializeField] Vector3 _normalLocal = Vector3.up;
         [SerializeField] float _castR = 0.06f;
-        const float NetCenter = .88f;
-        const float NetRimRadius = .48f;
-        const float NetRimHalfWidth = .011f;
+        const float NetCenter = .465f;
+        const float NetRimRadiusX = .115f, NetRimRadiusZ = .135f;
+        const float NetRimHalfWidth = .0065f;
+        static readonly Vector2 NetClearRadii = new Vector2(NetRimRadiusX - NetRimHalfWidth, NetRimRadiusZ - NetRimHalfWidth);
         float _brokenUntil, _returnAt = -1;
         const float DropReturnSeconds = 3f;
         Rigidbody _dropBody;
-        BoxCollider _dropCollider;
+        Collider[] _dropColliders;
         Transform _dropWorld;
         float _dropMinY;
         [SerializeField] Renderer[] _rends;
@@ -72,6 +73,7 @@ namespace Podz
         HashSet<int> _contactPrev = new HashSet<int>(), _contactNow = new HashSet<int>();
         readonly Dictionary<int, float> _cooldown = new Dictionary<int, float>();
         float _pruneAt;
+        bool _cueFast, _cueSurface;
 
         public static Tool FindWorldTool(ToolType t)
         {
@@ -94,6 +96,7 @@ namespace Podz
                     saved._restoreAuthoredMaterials = true;
                 }
                 saved.ReturnHome();
+                if (t == ToolType.Net) NetBagVisual.Attach(saved);
                 if (worldTool) _worldTools.Add(saved);
                 _all.Add(saved);
                 return saved;
@@ -150,26 +153,29 @@ namespace Podz
             switch (Type)
             {
                 case ToolType.Spatula: // широкая плоская лопатка с прорезями, зелёная
-                    RodZ("Handle", new Vector3(0, 0, 0.13f), 0.028f, 0.26f, wood);
-                    RodZ("Grip", new Vector3(0, 0, 0.06f), 0.034f, 0.08f, col, 0.35f);
-                    RodZ("Neck", new Vector3(0, 0, 0.27f), 0.018f, 0.05f, steel);
-                    Box("Blade", new Vector3(0, 0, 0.34f), new Vector3(0.14f, 0.012f, 0.13f), col, 0.45f);
-                    Part(PrimitiveType.Cylinder, "BladeTip", new Vector3(0, 0, 0.405f), new Vector3(0.14f, 0.006f, 0.07f), col, 0.45f);
-                    for (int i = -1; i <= 1; i++) Box("Slot", new Vector3(i * 0.035f, 0.007f, 0.345f), new Vector3(0.012f, 0.003f, 0.08f), col * 0.35f);
-                    Tip.localPosition = new Vector3(0, 0, 0.34f); _normalLocal = Vector3.up; _castR = 0.07f;
-                    boxC = new Vector3(0, 0, 0.2f); boxS = new Vector3(0.13f, 0.05f, 0.42f); break;
-                case ToolType.Net: // длинная ручка, круглый голубой обруч, сетка-мешок
-                    RodZ("Handle", new Vector3(0, 0, 0.2f), 0.026f, 0.4f, wood);
-                    RodZ("Grip", new Vector3(0, 0, 0.05f), 0.032f, 0.09f, col, 0.35f);
-                    for (int i = 0; i < 14; i++)
+                    RodZ("Handle", new Vector3(0, 0, .105f), .028f, .21f, wood);
+                    RodZ("Grip", new Vector3(0, 0, .06f), .034f, .08f, col, .35f);
+                    RodZ("Neck", new Vector3(0, 0, .23f), .018f, .05f, steel);
+                    Box("Blade", new Vector3(0, 0, .28947f), new Vector3(.10f, .012f, .12f), col, .45f);
+                    Tip.localPosition = new Vector3(0, 0, .28947f); _normalLocal = Vector3.up; _castR = .07f;
+                    boxC = new Vector3(0, 0, .175f); boxS = new Vector3(.10f, .034f, .35f); break;
+                case ToolType.Net:
+                    RodZ("Handle", new Vector3(0, 0, .166f), .029f, .332f, wood);
+                    RodZ("Grip", new Vector3(0, 0, .05f), .032f, .09f, col, .35f);
+                    const int sides = 48;
+                    for (int i = 0; i < sides; i++)
                     {
-                        float a = i / 14f * Mathf.PI * 2f, a2 = (i + 0.5f) / 14f * Mathf.PI * 2f;
-                        var p = new Vector3(Mathf.Sin(a2) * NetRimRadius, 0, NetCenter + Mathf.Cos(a2) * NetRimRadius);
-                        Box("Hoop", p, new Vector3(0.022f, 0.022f, 0.22f), col, 0.6f, new Vector3(0, a2 * Mathf.Rad2Deg + 90f, 0));
+                        float a = i * Mathf.PI * 2f / sides, b = (i + 1) * Mathf.PI * 2f / sides;
+                        var p = new Vector3(Mathf.Sin(a) * NetRimRadiusX, 0, NetCenter + Mathf.Cos(a) * NetRimRadiusZ);
+                        var q = new Vector3(Mathf.Sin(b) * NetRimRadiusX, 0, NetCenter + Mathf.Cos(b) * NetRimRadiusZ);
+                        var d = q - p;
+                        var segment = Box("Hoop", (p + q) * .5f, new Vector3(.013f, .013f, d.magnitude + .005f), col, .3f);
+                        segment.transform.localRotation = Quaternion.LookRotation(d, Vector3.up);
                     }
-                    Part(PrimitiveType.Sphere, "Mesh", new Vector3(0, -0.19f, NetCenter), new Vector3(0.93f, 0.40f, 0.93f), new Color(0.75f, 0.92f, 1f, 0.5f), 0.15f);
-                    Tip.localPosition = new Vector3(0, 0, NetCenter); _normalLocal = Vector3.up; _castR = 0.2f;
-                    boxC = new Vector3(0, -0.1f, 0.68f); boxS = new Vector3(0.98f, 0.42f, 1.36f); break;
+                    // Low-cost fallback bag; normal runtime uses the authored woven net.
+                    Part(PrimitiveType.Sphere, "Mesh", new Vector3(0, .1425f, NetCenter), new Vector3(.217f, .285f, .257f), new Color(.75f, .72f, .58f, .5f));
+                    Tip.localPosition = new Vector3(0, 0, NetCenter); _normalLocal = Vector3.up; _castR = .2f;
+                    boxC = new Vector3(0, .135f, .303f); boxS = new Vector3(.247f, .303f, .607f); break;
                 case ToolType.Cleaver: // широкий прямоугольный клинок с оранжевым светящимся лезвием и дыркой
                     RodZ("Handle", new Vector3(0, 0, 0.07f), 0.032f, 0.14f, new Color(0.3f, 0.18f, 0.1f));
                     Box("Guard", new Vector3(0, -0.02f, 0.145f), new Vector3(0.03f, 0.07f, 0.015f), col, 0.5f);
@@ -217,12 +223,14 @@ namespace Podz
 
         public void Grab(HandController hand)
         {
+            bool drawn = IsHome;
             StopDrop();
             Holder = hand;
             transform.SetParent(hand.transform, false);
             transform.localPosition = Vector3.zero;
             transform.localRotation = Quaternion.identity;
             ResetHitTracking();
+            DungeonToolCue.Play(Type, drawn ? DungeonToolCue.Event.Draw : DungeonToolCue.Event.Grip, transform.position);
         }
 
         internal bool TryTransferGrip(HandController other)
@@ -235,20 +243,27 @@ namespace Podz
 
         public void Release(HandController hand, Vector3 v)
         {
+            CapturedNetVisual.DetachOnRelease(this);
+            // The displayed pose may already be resolved back from a solid wall.
+            // Do not spawn a live rigidbody at the raw, hidden/intersecting tracking pose.
+            bool blockedPresentation = !RuinsRenderVisible || RuinsRenderOffset.sqrMagnitude > .000025f;
             Holder = null;
             RestoreRuinsPresentation();
             ResetHitTracking();
             var player = PlayerRig.I;
             if (ToolRules.IsKitchenTool(Type) || (player != null && !player.IsXR))
             {
+                if (Home != null) DungeonToolCue.Play(Type, DungeonToolCue.Event.Stow, Home.position);
                 ReturnHome();
                 return;
             }
-            if ((hand != null && !hand.RuinsContactAllowed(Tip != null ? Tip.position : transform.position, transform)) ||
-                (Home != null && Vector3.Distance(transform.position, Home.position) < HolsterReturnRadius))
+            if (Home != null && (blockedPresentation ||
+                (hand != null && !hand.RuinsContactAllowed(Tip != null ? Tip.position : transform.position, transform)) ||
+                Vector3.Distance(transform.position, Home.position) < HolsterReturnRadius))
             {
                 ReturnHome();
-                InteractionFeedback.Emit(Home.position, hand);
+                DungeonToolCue.Play(Type, DungeonToolCue.Event.Stow, Home.position);
+                InteractionFeedback.EmitTool(Home.position, hand, !DungeonToolCue.Active(Type));
                 return;
             }
 
@@ -267,27 +282,27 @@ namespace Podz
             if (_dropBody == null)
             {
                 // A separate solid is enabled only on the ground. The authored trigger and Tip do not change.
-                var size = GetComponent<BoxCollider>();
-                var solid = new GameObject("DroppedToolSolid");
-                solid.transform.SetParent(transform, false);
-                _dropCollider = solid.AddComponent<BoxCollider>();
-                _dropCollider.center = size != null ? size.center : Vector3.zero;
-                _dropCollider.size = size != null ? size.size : Vector3.one * .12f;
+                _dropColliders = DungeonToolDropShape.Create(this, GetComponent<BoxCollider>(), _restoreAuthoredMaterials);
                 _dropBody = gameObject.AddComponent<Rigidbody>();
                 _dropBody.mass = .45f;
             }
 
             _dropWorld = DungeonManager.I.WorldRoot;
             _dropMinY = Mathf.Min(player.Feet.y, transform.position.y) - 3f;
-            _dropCollider.enabled = true;
             var capsule = player.GetComponentInChildren<CharacterController>();
-            if (capsule != null) Physics.IgnoreCollision(_dropCollider, capsule);
+            foreach (var solid in _dropColliders)
+            {
+                solid.enabled = true;
+                if (capsule != null) Physics.IgnoreCollision(solid, capsule);
+            }
             _dropBody.isKinematic = false;
             _dropBody.position = transform.position;
             _dropBody.rotation = transform.rotation;
             _dropBody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             _dropBody.interpolation = RigidbodyInterpolation.Interpolate;
             _dropBody.angularVelocity = Vector3.zero;
+            _dropBody.ResetCenterOfMass();
+            _dropBody.ResetInertiaTensor();
             GrabItem.SetVelocity(_dropBody, Vector3.ClampMagnitude(velocity, 3f));
         }
 
@@ -296,22 +311,39 @@ namespace Podz
             _returnAt = -1;
             _dropWorld = null;
             if (_dropBody == null) return;
-            _dropCollider.enabled = false;
+            foreach (var solid in _dropColliders) solid.enabled = false;
             _dropBody.interpolation = RigidbodyInterpolation.None;
             _dropBody.collisionDetectionMode = CollisionDetectionMode.Discrete;
             _dropBody.isKinematic = true;
         }
 
+        void OnCollisionEnter(Collision collision)
+        {
+            // Actual Rigidbody contact for dropped items only; ignore the held trigger
+            // and very soft resting contacts.
+            if (_dropBody == null || _dropBody.isKinematic || Holder != null ||
+                collision.contactCount == 0 || collision.relativeVelocity.sqrMagnitude < .35f * .35f) return;
+            var contact = collision.GetContact(0);
+            DungeonToolCue.Play(Type, DungeonToolCue.Event.Impact, contact.point, collision.collider);
+        }
+
         public void ReturnHome()
         {
+            CapturedNetVisual.DetachOnRelease(this);
+            bool returnedDropped = _returnAt >= 0f && Holder == null;
             RestoreRuinsPresentation();
             StopDrop();
             ResetHitTracking();
-            if (Holder != null) { var h = Holder; Holder = null; h.ClearIfHolding(this); }
+            if (Holder != null)
+            {
+                var h = Holder; Holder = null; h.ClearIfHolding(this);
+                if (Home != null) DungeonToolCue.Play(Type, DungeonToolCue.Event.Stow, Home.position);
+            }
             if (Home == null) return;
             transform.SetParent(Home, false);
             transform.localPosition = Vector3.zero;
             transform.localRotation = Quaternion.identity;
+            if (returnedDropped) DungeonToolCue.Play(Type, DungeonToolCue.Event.Stow, Home.position);
         }
 
         public void Break(float seconds)
@@ -356,6 +388,8 @@ namespace Podz
                     if (renderer == null) continue;
                     var m = inverse * renderer.localToWorldMatrix;
                     var b = renderer.localBounds;
+                    if (Type == ToolType.Net && TryGetComponent<NetBagVisual>(out var net) &&
+                        net.AuthoredBounds(renderer, out var authoredBounds)) b = authoredBounds;
                     // Including the raw grip origin prevents a disconnected far-side render box.
                     _ruinsHasBounds = true;
                     for (int i = 0; i < 8; i++)
@@ -479,6 +513,7 @@ namespace Podz
             _hasLast = false;
             _sampleCount = 0;
             TipVelocity = Vector3.zero;
+            _cueFast = _cueSurface = false;
             _contactPrev.Clear();
             _contactNow.Clear();
         }
@@ -487,7 +522,7 @@ namespace Podz
         {
             if (_ruinsOverride && (Holder == null || PlayerRig.I?.IsXR != true || RuinsHandPresentation.World == null))
                 RestoreRuinsPresentation();
-            if (Holder == null || !Holder.TrackingAvailable || Tip == null || Type == ToolType.Shield ||
+            if (Holder == null || !Holder.TrackingAvailable || Tip == null || (Type == ToolType.Shield && !DungeonToolCue.Active(Type)) ||
                 ToolRules.HuntActionsBlocked || DebugOverlay.VrMenuOpen || (Fader.I != null && Fader.I.Busy))
             {
                 if (_hasLast || _sampleCount != 0) ResetHitTracking();
@@ -529,10 +564,22 @@ namespace Podz
             var d = tip - previousTip;
             float dist = d.magnitude;
             bool moving = dist > 0.001f;
+            if (DungeonToolCue.Active(Type))
+            {
+                float speedSq = TipVelocity.sqrMagnitude;
+                if (!_cueFast && speedSq >= 2.6f * 2.6f)
+                {
+                    _cueFast = true;
+                    DungeonToolCue.Play(Type, DungeonToolCue.Event.Swing, tip);
+                }
+                else if (speedSq < 1.45f * 1.45f) _cueFast = false;
+            }
             int sweeps = moving ? Physics.SphereCastNonAlloc(previousTip, _castR, d / dist,
                 _castBuf, dist, ~0, QueryTriggerInteraction.Collide) : 0;
             int overlaps = Physics.OverlapSphereNonAlloc(tip, _castR, _overBuf, ~0, QueryTriggerInteraction.Collide);
             var reachWorld = FloorOneReach.World;
+            if (DungeonToolCue.Active(Type)) CueSolidContact(reachWorld, tip, sweeps);
+            if (Type == ToolType.Shield) { _lastTip = sample; return; }
             bool? clearArm = null;
             for (int i = 0; i < sweeps; i++)
             {
@@ -547,6 +594,26 @@ namespace Podz
             _lastTip = sample;
 
             if (Time.time > _pruneAt) PruneCooldowns();
+        }
+
+        void CueSolidContact(Transform world, Vector3 tip, int count)
+        {
+            float closest = float.PositiveInfinity;
+            Vector3 point = tip;
+            Collider surface = null;
+            if (world != null && TipVelocity.sqrMagnitude >= .9f * .9f)
+                for (int i = 0; i < count; i++)
+                {
+                    var hit = _castBuf[i];
+                    if (hit.distance >= closest || hit.collider == null || hit.collider.isTrigger ||
+                        !FloorOneReach.SolidWorld(hit.collider, world, transform)) continue;
+                    closest = hit.distance;
+                    point = hit.point == Vector3.zero ? tip : hit.point;
+                    surface = hit.collider;
+                }
+            bool touching = !float.IsPositiveInfinity(closest);
+            if (touching && !_cueSurface) DungeonToolCue.Play(Type, DungeonToolCue.Event.Impact, point, surface);
+            _cueSurface = touching;
         }
 
         static bool BroadNeckContact(Collider collider, Basilisk basilisk, RaycastHit[] sweeps, int sweepCount,
@@ -625,7 +692,9 @@ namespace Podz
                 ordinary?.ReportHuntHit(h, "environment-blocked");
                 return;
             }
-            if (ordinary == null && !(target is Ingredient)) InteractionFeedback.Emit(point, Holder);
+            if (ordinary == null && !(target is Ingredient))
+                InteractionFeedback.EmitTool(point, Holder, h.Speed < .9f || !DungeonToolCue.Active(Type));
+            if (h.Speed >= .9f) DungeonToolCue.Play(Type, DungeonToolCue.Event.Impact, point, col);
             target.OnToolHit(h);
         }
 
@@ -663,9 +732,39 @@ namespace Podz
                 mushroom.TraceNet("environment-blocked", TipVelocity);
                 return;
             }
-            float radius = (NetRimRadius * Mathf.Cos(Mathf.PI / 14f) - NetRimHalfWidth)
-                * Mathf.Min(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z));
-            mushroom.TryNetCatch(TipVelocity, mushroom.DomeFitsHoop(opening, normal, radius));
+            bool compact = Tip.parent == transform && Mathf.Abs(Tip.localPosition.z - NetCenter) < .02f;
+            // Keep the established circular profile on any legacy authored prefab
+            // until its matching compact mesh and tip have both been validated.
+            float legacyRadius = .48f * Mathf.Cos(Mathf.PI / 14f) - .011f;
+            var clearRadii = compact ? NetClearRadii : Vector2.one * legacyRadius;
+            bool fits = mushroom.DomeFitsOval(opening, transform, clearRadii);
+            if (compact && fits && reachWorld != null)
+            {
+                // A legal rim-center ray is not enough near a thin wall or doorway:
+                // also sweep the four real rim edges into the crossing plane.
+                if (!NetRimClear(reachWorld, previousTip, opening, mushroom.transform))
+                {
+                    mushroom.TraceNet("rim-environment-blocked", TipVelocity);
+                    return;
+                }
+            }
+            var facingCap = cap.transform.TransformPoint(cap.center);
+            if (mushroom.TryNetCatch(TipVelocity, fits, compact
+                    ? loot => CapturedNetVisual.Show(mushroom, this, opening, facingCap, loot)
+                    : null))
+                DungeonToolCue.Play(Type, DungeonToolCue.Event.Impact, opening);
+        }
+
+        bool NetRimClear(Transform world, Vector3 from, Vector3 to, Transform ignore)
+        {
+            var a = transform.TransformVector(Vector3.right * (NetRimRadiusX + NetRimHalfWidth));
+            var b = transform.TransformVector(Vector3.forward * (NetRimRadiusZ + NetRimHalfWidth));
+            return FloorOneReach.SegmentClear(world, from+a, to+a, ignore) &&
+                   FloorOneReach.SegmentClear(world, from-a, to-a, ignore) &&
+                   FloorOneReach.SegmentClear(world, from+b, to+b, ignore) &&
+                   FloorOneReach.SegmentClear(world, from-b, to-b, ignore) &&
+                   FloorOneReach.SegmentClear(world, to-a, to+a, ignore) &&
+                   FloorOneReach.SegmentClear(world, to-b, to+b, ignore);
         }
 
         /// <summary>Чистим кеш кулдаунов — иначе в нём копились бы id уже удалённых монстров.</summary>

@@ -9,6 +9,7 @@ namespace Podz
         [field: SerializeField] public ItemId Id { get; private set; }
         [field: SerializeField] public int Amount { get; private set; }
         bool _collecting, _insideMouth;
+        internal bool DeferredCapturePresentation { get; set; }
         HandController _depositHand, _bagHand;
         CharacterController _playerCapsule;
         Collider[] _solidColliders;
@@ -51,7 +52,7 @@ namespace Podz
             var col = go.AddComponent<BoxCollider>(); col.size = new Vector3(.3f,.25f,.3f); col.center = new Vector3(0,.1f,0);
             loot.SetupPhysics(); All.Add(loot); return loot;
         }
-        public override bool CanGrab(HandController h) => !_collecting && Amount > 0 && Tools.InDungeon && base.CanGrab(h);
+        public override bool CanGrab(HandController h) => !DeferredCapturePresentation && !_collecting && Amount > 0 && Tools.InDungeon && base.CanGrab(h);
         // A loose drop is not a step. Only ignore its pair with the XR body; keep floor,
         // wall and interaction collisions intact. Cover newly spawned drops before the first Move.
         void Start()
@@ -143,7 +144,7 @@ namespace Podz
 
         public bool Collect(HandController hand = null)
         {
-            if (_collecting || Amount <= 0 || !Tools.InDungeon) return false;
+            if (DeferredCapturePresentation || _collecting || Amount <= 0 || !Tools.InDungeon) return false;
             _collecting = true;
             int added;
             if(Id==ItemId.DragonScale)

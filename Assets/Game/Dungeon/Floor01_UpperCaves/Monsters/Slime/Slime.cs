@@ -52,7 +52,8 @@ namespace Podz
 
         Collider _col;
         Transform _body;
-        Vector3 _from, _to;
+        Vector3 _from, _to, _vrJumpStop;
+        bool _jumpUsesVrStop;
         float _floorY;
         Vector3 _visualRest;
         float _compression;
@@ -107,6 +108,16 @@ namespace Podz
                     if (StateTime > jumpWindup)
                     {
                         _from = transform.position; _floorY = _from.y;
+                        _jumpUsesVrStop = IsXR;
+                        if (_jumpUsesVrStop)
+                        {
+                            // Keep the locked face target for dodging, but stop the body outside the headset.
+                            var toward = Flat(_to - _from);
+                            const float clearance = .75f;
+                            _vrJumpStop = _from + Vector3.up * (_to.y - _from.y);
+                            if (toward.sqrMagnitude > clearance * clearance)
+                                _vrJumpStop += toward - toward.normalized * clearance;
+                        }
                         SetState("Прыжок");
                     }
                     break;
@@ -114,7 +125,13 @@ namespace Podz
                 {
                     NoGlow();
                     float t = Mathf.Clamp01(StateTime / jumpDuration);
-                    var p = Vector3.Lerp(_from, _to, t);
+                    if (IsXR != _jumpUsesVrStop)
+                    {
+                        _from = transform.position;
+                        SetState("Падает");
+                        break;
+                    }
+                    var p = Vector3.Lerp(_from, _jumpUsesVrStop ? _vrJumpStop : _to, t);
                     p.y += Mathf.Sin(t * Mathf.PI) * 0.5f;
                     if ((Dungeon != null && Dungeon.BlocksPortalStep(Kind, transform.position, p)) ||
                         Rays.Blocked(transform.position, p, transform))
@@ -126,7 +143,11 @@ namespace Podz
                     transform.position = p;
                     if (t >= 1f)
                     {
-                        if ((P.HeadPos - Vector3.up * 0.2f - _to).magnitude < 0.6f) SetState("На лице");
+                        var face = P.HeadPos - Vector3.up * .2f;
+                        bool faceReachable = !IsXR ||
+                            (!Rays.Blocked(transform.position, face, transform) &&
+                             !Rays.Blocked(transform.position, CoverAwarePlayerTarget(), transform));
+                        if ((face - _to).magnitude < .6f && faceReachable) SetState("На лице");
                         else { _from = transform.position; SetState("Падает"); }
                     }
                     break;

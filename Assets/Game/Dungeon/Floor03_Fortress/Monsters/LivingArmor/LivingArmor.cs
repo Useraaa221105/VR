@@ -91,11 +91,19 @@ namespace Podz
         const float SwingSeconds = .28f;
         const float SweepAngle = 67f;
         const float SweepReach = 1.75f;
-        public const float SweepRecovery = 1.25f;
-        public const float DefaultOverheadRecovery = 3f;
+        public const float SweepRecovery = 1.10f;
+        public const float DefaultOverheadRecovery = 2.55f;
+        const float HitRecovery = .72f;
+        const float ChasePace = 1.45f;
+        const float ChaseTurnSpeed = 190f;
+        const float NoticeCone = .5735764f; // cos(55°), with the usual line-of-sight check
+        const float WakeRange = 7f;
+        const float PatrolNoticeRange = 9f;
+        const float StrikeStartRange = 1.68f;
         public const float DefaultKneelTime = 3f;
         const float OverheadAngle = 24f;
-        float WindupSeconds => _attack == SwordAttack.Sweep ? attackWindup + .15f : attackWindup;
+        float WindupSeconds => ((IsXR ? Mathf.Max(attackWindup, .90f) : attackWindup) +
+            (_attack == SwordAttack.Sweep ? .15f : 0f)) * .79f;
         bool HasFrontOpening => (State == "Меч застрял" && StateTime < stuckTime) ||
             (State == "Открыт после взмаха" && StateTime < SweepRecovery);
         const float KneelPoseSeconds = .28f;
@@ -244,19 +252,17 @@ namespace Podz
             {
                 case "Спит":
                     NoGlow();
-                    if (PlayerInFront(0.7071f) && CanSeePlayer(6f)) SetState("Наступает");
+                    if (NoticePlayer(WakeRange)) AdvanceOnPlayer(dt);
                     break;
                 case "Патруль":
                     NoGlow();
-                    Wander(patrolSpeed, dt);
-                    if (PlayerInFront(0.7071f) && CanSeePlayer(8f)) SetState("Наступает");
+                    if (NoticePlayer(PatrolNoticeRange)) AdvanceOnPlayer(dt);
+                    else Wander(patrolSpeed, dt);
                     break;
                 case "Наступает":
                     NoGlow();
-                    Face(ToPlayerFlat, dt, 120f);
                     if (DistToPlayer > 12f) SetState("Патруль");
-                    else if (DistToPlayer < 1.68f && PlayerInFront(0.3f)) SetState("Замах");
-                    else Move(ToPlayerFlat, chaseSpeed, dt);
+                    else AdvanceOnPlayer(dt);
                     break;
                 case "Замах":
                     TickSwordAttack();
@@ -275,7 +281,7 @@ namespace Podz
                 case "Пауза":
                     NoGlow();
                     PoseSwordStrike(1f, 1f - Mathf.SmoothStep(0f, 1f, StateTime / .45f));
-                    if (StateTime > 1f) SetState("Наступает");
+                    if (StateTime >= HitRecovery) SetState("Наступает");
                     break;
                 case "На колене":
                     Window();
@@ -314,6 +320,31 @@ namespace Podz
                 SetSafeSwordPose(_kneelSwordRest.position, _kneelSwordRest.rotation);
             else if (State == "На колене")
                 SetSafeSwordPose(_sword.localPosition, _sword.localRotation);
+        }
+
+        bool NoticePlayer(float distance)
+        {
+            if (!PlayerInFront(NoticeCone) || !CanSeePlayer(distance)) return false;
+            SetState("Наступает");
+            return true;
+        }
+
+        void AdvanceOnPlayer(float dt)
+        {
+            Vector3 direction = ToPlayerFlat;
+            Face(direction, dt, ChaseTurnSpeed);
+            float facing = Vector3.Dot(transform.forward, direction);
+            if (DistToPlayer < StrikeStartRange && facing > .3f)
+            {
+                if (CanSeePlayer(StrikeStartRange)) SetState("Замах");
+                return;
+            }
+
+            // Rotate the shield into the approach, not a full-speed sideways slide.
+            // Retain the normal collision-aware Move, with no lunge inside sword distance.
+            if (DistToPlayer < StrikeStartRange || facing <= .3f) return;
+            float approach = Mathf.Lerp(.65f, 1f, Mathf.InverseLerp(.3f, .8f, facing));
+            Move(direction, chaseSpeed * ChasePace * approach, dt);
         }
 
         void SetSafeSwordPose(Vector3 position, Quaternion rotation)
@@ -592,7 +623,7 @@ namespace Podz
                 Prim.SetColor(_swordCue, color, color * .8f);
                 _swordCue.enabled = true;
                 if (!TryPlayPrefabCue(swordCueSound, _sword.position, .35f))
-                    Sfx.Play(SfxId.Warn, _sword.position, .35f);
+                    MonsterSpatialCue.Play(Kind, MonsterSpatialCue.Event.Warning, _sword.position);
                 Hints.Show(SwordTell, HintPri.Danger);
             }
             else if (_swordCue != null) _swordCue.enabled = false;
