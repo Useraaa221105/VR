@@ -31,7 +31,7 @@
 | Что менять | Где искать | Что делает |
 | --- | --- | --- |
 | Передвижение и безопасный пол | [PlayerRig.cs](Assets/Game/Player/Movement/PlayerRig.cs) | Движение капсулы, границы комнаты, отслеживание головы и восстановление после падения. |
-| Поза тела, кисти и крепления | [HunterAvatar.prefab](Assets/Game/Resources/Hunter/HunterAvatar.prefab), [HunterAvatar.cs](Assets/Game/Player/HunterAvatar.cs) | Поза тела, вид вниз, кисти и точки крепления. Крепление сачка находится у левой стороны пояса. Его положение задаётся на дочернем Transform, а редакторский пресет хранится в [HunterAuthor.cs](Assets/Game/Editor/HunterAuthor.cs). |
+| Поза тела, кисти и крепления | [HunterAvatar.prefab](Assets/Game/Resources/Hunter/HunterAvatar.prefab), [HunterAvatar.cs](Assets/Game/Player/HunterAvatar.cs) | Поза тела, вид вниз, кисти и точки крепления. Крепление сачка находится у левой стороны пояса. Его положение задаётся на дочернем Transform действующего HunterAvatar.prefab. Современная модель восстанавливается через [HunterWardrobe02Author.cs](Assets/Game/Editor/HunterWardrobe02Author.cs) и [HunterHands02Detail.cs](Assets/Game/Editor/HunterHands02Detail.cs); старый генератор примитивов удалён. |
 | Захват, падение и возврат | [HandController.cs](Assets/Game/Player/Hands/HandController.cs), [Tool.cs](Assets/Game/Player/Tools/Tool.cs), [BackpackView.cs](Assets/Game/Player/Inventory/BackpackView.cs) | Выбор ближайшего предмета, подсветка крепления, физика отпущенного инструмента и приём добычи горловиной рюкзака. |
 | Урон и смерть | [PlayerHealth.cs](Assets/Game/Player/Health/PlayerHealth.cs), [DamageEdges.shader](Assets/Game/Resources/DamageEdges.shader), [DragonAdventure.cs](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonAdventure.cs) | Краевое предупреждение об уроне и низком здоровье. В меню смерти левый курок повторяет попытку, правый возвращает в таверну. |
 | Обход препятствий драконом | [DragonGroundNavigation.cs](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/DragonGroundNavigation.cs), [Dragon.cs](Assets/Game/Dungeon/Floor04_DragonLair/Monsters/Dragon/Dragon.cs) | Поиск маршрута вокруг укрытий. Когда обзор перекрыт, дракон может продолжить обход к последней видимой позиции игрока. |
@@ -48,543 +48,67 @@
 Ниже показаны папки и важные файлы. Повторяющиеся `.meta`, меши, материалы и варианты с одинаковой структурой сокращены. Их GUID сохраняют связи между ассетами. Перемещайте ресурсы через Unity Project, чтобы не потерять `.meta`.
 
 ```text
-└── Assets/
-    ├── _Project/
-    │   ├── Configs/
-    │   │   └── Original/
-    │   │       ├── Slime_Generated/
-    │   │       │   └── Slime.prefab
-    │   │       ├── AcidDrop_F1.asset
-    │   │       ├── Basilisk.asset
-    │   │       ├── Chest_F3.asset
-    │   │       ├── DartPlate_F2.asset
-    │   │       ├── DartPlate_F3.asset
-    │   │       ├── DoorWithHandles_F1.asset
-    │   │       ├── DoorWithHandles_F2.asset
-    │   │       ├── DoorWithHandles_F3.asset
-    │   │       ├── Dragon.asset
-    │   │       ├── Elixir_F1.asset
-    │   │       ├── Elixir_F2.asset
-    │   │       ├── Elixir_F3.asset
-    │   │       ├── FakeArmor_F3.asset
-    │   │       ├── FireCover_F4.asset
-    │   │       ├── FireGrate_F3.asset
-    │   │       ├── Floor_1.asset
-    │   │       ├── Floor_2.asset
-    │   │       ├── Floor_3.asset
-    │   │       ├── Floor_4.asset
-    │   │       ├── LivingArmor.asset
-    │   │       ├── Loot_BasiliskMeat.asset
-    │   │       ├── Loot_DragonMeat.asset
-    │   │       ├── Loot_MandrakeRoot.asset
-    │   │       ├── Loot_MimicMeat.asset
-    │   │       ├── Loot_MushroomLegs.asset
-    │   │       ├── Loot_ShellfishMeat.asset
-    │   │       ├── Loot_SlimeJelly.asset
-    │   │       ├── Mandrake.asset
-    │   │       ├── Mimic.asset
-    │   │       ├── Mushroom.asset
-    │   │       ├── Pendulum_F3.asset
-    │   │       ├── PortalVisual_F1.asset
-    │   │       ├── Puddle_F1.asset
-    │   │       ├── ReturnPortalVisual_F1.asset
-    │   │       ├── Rockfall_F2.asset
-    │   │       ├── RuntimeAssets.asset
-    │   │       ├── Slime.asset
-    │   │       ├── Spores_F1.asset
-    │   │       ├── Spores_F2.asset
-    │   │       ├── Stalactite_F1.asset
-    │   │       ├── StepsAndPlatform_F1.asset
-    │   │       ├── Vines_F2.asset
-    │   │       ├── Well_F1.asset
-    │   │       └── Well_F2.asset
-    │   ├── Editor/
-    │   │   ├── OriginalAssetExport.cs
-    │   │   └── OriginalRuntimeAssetExport.cs
-    │   ├── Materials/
-    │   │   ├── Tavern_Ceiling.mat
-    │   │   ├── Tavern_Floor.mat
-    │   │   ├── Tavern_Partitions.mat
-    │   │   └── Tavern_Walls.mat
-    │   ├── Prefabs/
-    │   │   ├── Original/
-    │   │   │   ├── BestiaryCanvas/
-    │   │   │   │   └── BestiaryCanvas.prefab
-    │   │   │   ├── Bowl_0/
-    │   │   │   │   └── Bowl_0.prefab
-    │   │   │   ├── DungeonSettings/
-    │   │   │   │   └── DungeonSettings.prefab
-    │   │   │   ├── FortressDecor_8x8_0/
-    │   │   │   │   └── FortressDecor_8x8_0.prefab
-    │   │   │   ├── FortressPassage_54dm/
-    │   │   │   │   └── FortressPassage_54dm.prefab
-    │   │   │   ├── FortressRoom_8x8_1/
-    │   │   │   │   └── FortressRoom_8x8_1.prefab
-    │   │   │   ├── Fridge/
-    │   │   │   │   └── Fridge.prefab
-    │   │   │   ├── FridgeScreen/
-    │   │   │   │   └── FridgeScreen.prefab
-    │   │   │   ├── Guest_Miner/
-    │   │   │   │   └── Guest_Miner.prefab
-    │   │   │   ├── GuideCanvas/
-    │   │   │   │   └── GuideCanvas.prefab
-    │   │   │   ├── Hotbar/
-    │   │   │   │   └── Hotbar.prefab
-    │   │   │   ├── HudPanel/
-    │   │   │   │   └── HudPanel.prefab
-    │   │   │   ├── HuntCoachCanvas/
-    │   │   │   │   └── HuntCoachCanvas.prefab
-    │   │   │   ├── HuntIntroPc/
-    │   │   │   │   └── HuntIntroPc.prefab
-    │   │   │   ├── HuntIntroVr/
-    │   │   │   │   └── HuntIntroVr.prefab
-    │   │   │   ├── Ingredient_SlimeJelly/
-    │   │   │   │   └── Ingredient_SlimeJelly.prefab
-    │   │   │   ├── KitchenCoachCanvas/
-    │   │   │   │   └── KitchenCoachCanvas.prefab
-    │   │   │   ├── KitchenPreparation/
-    │   │   │   │   └── KitchenPreparation.prefab
-    │   │   │   ├── LargeCauldron/
-    │   │   │   │   └── LargeCauldron.prefab
-    │   │   │   ├── OrderBoard/
-    │   │   │   │   └── OrderBoard.prefab
-    │   │   │   ├── RecipeScreen/
-    │   │   │   │   └── RecipeScreen.prefab
-    │   │   │   ├── SmallCauldron/
-    │   │   │   │   └── SmallCauldron.prefab
-    │   │   │   ├── TavernShop/
-    │   │   │   │   └── TavernShop.prefab
-    │   │   │   ├── Toby/
-    │   │   │   │   └── Toby.prefab
-    │   │   │   ├── Tool_Cleaver/
-    │   │   │   │   └── Tool_Cleaver.prefab
-    │   │   │   ├── Tool_Hammer/
-    │   │   │   │   └── Tool_Hammer.prefab
-    │   │   │   ├── Tool_Knife/
-    │   │   │   │   └── Tool_Knife.prefab
-    │   │   │   ├── Tool_Ladle/
-    │   │   │   │   └── Tool_Ladle.prefab
-    │   │   │   ├── Tool_Net/
-    │   │   │   │   └── Tool_Net.prefab
-    │   │   │   ├── Tool_Shield/
-    │   │   │   │   └── Tool_Shield.prefab
-    │   │   │   └── Tool_Spatula/
-    │   │   │       └── Tool_Spatula.prefab
-    │   │   └── TavernArchitecture.prefab
-    │   └── Scenes/
-    │       └── Original/
-    │           ├── Floor_1_Review.unity
-    │           ├── Floor_2_Review.unity
-    │           ├── Floor_3_Review.unity
-    │           └── Floor_4_Review.unity
-    ├── Game/
-    │   ├── Core/
-    │   │   ├── Damage.cs
-    │   │   ├── GameBootstrap.cs
-    │   │   ├── GameEvents.cs
-    │   │   ├── Inputs.cs
-    │   │   ├── Interact.cs
-    │   │   ├── Items.cs
-    │   │   ├── Pressable.cs
-    │   │   ├── SaveSystem.cs
-    │   │   └── Wallet.cs
-    │   ├── Developer/
-    │   │   ├── DebugOverlay.cs
-    │   │   ├── PerformanceRecorder.cs
-    │   │   └── PrefabReviewStand.cs
-    │   ├── Dungeon/
-    │   │   ├── Common/
-    │   │   │   ├── Generation/
-    │   │   │   │   ├── ArchitectureMeshOwner.cs
-    │   │   │   │   ├── Biomes.cs
-    │   │   │   │   ├── CavePrototype.cs
-    │   │   │   │   ├── DungeonArchitecture.cs
-    │   │   │   │   ├── DungeonBlock.cs
-    │   │   │   │   ├── DungeonManager.cs
-    │   │   │   │   ├── DungeonObjectRecipe.cs
-    │   │   │   │   ├── DungeonPrefabCatalog.cs
-    │   │   │   │   ├── DungeonPrefabPreview.cs
-    │   │   │   │   ├── DungeonProps.cs
-    │   │   │   │   ├── DungeonSourcePlan.cs
-    │   │   │   │   ├── FaceViewer.cs
-    │   │   │   │   ├── Flicker.cs
-    │   │   │   │   ├── FloorGenerator.cs
-    │   │   │   │   ├── FortressGeometryBlock.cs
-    │   │   │   │   ├── GlowRing.cs
-    │   │   │   │   ├── Hazard.cs
-    │   │   │   │   ├── HealPickup.cs
-    │   │   │   │   ├── Portal.cs
-    │   │   │   │   ├── Puddle.cs
-    │   │   │   │   └── SavedDungeonAssets.cs
-    │   │   │   ├── Healing/
-    │   │   │   │   ├── Elixir.cs
-    │   │   │   │   └── ElixirPickup.cs
-    │   │   │   ├── Monsters/
-    │   │   │   │   ├── AttackGate.cs
-    │   │   │   │   ├── Bestiary.cs
-    │   │   │   │   ├── FortressCreatures.cs
-    │   │   │   │   ├── HitZone.cs
-    │   │   │   │   ├── MimicReferencePose.cs
-    │   │   │   │   ├── Monster.cs
-    │   │   │   │   ├── MonsterAnim.cs
-    │   │   │   │   ├── MonsterCache.cs
-    │   │   │   │   ├── MonsterCard.cs
-    │   │   │   │   ├── MonsterGrabPoint.cs
-    │   │   │   │   ├── MonsterLooks.cs
-    │   │   │   │   ├── MonsterModelRecipe.cs
-    │   │   │   │   ├── MonsterRegistry.cs
-    │   │   │   │   ├── ReferenceMesh.cs
-    │   │   │   │   ├── RuinsCreatures.cs
-    │   │   │   │   ├── SavedMonsterPrefabs.cs
-    │   │   │   │   └── UpperCaveCreatures.cs
-    │   │   │   ├── Objects/
-    │   │   │   │   ├── DoorWithHandles_Floor1_Generated/
-    │   │   │   │   │   └── DoorWithHandles.prefab
-    │   │   │   │   ├── DoorWithHandles_Floor2_Generated/
-    │   │   │   │   │   └── DoorWithHandles.prefab
-    │   │   │   │   ├── DoorWithHandles_Floor3_Generated/
-    │   │   │   │   │   └── DoorWithHandles.prefab
-    │   │   │   │   ├── Elixir_Floor1_Generated/
-    │   │   │   │   │   └── Elixir.prefab
-    │   │   │   │   ├── Elixir_Floor2_Generated/
-    │   │   │   │   │   └── Elixir.prefab
-    │   │   │   │   ├── Elixir_Floor3_Generated/
-    │   │   │   │   │   └── Elixir.prefab
-    │   │   │   │   ├── PhysicalLoot_Floor1_Generated/
-    │   │   │   │   │   └── PhysicalLoot.prefab
-    │   │   │   │   ├── PhysicalLoot_Floor1_Generated 1/
-    │   │   │   │   │   └── PhysicalLoot.prefab
-    │   │   │   │   ├── PhysicalLoot_Floor1_Generated 2/
-    │   │   │   │   │   └── PhysicalLoot.prefab
-    │   │   │   │   ├── PhysicalLoot_Floor1_Generated 3/
-    │   │   │   │   │   └── PhysicalLoot.prefab
-    │   │   │   │   ├── PhysicalLoot_Floor1_Generated 4/
-    │   │   │   │   │   └── PhysicalLoot.prefab
-    │   │   │   │   ├── PhysicalLoot_Floor1_Generated 5/
-    │   │   │   │   │   └── PhysicalLoot.prefab
-    │   │   │   │   ├── PhysicalLoot_Floor1_Generated 6/
-    │   │   │   │   │   └── PhysicalLoot.prefab
-    │   │   │   │   ├── PortalVisual_Floor1_Generated/
-    │   │   │   │   │   └── PortalVisual.prefab
-    │   │   │   │   ├── Puddle_Floor1_Generated/
-    │   │   │   │   │   └── Puddle.prefab
-    │   │   │   │   ├── ReturnPortalVisual_Floor1_Generated/
-    │   │   │   │   │   └── ReturnPortalVisual.prefab
-    │   │   │   │   ├── StepsAndPlatform_Floor1_Generated/
-    │   │   │   │   │   └── StepsAndPlatform.prefab
-    │   │   │   │   ├── Well_Floor1_Generated/
-    │   │   │   │   │   └── Well.prefab
-    │   │   │   │   └── Well_Floor2_Generated/
-    │   │   │   │       └── Well.prefab
-    │   │   │   └── Transitions/
-    │   │   │       └── TransitionDoor.cs
-    │   │   ├── Floor01_UpperCaves/
-    │   │   │   ├── Blocks/
-    │   │   │   │   ├── F1_Passage_3.500_1_Generated/
-    │   │   │   │   │   └── F1_Passage_3.500_1.prefab
-    │   │   │   │   ├── F1_Passage_4.000_3_Generated/
-    │   │   │   │   │   └── F1_Passage_4.000_3.prefab
-    │   │   │   │   ├── F1_Passage_4.500_2_Generated/
-    │   │   │   │   │   └── F1_Passage_4.500_2.prefab
-    │   │   │   │   ├── F1_Passage_5.000_5_Generated/
-    │   │   │   │   │   └── F1_Passage_5.000_5.prefab
-    │   │   │   │   ├── F1_Passage_6.000_0_Generated/
-    │   │   │   │   │   └── F1_Passage_6.000_0.prefab
-    │   │   │   │   ├── F1_Passage_6.000_6_Generated/
-    │   │   │   │   │   └── F1_Passage_6.000_6.prefab
-    │   │   │   │   ├── F1_Passage_6.500_4_Generated/
-    │   │   │   │   │   └── F1_Passage_6.500_4.prefab
-    │   │   │   │   ├── F1_Room_0_0_11x9_Ports1_Generated/
-    │   │   │   │   │   └── F1_Room_0_0_11x9_Ports1.prefab
-    │   │   │   │   ├── F1_Room_1_1_12x11_Ports7_Generated/
-    │   │   │   │   │   └── F1_Room_1_1_12x11_Ports7.prefab
-    │   │   │   │   ├── F1_Room_2_3_13x12_Ports9_Generated/
-    │   │   │   │   │   └── F1_Room_2_3_13x12_Ports9.prefab
-    │   │   │   │   ├── F1_Room_3_2_13x11_Ports4_Generated/
-    │   │   │   │   │   └── F1_Room_3_2_13x11_Ports4.prefab
-    │   │   │   │   ├── F1_Room_4_5_8x13_Ports12_Generated/
-    │   │   │   │   │   └── F1_Room_4_5_8x13_Ports12.prefab
-    │   │   │   │   ├── F1_Room_5_4_11x12_Ports6_Generated/
-    │   │   │   │   │   └── F1_Room_5_4_11x12_Ports6.prefab
-    │   │   │   │   ├── F1_Room_6_6_12x10_Ports5_Generated/
-    │   │   │   │   │   └── F1_Room_6_6_12x10_Ports5.prefab
-    │   │   │   │   └── F1_Room_7_7_11x10_Ports1_Generated/
-    │   │   │   │       └── F1_Room_7_7_11x10_Ports1.prefab
-    │   │   │   ├── Environment/
-    │   │   │   │   └── UpperCaves.cs
-    │   │   │   ├── Monsters/
-    │   │   │   │   ├── Mushroom/
-    │   │   │   │   │   ├── Mushroom_Generated/
-    │   │   │   │   │   │   └── Mushroom.prefab
-    │   │   │   │   │   └── Mushroom.cs
-    │   │   │   │   └── Slime/
-    │   │   │   │       ├── Slime.cs
-    │   │   │   │       └── SlimeModelRecipe.cs
-    │   │   │   └── Traps/
-    │   │   │       ├── AcidDrop_Floor1_Generated/
-    │   │   │       │   └── AcidDrop.prefab
-    │   │   │       ├── Spores_Floor1_Generated/
-    │   │   │       │   └── Spores.prefab
-    │   │   │       └── Stalactite_Floor1_Generated/
-    │   │   │           └── Stalactite.prefab
-    │   │   ├── Floor02_OvergrownRuins/
-    │   │   │   ├── Blocks/
-    │   │   │   │   ├── F2_Passage_6.000_1_Generated/
-    │   │   │   │   │   └── F2_Passage_6.000_1.prefab
-    │   │   │   │   ├── F2_Passage_6.000_2_Generated/
-    │   │   │   │   │   └── F2_Passage_6.000_2.prefab
-    │   │   │   │   ├── F2_Passage_7.000_4_Generated/
-    │   │   │   │   │   └── F2_Passage_7.000_4.prefab
-    │   │   │   │   ├── F2_Passage_8.000_3_Generated/
-    │   │   │   │   │   └── F2_Passage_8.000_3.prefab
-    │   │   │   │   ├── F2_Passage_8.500_5_Generated/
-    │   │   │   │   │   └── F2_Passage_8.500_5.prefab
-    │   │   │   │   ├── F2_Passage_8.500_6_Generated/
-    │   │   │   │   │   └── F2_Passage_8.500_6.prefab
-    │   │   │   │   ├── F2_Passage_8.500_7_Generated/
-    │   │   │   │   │   └── F2_Passage_8.500_7.prefab
-    │   │   │   │   ├── F2_Passage_9.500_0_Generated/
-    │   │   │   │   │   └── F2_Passage_9.500_0.prefab
-    │   │   │   │   ├── F2_Room_0_0_11x10_Ports1_Generated/
-    │   │   │   │   │   └── F2_Room_0_0_11x10_Ports1.prefab
-    │   │   │   │   ├── F2_Room_1_1_12x11_Ports7_Generated/
-    │   │   │   │   │   └── F2_Room_1_1_12x11_Ports7.prefab
-    │   │   │   │   ├── F2_Room_2_3_16x7_Ports10_Generated/
-    │   │   │   │   │   └── F2_Room_2_3_16x7_Ports10.prefab
-    │   │   │   │   ├── F2_Room_3_2_12x12_Ports9_Generated/
-    │   │   │   │   │   └── F2_Room_3_2_12x12_Ports9.prefab
-    │   │   │   │   ├── F2_Room_4_6_13x13_Ports6_Generated/
-    │   │   │   │   │   └── F2_Room_4_6_13x13_Ports6.prefab
-    │   │   │   │   ├── F2_Room_5_5_13x12_Ports10_Generated/
-    │   │   │   │   │   └── F2_Room_5_5_13x12_Ports10.prefab
-    │   │   │   │   ├── F2_Room_6_4_10x11_Ports13_Generated/
-    │   │   │   │   │   └── F2_Room_6_4_10x11_Ports13.prefab
-    │   │   │   │   └── F2_Room_7_7_11x12_Ports4_Generated/
-    │   │   │   │       └── F2_Room_7_7_11x12_Ports4.prefab
-    │   │   │   ├── Environment/
-    │   │   │   │   └── OvergrownRuins.cs
-    │   │   │   ├── Monsters/
-    │   │   │   │   ├── Basilisk/
-    │   │   │   │   │   ├── Basilisk_Generated/
-    │   │   │   │   │   │   └── Basilisk.prefab
-    │   │   │   │   │   ├── Basilisk.cs
-    │   │   │   │   │   └── RuinsNeckLinks.cs
-    │   │   │   │   └── Mandrake/
-    │   │   │   │       ├── Mandrake_Generated/
-    │   │   │   │       │   └── Mandrake.prefab
-    │   │   │   │       ├── Mandrake.cs
-    │   │   │   │       ├── MandrakeCry.cs
-    │   │   │   │       ├── MandrakeLeafPose.cs
-    │   │   │   │       └── MandrakeVoice.cs
-    │   │   │   └── Traps/
-    │   │   │       ├── DartPlate_Floor2_Generated/
-    │   │   │       │   └── DartPlate.prefab
-    │   │   │       ├── Rockfall_Floor2_Generated/
-    │   │   │       │   └── Rockfall.prefab
-    │   │   │       ├── Spores_Floor2_Generated/
-    │   │   │       │   └── Spores.prefab
-    │   │   │       └── Vines_Floor2_Generated/
-    │   │   │           └── Vines.prefab
-    │   │   ├── Floor03_Fortress/
-    │   │   │   ├── Blocks/
-    │   │   │   │   ├── F3_Passage_3.400_0_Generated/
-    │   │   │   │   │   └── F3_Passage_3.400_0.prefab
-    │   │   │   │   ├── F3_Passage_3.400_3_Generated/
-    │   │   │   │   │   └── F3_Passage_3.400_3.prefab
-    │   │   │   │   ├── F3_Passage_3.900_1_Generated/
-    │   │   │   │   │   └── F3_Passage_3.900_1.prefab
-    │   │   │   │   ├── F3_Passage_3.900_4_Generated/
-    │   │   │   │   │   └── F3_Passage_3.900_4.prefab
-    │   │   │   │   ├── F3_Passage_3.900_6_Generated/
-    │   │   │   │   │   └── F3_Passage_3.900_6.prefab
-    │   │   │   │   ├── F3_Passage_5.400_2_Generated/
-    │   │   │   │   │   └── F3_Passage_5.400_2.prefab
-    │   │   │   │   ├── F3_Passage_5.400_5_Generated/
-    │   │   │   │   │   └── F3_Passage_5.400_5.prefab
-    │   │   │   │   ├── F3_Room_0_0_8x8_Ports2_Generated/
-    │   │   │   │   │   └── F3_Room_0_0_8x8_Ports2.prefab
-    │   │   │   │   ├── F3_Room_1_1_12x8_Ports9_Generated/
-    │   │   │   │   │   └── F3_Room_1_1_12x8_Ports9.prefab
-    │   │   │   │   ├── F3_Room_2_2_8x11_Ports12_Generated/
-    │   │   │   │   │   └── F3_Room_2_2_8x11_Ports12.prefab
-    │   │   │   │   ├── F3_Room_3_3_8x8_Ports11_Generated/
-    │   │   │   │   │   └── F3_Room_3_3_8x8_Ports11.prefab
-    │   │   │   │   ├── F3_Room_4_4_12x8_Ports3_Generated/
-    │   │   │   │   │   └── F3_Room_4_4_12x8_Ports3.prefab
-    │   │   │   │   ├── F3_Room_5_5_8x11_Ports5_Generated/
-    │   │   │   │   │   └── F3_Room_5_5_8x11_Ports5.prefab
-    │   │   │   │   ├── F3_Room_6_7_8x8_Ports4_Generated/
-    │   │   │   │   │   └── F3_Room_6_7_8x8_Ports4.prefab
-    │   │   │   │   └── F3_Room_7_6_12x8_Ports4_Generated/
-    │   │   │   │       └── F3_Room_7_6_12x8_Ports4.prefab
-    │   │   │   ├── Environment/
-    │   │   │   │   ├── Chest_Floor3_Generated/
-    │   │   │   │   │   └── Chest.prefab
-    │   │   │   │   ├── FakeArmor_Floor3_Generated/
-    │   │   │   │   │   └── FakeArmor.prefab
-    │   │   │   │   ├── Chest.cs
-    │   │   │   │   ├── FakeArmor.cs
-    │   │   │   │   └── FortressReference.cs
-    │   │   │   ├── Monsters/
-    │   │   │   │   ├── LivingArmor/
-    │   │   │   │   │   ├── LivingArmor_Generated/
-    │   │   │   │   │   │   └── LivingArmor.prefab
-    │   │   │   │   │   └── LivingArmor.cs
-    │   │   │   │   └── Mimic/
-    │   │   │   │       ├── Mimic_Generated/
-    │   │   │   │       │   └── Mimic.prefab
-    │   │   │   │       └── Mimic.cs
-    │   │   │   └── Traps/
-    │   │   │       ├── DartPlate_Floor3_Generated/
-    │   │   │       │   └── DartPlate.prefab
-    │   │   │       ├── FireGrate_Floor3_Generated/
-    │   │   │       │   └── FireGrate.prefab
-    │   │   │       └── Pendulum_Floor3_Generated/
-    │   │   │           └── Pendulum.prefab
-    │   │   └── Floor04_DragonLair/
-    │   │       ├── Blocks/
-    │   │       │   └── F4_Room_0_0_36x36_Ports0_Generated/
-    │   │       │       └── F4_Room_0_0_36x36_Ports0.prefab
-    │   │       ├── Environment/
-    │   │       │   ├── FireCover_Floor4_Generated/
-    │   │       │   │   └── FireCover.prefab
-    │   │       │   ├── DragonLair.cs
-    │   │       │   └── FireCover.cs
-    │   │       └── Monsters/
-    │   │           └── Dragon/
-    │   │               ├── Dragon_Generated/
-    │   │               │   └── Dragon.prefab
-    │   │               ├── Dragon.cs
-    │   │               ├── DragonGroundNavigation.cs
-    │   │               ├── DragonFinisher.cs
-    │   │               ├── DragonReference.cs
-    │   │               └── DragonReferenceMotion.cs
-    │   ├── Editor/
-    │   │   ├── DungeonObjectRecipeEditor.cs
-    │   │   ├── DungeonPrefabCatalogEditor.cs
-    │   │   ├── MonsterModelRecipeEditor.cs
-    │   │   ├── PodzFirstOpen.cs
-    │   │   ├── PodzSetup.cs
-    │   │   ├── PodzXRSetup.cs
-    │   │   ├── PrefabReviewStandEditor.cs
-    │   │   ├── SavedCommonResources.cs
-    │   │   ├── SavedModelResources.cs
-    │   │   └── SlimeModelRecipeEditor.cs
-    │   ├── Player/
-    │   │   ├── Hands/
-    │   │   │   └── HandController.cs
-    │   │   ├── Health/
-    │   │   │   └── PlayerHealth.cs
-    │   │   ├── Inventory/
-    │   │   │   ├── BackpackView.cs
-    │   │   │   └── DungeonLoot.cs
-    │   │   ├── Movement/
-    │   │   │   └── PlayerRig.cs
-    │   │   └── Tools/
-    │   │       ├── Tool.cs
-    │   │       └── ToolRules.cs
-    │   ├── Resources/
-    │   │   ├── DamageEdges.shader
-    │   │   ├── DragonEndingText.json
-    │   │   └── Hunter/
-    │   │       └── HunterAvatar.prefab
-    │   ├── Scenes/
-    │   │   └── Main.unity
-    │   ├── Shared/
-    │   │   ├── Materials/
-    │   │   │   ├── PodzLit.mat
-    │   │   │   └── PodzOverlay.mat
-    │   │   ├── GameAssets.cs
-    │   │   ├── InteractionFeedback.cs
-    │   │   ├── Prim.cs
-    │   │   ├── Sfx.cs
-    │   │   └── WorldLighting.cs
-    │   ├── Tavern/
-    │   │   ├── DayCycle/
-    │   │   │   └── GameFlow.cs
-    │   │   ├── Environment/
-    │   │   │   ├── Kitchen.cs
-    │   │   │   ├── KitchenPreparation.cs
-    │   │   │   └── TavernShop.cs
-    │   │   ├── Guests/
-    │   │   │   ├── FaceCam.cs
-    │   │   │   ├── Guest.cs
-    │   │   │   ├── Guests.cs
-    │   │   │   └── Toby.cs
-    │   │   ├── Kitchen/
-    │   │   │   ├── Cooking/
-    │   │   │   │   ├── Bowl.cs
-    │   │   │   │   ├── Cauldron.cs
-    │   │   │   │   ├── CauldronMouth.cs
-    │   │   │   │   └── SoupVisual.cs
-    │   │   │   ├── Ingredients/
-    │   │   │   │   ├── FoodModels.cs
-    │   │   │   │   ├── FoodWobble.cs
-    │   │   │   │   ├── Fridge.cs
-    │   │   │   │   ├── FridgeScreen.cs
-    │   │   │   │   ├── FridgeSlot.cs
-    │   │   │   │   ├── Ingredient.cs
-    │   │   │   │   └── TrashBin.cs
-    │   │   │   ├── Recipes/
-    │   │   │   │   ├── RecipePicture.cs
-    │   │   │   │   ├── Recipes.cs
-    │   │   │   │   └── RecipeScreen.cs
-    │   │   │   └── KitchenCoach.cs
-    │   │   └── Orders/
-    │   │       └── OrderBoard.cs
-    │   ├── UI/
-    │   │   ├── Banner.cs
-    │   │   ├── ClickToPlay.cs
-    │   │   ├── DungeonSettings.cs
-    │   │   ├── Fader.cs
-    │   │   ├── Guide.cs
-    │   │   ├── Hints.cs
-    │   │   ├── HintsToggle.cs
-    │   │   ├── Hotbar.cs
-    │   │   ├── HudPanel.cs
-    │   │   ├── HuntCoach.cs
-    │   │   ├── HuntIntro.cs
-    │   │   └── SavedUi.cs
-    │   └── XR/
-    │       └── VrRig.cs
-    ├── PodzGame/
-    │   └── Resources/
-    │       ├── PodzGameAssets.asset
-    │       ├── PodzHudOverlay.shader
-    │       └── PodzTextDepth.shader
-    ├── Resources/
-    │   ├── BillingMode.json
-    │   ├── PodzMandrakeCry.wav
-    │   └── UpperCaveSlime.mat
-    ├── Samples/
-    │   └── XR Interaction Toolkit/
-    │       └── 3.0.11/
-    │           └── XR Device Simulator/
-    │               ├── UI/
-    │               │   └── XR Device Simulator UI.prefab
-    │               └── XR Device Simulator.prefab
-    ├── Settings/
-    │   ├── DefaultVolumeProfile.asset
-    │   ├── Mobile_Renderer.asset
-    │   ├── Mobile_RPAsset.asset
-    │   ├── PC_Renderer.asset
-    │   ├── PC_RPAsset.asset
-    │   └── UniversalRenderPipelineGlobalSettings.asset
-    ├── XR/
-    │   ├── Loaders/
-    │   │   └── OpenXRLoader.asset
-    │   ├── Settings/
-    │   │   ├── OpenXR Editor Settings.asset
-    │   │   ├── OpenXR Package Settings.asset
-    │   │   └── OpenXRPackageSettings.asset
-    │   └── XRGeneralSettingsPerBuildTarget.asset
-    ├── XRI/
-    │   └── Settings/
-    │       ├── Resources/
-    │       │   ├── InteractionLayerSettings.asset
-    │       │   ├── XRDeviceSimulatorSettings.asset
-    │       │   └── XRInteractionRuntimeSettings.asset
-    │       └── XRInteractionEditorSettings.asset
+Assets/
+├── _Project/
+│   ├── Configs/
+│   │   └── Original/
+│   ├── Editor/
+│   ├── Materials/
+│   └── Prefabs/
+│       └── Original/
+├── Game/
+│   ├── Core/
+│   ├── Developer/
+│   ├── Dungeon/
+│   │   ├── Common/
+│   │   ├── Floor01_UpperCaves/
+│   │   ├── Floor02_OvergrownRuins/
+│   │   ├── Floor03_Fortress/
+│   │   ├── Floor04_DragonLair/
+│   │   ├── Locations/
+│   │   └── Redesign/
+│   ├── Editor/
+│   │   └── VrTestingLab/
+│   ├── ModelPlaytest/
+│   │   └── Resources/
+│   ├── Player/
+│   │   ├── Hands/
+│   │   ├── Health/
+│   │   ├── Inventory/
+│   │   ├── Movement/
+│   │   └── Tools/
+│   ├── Resources/
+│   │   ├── Hunter/
+│   │   └── PodzDungeonAudio/
+│   ├── Scenes/
+│   │   └── DungeonOverview/
+│   ├── Shared/
+│   │   └── Materials/
+│   ├── Tavern/
+│   │   ├── Art/
+│   │   ├── DayCycle/
+│   │   ├── Environment/
+│   │   ├── Guests/
+│   │   ├── Kitchen/
+│   │   └── Orders/
+│   ├── UI/
+│   └── XR/
+├── PodzGame/
+│   ├── Resources/
+│   └── Scripts/
+│       └── Tavern/
+├── Resources/
+├── Samples/
+│   └── XR Interaction Toolkit/
+│       └── 3.0.11/
+├── Settings/
+├── StreamingAssets/
+├── XR/
+│   ├── Loaders/
+│   └── Settings/
+└── XRI/
+    └── Settings/
+        └── Resources/
 ```
 
 | Раздел | Назначение |
@@ -597,7 +121,7 @@
 | `Assets/Game/Editor`, `Developer` | Генераторы ассетов, обзорные стенды и диагностика. Игровые ссылки смотрите в Main и RuntimeAssets перед повторным экспортом. |
 | `Assets/_Project/Configs/Original` | Игровой каталог и рецепты редакторского экспорта. У рецепта экспорта ресурс к просмотру лежит в `Last Prefab`. |
 | `Assets/_Project/Prefabs/Original` | Сохранённые предметы, кухня, гости, UI и варианты крепости. |
-| `Assets/_Project/Scenes/Original` | Обзорные сцены этажей. Их правки не меняют маршрут игрока в Main. |
+| `Assets/Game/Scenes/DungeonOverview` | Действующие обзорные сцены этажей для редакторского экспорта. Их правки не меняют маршрут игрока в Main. |
 | `Assets/Resources`, `Assets/PodzGame/Resources` | Ресурсы, загружаемые по имени, включая звук, материал слайма, шейдеры текста и HUD. |
 | `Assets/Settings`, `Assets/XR`, `Assets/XRI` | Настройки URP, XR и XRI. `Assets/Samples` содержит образец XR Device Simulator. |
 
@@ -607,10 +131,10 @@
 
 | Локация | Редактируемые точки входа | Как собирается в Main |
 |---|---|---|
-| Верхние пещеры | [Floor_1_Review.unity](Assets/_Project/Scenes/Original/Floor_1_Review.unity), [Floor_1.asset](Assets/_Project/Configs/Original/Floor_1.asset), [UpperCaves.cs](Assets/Game/Dungeon/Floor01_UpperCaves/Environment/UpperCaves.cs) | Фиксированная планировка, каталог `Caves` в RuntimeAssets. Слайм, гриб, споры, сталактит, зоны луж. |
-| Заросшие руины | [Floor_2_Review.unity](Assets/_Project/Scenes/Original/Floor_2_Review.unity), [Floor_2.asset](Assets/_Project/Configs/Original/Floor_2.asset), [OvergrownRuins.cs](Assets/Game/Dungeon/Floor02_OvergrownRuins/Environment/OvergrownRuins.cs) | Фиксированная планировка, каталог `Ruins`. Мандрагора, василиск, лозы, дротики, камнепад. |
-| Крепость | [Floor_3_Review.unity](Assets/_Project/Scenes/Original/Floor_3_Review.unity), [Floor_3.asset](Assets/_Project/Configs/Original/Floor_3.asset), [FloorGenerator.cs](Assets/Game/Dungeon/Common/Generation/FloorGenerator.cs), [FortressReference.cs](Assets/Game/Dungeon/Floor03_Fortress/Environment/FortressReference.cs) | Случайный связный план из 6–9 комнат. Для игры используются `Fortress Rooms`, `Fortress Passages`, `Fortress Decor` из RuntimeAssets. `Floor_3.asset` относится к обзорному экспорту. |
-| Логово дракона | [Floor_4_Review.unity](Assets/_Project/Scenes/Original/Floor_4_Review.unity), [Floor_4.asset](Assets/_Project/Configs/Original/Floor_4.asset), [DragonLair.cs](Assets/Game/Dungeon/Floor04_DragonLair/Environment/DragonLair.cs) | [RuntimeAssets](Assets/_Project/Configs/Original/RuntimeAssets.asset) → Lair → Floor_4 → [BuriedKingdom](Assets/Game/Dungeon/Floor04_DragonLair/Environment/CinderCrown_B1/BuriedKingdom_CinderCrown_B1.prefab). Площадь 36 × 36 м, шесть домов, четыре укрытия и три насеста. Префаб дракона назначен отдельно в Saved Monsters. Возврат после победы задаётся в коде. |
+| Верхние пещеры | [Floor_01_Overview.unity](Assets/Game/Scenes/DungeonOverview/Floor_01_Overview.unity), [Floor_1.asset](Assets/_Project/Configs/Original/Floor_1.asset), [UpperCaves.cs](Assets/Game/Dungeon/Floor01_UpperCaves/Environment/UpperCaves.cs) | Фиксированная планировка, каталог `Caves` в RuntimeAssets. Слайм, гриб, споры, сталактит, зоны луж. |
+| Заросшие руины | [Floor_02_Overview.unity](Assets/Game/Scenes/DungeonOverview/Floor_02_Overview.unity), [Floor_2.asset](Assets/_Project/Configs/Original/Floor_2.asset), [OvergrownRuins.cs](Assets/Game/Dungeon/Floor02_OvergrownRuins/Environment/OvergrownRuins.cs) | Фиксированная планировка, каталог `Ruins`. Мандрагора, василиск, лозы, дротики, камнепад. |
+| Крепость | [Floor_03_Overview.unity](Assets/Game/Scenes/DungeonOverview/Floor_03_Overview.unity), [FloorGenerator.cs](Assets/Game/Dungeon/Common/Generation/FloorGenerator.cs), [FortressReference.cs](Assets/Game/Dungeon/Floor03_Fortress/Environment/FortressReference.cs) | Случайный связный план из 6–9 комнат. Для игры используются `Fortress Rooms`, `Fortress Passages`, `Fortress Decor` из RuntimeAssets. Старый обзорный экспорт Floor_3.asset удалён ранее; актуальный план строится процедурно. |
+| Логово дракона | [Floor_04_Overview.unity](Assets/Game/Scenes/DungeonOverview/Floor_04_Overview.unity), [Floor_4.asset](Assets/_Project/Configs/Original/Floor_4.asset), [DragonLair.cs](Assets/Game/Dungeon/Floor04_DragonLair/Environment/DragonLair.cs) | [RuntimeAssets](Assets/_Project/Configs/Original/RuntimeAssets.asset) → Lair → Floor_4 → [BuriedKingdom](Assets/Game/Dungeon/Floor04_DragonLair/Environment/CinderCrown_B1/BuriedKingdom_CinderCrown_B1.prefab). Площадь 36 × 36 м, шесть домов, четыре укрытия и три насеста. Префаб дракона назначен отдельно в Saved Monsters. Возврат после победы задаётся в коде. |
 
 У [DungeonBlock.cs](Assets/Game/Dungeon/Common/Generation/DungeonBlock.cs) ищите `Footprint`, `Connections` и ключ исходного блока. Каталоги хранят ссылки на префабы. Изменить форму стены можно в Prefab Mode. Чтобы сдвинуть **всю комнату**, изменить связи или условия спуска, изучите исходный план и проверки генератора. Геометрия прохода и игровой план должны совпадать.
 
