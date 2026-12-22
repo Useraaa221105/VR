@@ -8,7 +8,7 @@ namespace Podz
     [DefaultExecutionOrder(120)]
     internal sealed class CapturedNetVisual : MonoBehaviour
     {
-        internal const float InspectTime = 1.75f, TransitionTime = .42f;
+        internal const float InspectTime = 2.5f, TransitionTime = .42f;
         Tool _tool;
         NetBagVisual _bag;
         DungeonLoot _loot;
@@ -139,9 +139,9 @@ namespace Podz
                 // Preserve visible continuity at capture: begin in exact world
                 // pose of the real mushroom, then draw it into the bag.
                 var axis = _bag != null ? _bag.Axis : Vector3.up;
-                var pocket = _bag != null ? _bag.Pocket : new Vector3(0, .057f, .465f);
+                var pocket = _bag != null ? _bag.Pocket : new Vector3(0, .080f, .465f);
                 float entering = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(age / .30f));
-                float wiggle = Mathf.Sin(age * 19f) * Mathf.Sin(Mathf.Clamp01((age-.18f)/1.46f) * Mathf.PI);
+                float wiggle = Mathf.Sin(age * 19f) * Mathf.Sin(Mathf.Clamp01((age-.18f)/2.21f) * Mathf.PI);
                 var desired = Quaternion.FromToRotation(Vector3.up, -axis) * Quaternion.Euler(3f * wiggle, 0, 7f * wiggle);
                 transform.localRotation = Quaternion.Slerp(_initialRotation, desired, entering);
                 var cap = Vector3.Lerp(_initialCap, pocket, entering) + new Vector3(.004f * wiggle, 0, 0) * entering;

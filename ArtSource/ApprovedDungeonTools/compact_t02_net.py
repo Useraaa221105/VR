@@ -3,7 +3,7 @@ import math as m, pathlib as P, random, json
 from PIL import Image,ImageDraw,ImageFont
 import numpy as np
 from collections import defaultdict
-R=P.Path(__import__('tempfile').gettempdir())/'PodzApprovedTools'/'CompactNet_reproduced'
+R=P.Path(__import__('tempfile').gettempdir())/'PodzApprovedTools'/'WideNet_reproduced'
 E=R
 R.mkdir(exist_ok=True); E.mkdir(exist_ok=True)
 pal=[(157,157,150),(158,101,47),(74,79,40),(92,57,38),(185,145,98),(105,106,108),(219,220,217),(116,109,102)]
@@ -81,7 +81,7 @@ class Mesh:
      k=(j+1)%len(ring); pts=[cen,ring[k],ring[j]] if rev else [cen,ring[j],ring[k]]
      self.poly(pts,mat,[(.5,.5),(.5+.47*m.cos(k*m.tau/len(ring)),.5+.47*m.sin(k*m.tau/len(ring))),(.5+.47*m.cos(j*m.tau/len(ring)),.5+.47*m.sin(j*m.tau/len(ring)))])
  def slab(self,outline,t,mat,axes=(0,2,1),base=0):
-  a,b,c=axes 
+  a,b,c=axes
   def p(q,d):
    v=[0,0,0];v[a],v[b],v[c]=q[0],q[1],d+base;return v
   mid=np.mean(outline,axis=0); ext=np.ptp(outline,axis=0)+1e-7
@@ -159,7 +159,7 @@ def t01():
  for z in (.251,.269):M.tube([(0,-.013,z),(0,.014,z)],.0046,6,8)
  return M
 def t02():
- M=Mesh(); cr=.465; rx=.115; rz=.135; rim=.0065; depth=.282
+ M=Mesh(); cr=.465; rx=.1485; rz=.135; rim=.0065; depth=.320
  # Positive local Y is the catching normal. The mesh bag sits behind the opening
  # when lowered over a mushroom; the held root at (0,0,0) stays unchanged.
  M.tube([(0,0,z) for z in (.004,.012,.032,.064,.125,.23,.313,.337)],[.010,.016,.014,.014,.0125,.0125,.0153,.0122],1,12)
@@ -291,7 +291,7 @@ items=list(zip(['T01_Spatula','T02_Net','T03_Cleaver','T04_Hammer','T05_Shield']
 render(items)
 def pct(v):return round(v*100,3)
 stats['extents_cm']=[pct(b-a) for a,b in zip(stats['boundsMin'],stats['boundsMax'])]
-stats['functional_proposal']={'root':'unchanged; (0,0,0)','tip_local':[0,0,.465],'rim_outer_cm':[24.3,28.3],'rim_clear_cm':[21.7,25.7],'bag_depth_cm':28.5,'bag_bottom_clear_width_cm':7.7,'shaft_length_cm':33.3,'shaft_outer_diameter_cm':3.28,'rim_cross_section_cm':1.3}
+stats['functional_proposal']={'root':'unchanged; (0,0,0)','tip_local':[0,0,.465],'rim_outer_cm':[31.0,28.3],'rim_clear_cm':[28.4,25.7],'bag_depth_cm':32.3,'bag_bottom_clear_width_cm':10.1,'shaft_length_cm':33.3,'shaft_outer_diameter_cm':3.28,'rim_cross_section_cm':1.3}
 (E/'T02_Compact_Stats.json').write_text(json.dumps(stats,indent=2))
 print(json.dumps(stats))
 

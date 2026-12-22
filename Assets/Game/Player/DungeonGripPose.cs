@@ -22,7 +22,7 @@ namespace Podz
         static readonly float[] PalmY = { -.0284f, -.0305f, -.0292f, -.0314f, -.0271f };
         static readonly float[] PalmZ = { .0313f, .0333f, .0361f, .0298f, .0339f };
         // Grip near the rear of each actual handle; keeps the forearm cuff away from the shaft.
-        static readonly float[] PositionZ = { .052f, .046f, .038f, .045f, -.035f };
+        static readonly float[] PositionZ = { .052f, .046f, .038f, .040f, -.035f }; // T04: 5 mm toward pommel; cuff clears wrap start
         static readonly float[] Roll = { 1.5f, 4f, 0f, 2.5f, 0f };
         // Source dimensions: Kitchen/Utensils/build_utensils.py, distinct from dungeon artwork.
         // The small cook's knife and ladle have ~10–11mm half-widths; the cleaver is

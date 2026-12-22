@@ -52,7 +52,7 @@ namespace Podz
                     for (int i = 0; i < 12; i++)
                     {
                         float a = i * Mathf.PI / 6f, b = (i+1) * Mathf.PI / 6f;
-                        Vector3 Point(float t) => new Vector3(.115f*Mathf.Cos(t),0,.465f+.135f*Mathf.Sin(t));
+                        Vector3 Point(float t) => new Vector3(.1485f*Mathf.Cos(t),0,.465f+.135f*Mathf.Sin(t));
                         Rod("Wood rim", Point(a), Point(b), .0065f);
                     }
                     break;
@@ -62,7 +62,10 @@ namespace Podz
                     break;
                 case ToolType.Hammer:
                     Rod("Wood handle", new Vector3(0,0,.017f), new Vector3(0,0,.30f), .017f);
-                    Rod("Oak and metal head", new Vector3(-.037f,0,.32f), new Vector3(.037f,0,.32f), .050f);
+                    if (ToolRules.InDungeon)
+                        Rod("Oak and metal head", new Vector3(-.044f,0,.32f), new Vector3(.044f,0,.32f), .059f);
+                    else
+                        Rod("Oak and metal head", new Vector3(-.037f,0,.32f), new Vector3(.037f,0,.32f), .050f);
                     break;
                 case ToolType.Shield:
                     // Nested crown and annular shell strips approximate the curved small bowl;

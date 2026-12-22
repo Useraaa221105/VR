@@ -46,7 +46,7 @@ namespace Podz
                 case MonsterKind.Slime: return new CardData {
                     Who = "Живое желе. Прыгает на лицо и душит (−2 HP в секунду). Слабый.",
                     YellowWhen = "оглушён (после удара лопаткой или промаха)", Dont2 = "Не бей сачком, тесаком, молотком — раздавишь",
-                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого света"), CardStep.Of(CardIcon.Tool, $"Возьми лопатку ({key(ToolType.Spatula)})", ToolType.Spatula), CardStep.Of(CardIcon.Lmb, ControlHints.ForMode("Бей ЛКМ", "Ударь сверху плашмя")) } };
+                    Steps = new[] { CardStep.Of(CardIcon.Yellow, "Дождись жёлтого света"), CardStep.Of(CardIcon.Tool, $"Возьми лопатку ({key(ToolType.Spatula)})", ToolType.Spatula), CardStep.Of(CardIcon.Lmb, ControlHints.ForMode("Оглуши ЛКМ", "Ударь сверху плашмя")), CardStep.Of(CardIcon.Rmb, ControlHints.ForMode("Разрежь ПКМ", "Разрежь сверху ребром")) } };
                 case MonsterKind.Mushroom: return new CardData {
                     Who = "Ходячий гриб. Убегает, вблизи пускает споры (−3 HP). Слабый.",
                     YellowWhen = "устал после бега или загнан в угол", Dont2 = "Не бей лопаткой, тесаком, молотком — растечётся",

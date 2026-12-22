@@ -8,7 +8,7 @@ namespace Podz
     [DefaultExecutionOrder(70)]
     internal sealed class NetBagVisual : MonoBehaviour
     {
-        const float Depth = .282f, CenterZ = .465f;
+        const float Depth = .320f, CenterZ = .465f;
         const int Rows = 33;
         static readonly Vector3 Center = new Vector3(0, 0, CenterZ);
         static readonly RaycastHit[] GroundHits = new RaycastHit[16];
@@ -24,7 +24,7 @@ namespace Podz
         float _catchUntil, _nextMesh, _compression = 1f, _lastCompression = -1f;
         bool _lastPose, _handsNearLast;
         internal Vector3 Axis => _swing * Vector3.up;
-        internal Vector3 Pocket => Center + Axis * (.061f * _compression);
+        internal Vector3 Pocket => Center + Axis * (.080f * _compression);
         internal int RopeVertexCount => _rope != null ? _rope.Length : 0;
         internal float Compression => _compression;
         internal bool AuthoredBounds(Renderer renderer, out Bounds bounds)
@@ -76,7 +76,7 @@ namespace Podz
                 var p = _rest[i];
                 if (uv[i].x < .008f || uv[i].x > .242f ||
                     uv[i].y < .518f || uv[i].y > .982f ||
-                    p.z < .32f || p.z > .61f || p.y < -.005f || p.y > .293f) continue;
+                    p.z < .32f || p.z > .61f || p.y < -.005f || p.y > .332f) continue;
                 list.Add(i);
                 _rowForVertex[i] = Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp01(p.y / Depth) * (Rows - 1)), 0, Rows - 1);
             }
@@ -216,7 +216,7 @@ namespace Podz
 
         static float Ellipse(Vector3 p)
         {
-            float x = p.x / .115f, z = (p.z - CenterZ) / .135f;
+            float x = p.x / .1485f, z = (p.z - CenterZ) / .135f;
             return Mathf.Sqrt(x*x + z*z);
         }
 

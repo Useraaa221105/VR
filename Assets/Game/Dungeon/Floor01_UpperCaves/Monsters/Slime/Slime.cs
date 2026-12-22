@@ -194,7 +194,7 @@ namespace Podz
                     var p = transform.position;
                     p.y = Mathf.MoveTowards(p.y, _floorY, 4f * dt);
                     transform.position = p;
-                    if (Mathf.Abs(p.y - _floorY) < 0.01f) { SetState("Оглушён"); Hints.Show("Слайм оглушён — бей лопаткой плашмя сверху!", HintPri.Window); }
+                    if (Mathf.Abs(p.y - _floorY) < 0.01f) { SetState("Оглушён"); Hints.Show("Слайм оглушён — разрежь лопаткой ребром сверху!", HintPri.Window); }
                     break;
                 }
                 case "Оглушён":
@@ -213,7 +213,7 @@ namespace Podz
             {
                 case "На лице": return HuntStep.Of(2, 3, IsXR ? (_faceHand == null ? "Возьми метку перед лицом свободной рукой" : "Удерживай грип и потяни руку от лица") : $"Слайм на лице! ЖМИ E 3 раза — сорви! ({_shake}/3)", null, false, true);
                 case "В руке": return HuntStep.Of(2, 3, "Отпусти грип, чтобы уронить слайма", null, false, true);
-                case "Оглушён": return HuntStep.Of(3, 3, $"Оглушён! Повтори удар плашмя сверху — {Lmb}!", _body, true);
+                case "Оглушён": return HuntStep.Of(3, 3, $"Оглушён! Разрежь ребром сверху — {(IsXR ? "поверни кисть" : "ПКМ")}!", _body, true);
                 case "Готовится": case "Прыжок": case "Падает": return HuntStep.Of(2, 3, $"Сейчас прыгнет — шагни вбок или бей лопаткой ({Lmb})", _body, DistToPlayer < 2.5f);
                 default: return HuntStep.Of(2, 3, $"Ударь слайма лопаткой — {Lmb} (оглушишь)", _body, DistToPlayer < 2.5f);
             }
@@ -417,30 +417,34 @@ namespace Podz
                     ReportHuntHit(h, "wrong-direction", "Бей лопаткой сверху вниз");
                     return;
                 }
+                // First strike stuns the intact jelly. The second must actually cut it.
+                if (State == "Оглушён" && StateTime < StunTime)
+                {
+                    if (Time.time - _stunnedAt <= .35f) { ReportHuntHit(h, "repeat-too-soon"); return; }
+                    if (!h.Edge || Mathf.Abs(Vector3.Dot(h.BladeNormal.normalized, Vector3.up)) > .45f)
+                    {
+                        ReportHuntHit(h, "wrong-edge", IsXR ? "Поверни лопатку ребром и разрежь слизь сверху" : "Оглушён: ПКМ — разрез ребром сверху");
+                        return;
+                    }
+                    ReportHuntHit(h, "jelly-released", accepted: true);
+                    var outer = _savedVisual != null ? _savedVisual.Find("TranslucentGroundedSlime") : null;
+                    Capture(ItemId.SlimeJelly, presentation: loot => SlimeSplitVisual.Show(outer, h.BladeNormal, loot));
+                    return;
+                }
                 if (h.Edge)
                 {
-                    RuinFromHit(h, "wrong-edge", "Удар ребром разбрызгал желе. Бей лопаткой плашмя сверху");
+                    RuinFromHit(h, "wrong-edge", "Сначала оглуши целого слизня плоской лопаткой сверху");
                     return;
                 }
                 if (!h.Flat || Mathf.Abs(Vector3.Dot(h.BladeNormal.normalized, Vector3.up)) < HorizontalBladeDot)
                 {
-                    ReportHuntHit(h, "wrong-edge", "Держи лопатку плашмя");
-                    return;
-                }
-                if (State == "Оглушён" && StateTime < StunTime)
-                {
-                    if (Time.time - _stunnedAt > .35f)
-                    {
-                        ReportHuntHit(h, "jelly-released", accepted: true);
-                        Capture(ItemId.SlimeJelly);
-                    }
-                    else ReportHuntHit(h, "repeat-too-soon");
+                    ReportHuntHit(h, "wrong-edge", "Сначала оглуши целого слизня плоской лопаткой сверху");
                     return;
                 }
                 SetState("Оглушён");
                 StateTime = 0f;
                 _stunnedAt = Time.time;
-                ReportHuntHit(h, "slime-stunned", "Оглушён! Повтори удар плашмя сверху", true);
+                ReportHuntHit(h, "slime-stunned", "Оглушён! Разрежь ребром сверху", true);
                 return;
             }
             else if (h.IsHuntingTool && h.Speed >= 1f)
@@ -520,4 +524,164 @@ namespace Podz
 
         protected override void OnCleanup() => ClearFaceGrip();
     }
+
+    // Presentation only. Capture still creates exactly ONE real DungeonLoot.
+    // Slice the existing jelly mesh along a vertical plane; no duplicate collider,
+    // AI or loot. Defer grab for the short animation, then restore original state.
+    internal sealed class SlimeSplitVisual : MonoBehaviour
+    {
+        readonly Mesh[] meshes = new Mesh[2];
+        readonly Transform[] halves = new Transform[2];
+        DungeonLoot loot;
+        Renderer[] lootRenderers;
+        Collider[] lootColliders;
+        bool[] rendererStates, colliderStates;
+        Rigidbody body;
+        bool wasKinematic, hidden;
+        float started;
+        Vector3 axis;
+        readonly float[] separation = new float[2];
+        readonly float[] turn = new float[2];
+        const float Duration = .92f;
+
+        internal static bool Show(Transform outer, Vector3 normal, DungeonLoot reward)
+        {
+            if (outer == null || reward == null || !outer.TryGetComponent<MeshFilter>(out var filter) ||
+                !outer.TryGetComponent<MeshRenderer>(out var source) || filter.sharedMesh == null || !filter.sharedMesh.isReadable)
+                return false;
+            var mesh = filter.sharedMesh;
+            normal.y = 0;
+            if (normal.sqrMagnitude < .01f) normal = outer.right;
+            normal.y = 0;
+            normal.Normalize();
+            Vector3 center = outer.TransformPoint(mesh.bounds.center);
+            var go = new GameObject("Slime cut presentation");
+            go.transform.SetParent(reward.transform.parent, true);
+            go.transform.position = center;
+            var effect = go.AddComponent<SlimeSplitVisual>();
+            effect.axis = normal; effect.loot = reward; effect.started = Time.time;
+            try
+            {
+                var vertices = mesh.vertices;
+                var tex = mesh.uv;
+                var triangles = mesh.GetTriangles(0);
+                for (int j = 0; j < vertices.Length; j++) vertices[j] = outer.TransformPoint(vertices[j]) - center;
+                for (int side = 0; side < 2; side++)
+                {
+                    int sign = side == 0 ? -1 : 1;
+                    var verts = new System.Collections.Generic.List<Vector3>();
+                    var uv = new System.Collections.Generic.List<Vector2>();
+                    var ids = new System.Collections.Generic.List<int>();
+                    var cut = new System.Collections.Generic.List<Vector3>();
+                    for (int ti = 0; ti + 2 < triangles.Length; ti += 3)
+                    {
+                        var poly = new System.Collections.Generic.List<(Vector3 p, Vector2 uv)>(4);
+                        for (int k = 0; k < 3; k++)
+                        {
+                            int ia = triangles[ti+k], ib = triangles[ti+(k+1)%3];
+                            var a = vertices[ia]; var b = vertices[ib];
+                            var au = tex.Length == vertices.Length ? tex[ia] : Vector2.zero;
+                            var bu = tex.Length == vertices.Length ? tex[ib] : Vector2.zero;
+                            float da = sign * Vector3.Dot(a, normal), db = sign * Vector3.Dot(b, normal);
+                            bool ina = da >= 0f, inb = db >= 0f;
+                            if (ina) poly.Add((a,au));
+                            if (ina != inb)
+                            {
+                                float t = da/(da-db); Vector3 q=Vector3.Lerp(a,b,t);
+                                poly.Add((q,Vector2.Lerp(au,bu,t))); cut.Add(q);
+                            }
+                        }
+                        for (int k = 1; k+1 < poly.Count; k++)
+                            foreach(var x in new[]{poly[0],poly[k],poly[k+1]}) { ids.Add(verts.Count); verts.Add(x.p); uv.Add(x.uv); }
+                    }
+                    if (cut.Count >= 3)
+                    {
+                        Vector3 ca=Vector3.zero; foreach (var q in cut) ca+=q; ca/=cut.Count;
+                        Vector3 tan=Vector3.Cross(normal,Vector3.up).normalized;
+                        // Convex grounded jelly: close the cut surface, orient the face toward the gap.
+                        cut.Sort((a,b)=>Mathf.Atan2(Vector3.Dot(a-ca,Vector3.up),Vector3.Dot(a-ca,tan)).CompareTo(
+                            Mathf.Atan2(Vector3.Dot(b-ca,Vector3.up),Vector3.Dot(b-ca,tan))));
+                        for(int k=0;k<cut.Count;k++)
+                        {
+                            Vector3 qa=cut[k],qb=cut[(k+1)%cut.Count];
+                            if(Vector3.Dot(Vector3.Cross(qa-ca,qb-ca),-normal*sign)<0f) (qa,qb)=(qb,qa);
+                            foreach(var q in new[]{ca,qa,qb}) { ids.Add(verts.Count);verts.Add(q);uv.Add(new Vector2(.5f+Vector3.Dot(q-ca,tan),.5f+q.y-ca.y)); }
+                        }
+                    }
+                    if (verts.Count < 3) throw new System.InvalidOperationException("Empty jelly half");
+                    var half = new GameObject(side == 0 ? "Jelly left half" : "Jelly right half");
+                    half.transform.SetParent(go.transform, false);
+                    var sliced = new Mesh { name = "Runtime jelly half", indexFormat=UnityEngine.Rendering.IndexFormat.UInt32 };
+                    sliced.SetVertices(verts); sliced.SetUVs(0,uv); sliced.SetTriangles(ids,0); sliced.RecalculateNormals(); sliced.RecalculateBounds();
+                    half.AddComponent<MeshFilter>().sharedMesh=sliced;
+                    var renderer=half.AddComponent<MeshRenderer>();renderer.sharedMaterial=source.sharedMaterial;
+                    var properties=new MaterialPropertyBlock();source.GetPropertyBlock(properties);renderer.SetPropertyBlock(properties);
+                    effect.meshes[side]=sliced;effect.halves[side]=half.transform;
+                }
+                effect.HideReward();
+                for(int side=0;side<2;side++) effect.SelectClearance(side,vertices);
+                return true;
+            }
+            catch { go.SetActive(false); Destroy(go); return false; }
+        }
+        void SelectClearance(int side, Vector3[] source)
+        {
+            // Rays.Blocked ignores player/monster colliders; reward is hidden before this check.
+            // Test actual outward-facing source vertices rather than only the origin of the mesh.
+            float sign=side==0?-1f:1f;
+            foreach(float distance in new[]{.12f,.09f,.055f,.025f})
+            {
+                float yaw=distance>=.09f?sign*7f:0f;
+                Quaternion rotation=Quaternion.AngleAxis(yaw,Vector3.up);
+                Vector3 shift=axis*(sign*distance);
+                bool clear=true;
+                foreach(var v in source)
+                {
+                    if(Vector3.Dot(v,axis)*sign<-.012f)continue;
+                    Vector3 a=transform.position+v;
+                    Vector3 b=transform.position+rotation*v+shift;
+                    if(Rays.Blocked(a,b,transform)){clear=false;break;}
+                }
+                if(clear){separation[side]=distance;turn[side]=yaw;return;}
+            }
+        }
+        void HideReward()
+        {
+            lootRenderers=loot.GetComponentsInChildren<Renderer>(true);
+            lootColliders=loot.GetComponentsInChildren<Collider>(true);
+            rendererStates=new bool[lootRenderers.Length];colliderStates=new bool[lootColliders.Length];
+            for(int i=0;i<lootRenderers.Length;i++) {rendererStates[i]=lootRenderers[i].enabled;lootRenderers[i].enabled=false;}
+            for(int i=0;i<lootColliders.Length;i++) {colliderStates[i]=lootColliders[i].enabled;lootColliders[i].enabled=false;}
+            body=loot.GetComponent<Rigidbody>(); if(body!=null){wasKinematic=body.isKinematic;body.isKinematic=true;}
+            loot.DeferredCapturePresentation=true;hidden=true;
+        }
+        void Update()
+        {
+            if (loot == null) { Destroy(gameObject); return; }
+            float t=Mathf.Clamp01((Time.time-started)/Duration);
+            // Expand the freshly cut gap, settle and contract toward the single harvest drop.
+            float open=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(0f,.26f,t)) * (1f-Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.68f,1f,t)));
+            for(int i=0;i<halves.Length;i++) if(halves[i]!=null)
+            {
+                float sign=i==0?-1f:1f;
+                Vector3 move=axis*(sign*separation[i]*open);
+                if(Rays.Blocked(transform.position,transform.position+move,transform))move=Vector3.zero;
+                halves[i].position=transform.position+move;
+                halves[i].rotation=Quaternion.AngleAxis(turn[i]*open,Vector3.up);
+                float shrink=Mathf.Lerp(1f,.12f,Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.68f,1f,t)));
+                halves[i].localScale=new Vector3(shrink,shrink*(1f-.08f*open),shrink);
+            }
+            if(t>=1f){RestoreReward();Destroy(gameObject);}
+        }
+        void RestoreReward()
+        {
+            if(!hidden||loot==null)return;hidden=false;
+            for(int i=0;i<lootRenderers.Length;i++)if(lootRenderers[i]!=null)lootRenderers[i].enabled=rendererStates[i];
+            for(int i=0;i<lootColliders.Length;i++)if(lootColliders[i]!=null)lootColliders[i].enabled=colliderStates[i];
+            if(body!=null)body.isKinematic=wasKinematic;
+            loot.DeferredCapturePresentation=false;
+        }
+        void OnDestroy(){RestoreReward();foreach(var m in meshes)if(m!=null)Destroy(m);}
+    }
+
 }

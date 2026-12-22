@@ -43,7 +43,7 @@ namespace Podz
         [SerializeField] Vector3 _normalLocal = Vector3.up;
         [SerializeField] float _castR = 0.06f;
         const float NetCenter = .465f;
-        const float NetRimRadiusX = .115f, NetRimRadiusZ = .135f;
+        const float NetRimRadiusX = .1485f, NetRimRadiusZ = .135f;
         const float NetRimHalfWidth = .0065f;
         static readonly Vector2 NetClearRadii = new Vector2(NetRimRadiusX - NetRimHalfWidth, NetRimRadiusZ - NetRimHalfWidth);
         float _brokenUntil, _returnAt = -1;
@@ -68,6 +68,11 @@ namespace Podz
 
         readonly Vector3[] _bufPos = new Vector3[10];
         readonly float[] _bufT = new float[10];
+        // Both caps have independent histories in the same rig-relative frame. Selecting a
+        // different leading face cannot invent a 20.6 cm teleport or a false velocity spike.
+        readonly Vector3[] _hammerMinusBuf = new Vector3[10];
+        Vector3 _hammerLastMinus;
+        bool _lastVrHammer;
         int _bi;
         int _sampleCount;
         Transform _sampleFrame;
@@ -176,9 +181,9 @@ namespace Podz
                         segment.transform.localRotation = Quaternion.LookRotation(d, Vector3.up);
                     }
                     // Low-cost fallback bag; normal runtime uses the authored woven net.
-                    Part(PrimitiveType.Sphere, "Mesh", new Vector3(0, .1425f, NetCenter), new Vector3(.217f, .285f, .257f), new Color(.75f, .72f, .58f, .5f));
+                    Part(PrimitiveType.Sphere, "Mesh", new Vector3(0, .16f, NetCenter), new Vector3(.284f, .32f, .257f), new Color(.75f, .72f, .58f, .5f));
                     Tip.localPosition = new Vector3(0, 0, NetCenter); _normalLocal = Vector3.up; _castR = .2f;
-                    boxC = new Vector3(0, .135f, .303f); boxS = new Vector3(.247f, .303f, .607f); break;
+                    boxC = new Vector3(0, .16f, .303f); boxS = new Vector3(.31f, .34f, .607f); break;
                 case ToolType.Cleaver: // широкий прямоугольный клинок с оранжевым светящимся лезвием и дыркой
                     RodZ("Handle", new Vector3(0, 0, 0.07f), 0.032f, 0.14f, new Color(0.3f, 0.18f, 0.1f));
                     Box("Guard", new Vector3(0, -0.02f, 0.145f), new Vector3(0.03f, 0.07f, 0.015f), col, 0.5f);
@@ -522,6 +527,16 @@ namespace Podz
             _contactNow.Clear();
         }
 
+        // Authored hammer cap is +/-.103 m from the head centre, along local X.
+        // For Desktop edge swings, sample the actual lower steel edge rather than the spatula plane centre.
+        internal Vector3 DesktopHuntContactPoint(bool spatulaEdge)
+        {
+            if (Tip == null) return transform.position;
+            if (Type == ToolType.Hammer) return Tip.position + transform.right * .103f;
+            if (Type == ToolType.Spatula && spatulaEdge) return Tip.position - transform.right * .05f;
+            return Tip.position;
+        }
+
         void LateUpdate()
         {
             if (_ruinsOverride && (Holder == null || PlayerRig.I?.IsXR != true || RuinsHandPresentation.World == null))
@@ -542,10 +557,23 @@ namespace Podz
                 _sampleFrame = frame;
             }
 
-            var tip = Tip.position;
+            bool desktopHunt = player != null && !player.IsXR && ToolRules.InDungeon;
+            if (desktopHunt && !Holder.AllowShapedDesktopContact) { ResetHitTracking(); return; }
+            bool vrHammer = player != null && player.IsXR && ToolRules.InDungeon && Type == ToolType.Hammer;
+            if (_lastVrHammer != vrHammer)
+            {
+                // The kitchen uses the centre sample. Never compare it to an endpoint.
+                ResetHitTracking();
+                _lastVrHammer = vrHammer;
+            }
+            var tip = desktopHunt ? DesktopHuntContactPoint(Holder.DesktopSpatulaEdge) :
+                vrHammer ? Tip.position + transform.right * .103f : Tip.position;
+            var minusTip = vrHammer ? Tip.position - transform.right * .103f : tip;
             var sample = frame == null ? tip : frame.InverseTransformPoint(tip);
+            var minusSample = frame == null ? minusTip : frame.InverseTransformPoint(minusTip);
             _bi = (_bi + 1) % _bufPos.Length;
             _bufPos[_bi] = sample;
+            if (vrHammer) _hammerMinusBuf[_bi] = minusSample;
             _bufT[_bi] = Time.time;
             _sampleCount = Mathf.Min(_sampleCount + 1, _bufPos.Length);
             int oldest = _bi;
@@ -557,6 +585,37 @@ namespace Podz
             float dt = _bufT[_bi] - _bufT[oldest];
             var velocity = dt > 0.0001f ? (sample - _bufPos[oldest]) / dt : Vector3.zero;
             TipVelocity = frame == null ? velocity : frame.TransformVector(velocity);
+            bool shapedDesktop = desktopHunt && Holder.ActiveShapedDesktopContact;
+            if (shapedDesktop && _hasLast && _sampleCount >= 2)
+            {
+                // The authored Desktop stroke already has a shaped velocity curve. Use the actual
+                // swept frame delta, not the idle half of the 100 ms VR noise-smoothing window.
+                float stepTime = Time.time - _bufT[(_bi - 1 + _bufT.Length) % _bufT.Length];
+                TipVelocity = stepTime > .0001f ? (sample - _lastTip) / stepTime : Vector3.zero;
+            }
+            bool hammerMinus = false;
+            bool hammerFaceAligned = true;
+            if (vrHammer)
+            {
+                Vector3 vMinus = dt > .0001f ? (minusSample - _hammerMinusBuf[oldest]) / dt : Vector3.zero;
+                if (frame != null) vMinus = frame.TransformVector(vMinus);
+                Vector3 axis = transform.right;
+                float plusLead = Vector3.Dot(TipVelocity, axis);
+                float minusLead = Vector3.Dot(vMinus, -axis);
+                // Pick the leading cap, require the cap to travel along its own outward normal.
+                // Gentle mimic taps remain valid; transverse motion, even fast, is not a strike.
+                hammerMinus = minusLead > plusLead;
+                if (hammerMinus) { tip = minusTip; TipVelocity = vMinus; }
+                float leading = hammerMinus ? minusLead : plusLead;
+                hammerFaceAligned = leading >= .08f && leading >= TipVelocity.magnitude * .65f;
+                if (_hasLast)
+                {
+                    var step = hammerMinus ? minusSample - _hammerLastMinus : sample - _lastTip;
+                    if (frame != null) step = frame.TransformVector(step);
+                    // A previous forward stroke cannot authorize a fresh side-on/reversing frame.
+                    hammerFaceAligned &= Vector3.Dot(step, hammerMinus ? -axis : axis) >= Mathf.Max(.0001f, step.magnitude * .55f);
+                }
+            }
 
             // In VR the actual kitchen edge owns food contacts, including the very first cut.
             // Do not also run the much wider hunting tip sweep on the fresh halves.
@@ -570,16 +629,30 @@ namespace Podz
                 return;
             }
             _kitchenStroke?.Reset();
-            if (!_hasLast) { _lastTip = sample; _hasLast = true; return; }
-            if (Broken) { _lastTip = sample; return; }
+            if (!_hasLast) { _lastTip = sample; _hammerLastMinus = minusSample; _hasLast = true; return; }
+            if (Broken) { _lastTip = sample; _hammerLastMinus = minusSample; return; }
+            if (vrHammer && !hammerFaceAligned)
+            {
+                _contactPrev.Clear(); _contactNow.Clear();
+                _lastTip = sample; _hammerLastMinus = minusSample;
+                _cueFast = _cueSurface = false;
+                return;
+            }
 
             _contactNow.Clear();
             // Rebase the sweep into the current world pose so a snap turn or rig movement
             // cannot move the swept origin through a target.
-            var previousTip = frame == null ? _lastTip : frame.TransformPoint(_lastTip);
+            var chosenPrevious = vrHammer && hammerMinus ? _hammerLastMinus : _lastTip;
+            var previousTip = frame == null ? chosenPrevious : frame.TransformPoint(chosenPrevious);
             var d = tip - previousTip;
             float dist = d.magnitude;
             bool moving = dist > 0.001f;
+            // A pose held at windup must not consume the target cooldown or mark a contact.
+            if (shapedDesktop && !moving)
+            {
+                _lastTip = sample;
+                return;
+            }
             if (DungeonToolCue.Active(Type))
             {
                 float speedSq = TipVelocity.sqrMagnitude;
@@ -590,9 +663,12 @@ namespace Podz
                 }
                 else if (speedSq < 1.45f * 1.45f) _cueFast = false;
             }
-            int sweeps = moving ? Physics.SphereCastNonAlloc(previousTip, _castR, d / dist,
+            // The metal face is a disk of radius .0599. Use a smaller sphere proxy on the
+            // actual endpoint; direction gating above rules out side-on VR body contact.
+            float contactRadius = Type == ToolType.Hammer && (vrHammer || desktopHunt) ? .055f : _castR;
+            int sweeps = moving ? Physics.SphereCastNonAlloc(previousTip, contactRadius, d / dist,
                 _castBuf, dist, ~0, QueryTriggerInteraction.Collide) : 0;
-            int overlaps = Physics.OverlapSphereNonAlloc(tip, _castR, _overBuf, ~0, QueryTriggerInteraction.Collide);
+            int overlaps = Physics.OverlapSphereNonAlloc(tip, contactRadius, _overBuf, ~0, QueryTriggerInteraction.Collide);
             var reachWorld = FloorOneReach.World;
             if (DungeonToolCue.Active(Type)) CueSolidContact(reachWorld, tip, sweeps);
             if (Type == ToolType.Shield) { _lastTip = sample; return; }
@@ -608,6 +684,7 @@ namespace Podz
 
             var tmp = _contactPrev; _contactPrev = _contactNow; _contactNow = tmp;
             _lastTip = sample;
+            _hammerLastMinus = minusSample;
 
             if (Time.time > _pruneAt) PruneCooldowns();
         }
