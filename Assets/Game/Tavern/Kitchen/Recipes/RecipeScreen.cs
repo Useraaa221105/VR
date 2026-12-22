@@ -88,7 +88,7 @@ namespace Podz
         static int OnKitchen(ItemId id)
         {
             int n = 0;
-            foreach (var i in Ingredient.All) if (i != null && i.Id == id && !i.Burnt) n++;
+            foreach (var i in Ingredient.All) if (i != null && i.Id == id && i.Available) n++;
             return n;
         }
 
@@ -376,8 +376,8 @@ namespace Podz
                 }
                 // продукт уже лежит на кухне — показать на него (подготовленный — в первую очередь)
                 Ingredient best = null;
-                foreach (var i in Ingredient.All) if (i != null && i.Id == id && !i.Burnt && !i.IsHeld && (best == null || (i.Prepared && !best.Prepared))) best = i;
-                if (best != null) { pos = best.transform.position + Vector3.up * 0.05f; name = "продукт"; return true; }
+                foreach (var i in Ingredient.All) if (i != null && i.Id == id && i.Available && !i.IsHeld && (best == null || (i.Prepared && !best.Prepared))) best = i;
+                if (best != null) { pos = best.FoodPosition + Vector3.up * 0.05f; name = "продукт"; return true; }
                 if (Fridge.I != null && Fridge.Count(id) > 0 && Fridge.I.Slots.TryGetValue(id, out var slot)) { pos = slot.transform.position; name = "ледник"; return true; }
                 return false; // продукта нет — показывать некуда, экран говорит, где добыть
             }

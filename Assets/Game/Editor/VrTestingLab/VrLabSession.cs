@@ -238,7 +238,7 @@ namespace Podz.EditorLab
                     var perfName = SessionState.GetString(PerfKey, "");
                     if (!string.IsNullOrEmpty(perfName))
                     {
-                        perf = new PassiveMainFrameRecorder(50000);
+                        perf = new PassiveMainFrameRecorder(50000, perfName == "kitchen-load");
                         File.WriteAllText(Path.Combine(output,"performance.conditions.txt"),
                             $"tag={perfName}; unity={Application.unityVersion}; seed={seed}; scene={ScenePath}; quality={QualitySettings.GetQualityLevel()}; vsync={QualitySettings.vSyncCount}; targetFps={Application.targetFrameRate}; simulationDelta={Time.captureDeltaTime}; mode=Editor virtual XR, no screenshot or video during timing; gpu={SystemInfo.graphicsDeviceType}/{SystemInfo.graphicsDeviceName}; systemMemoryMiB={SystemInfo.systemMemorySize}; processor={SystemInfo.processorType}; resolution={Screen.width}x{Screen.height}");
                     }
@@ -392,6 +392,16 @@ namespace Podz.EditorLab
             }
             if (LabGameScenario.Supports(name))
             {
+                if (LabGameScenario.IsKitchenTest(name))
+                {
+                    // Isolated fixture: carrots first appear in stage 2. Do not grant food,
+                    // fill pots, place objects, trigger cuts or award hits from the test.
+                    for (int i = 0; i < 720 && (GameFlow.I == null || GameFlow.I.StageSwitchBlocker.Length != 0); ++i)
+                        yield return null;
+                    bool ready = SaveSystem.VrLabProfileActive && GameFlow.I != null && GameFlow.I.SelectTavernStage(2);
+                    Check("kitchen-fixture", ready, "Isolated tavern preview, stage 2");
+                    if (!ready) yield break;
+                }
                 using var flattened = new RoutineStack(LabGameScenario.Run(name, Apply, RequestCapture, Check));
                 while (flattened.MoveNext()) yield return null;
                 yield break;

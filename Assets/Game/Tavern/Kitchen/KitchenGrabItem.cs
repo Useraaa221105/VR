@@ -7,10 +7,30 @@ namespace Podz
     {
         CharacterController _holderBody;
         Collider _solid;
+        bool _carried;
 
         public override void Grab(HandController hand)
         {
+            KitchenBoard.Forget(this);
             base.Grab(hand);
+            IgnorePlayer();
+        }
+
+        // Кусок на доске или в половнике движется вместе с рукой. Он не должен
+        // толкать капсулу, даже если игрок держит доску близко к груди.
+        internal void Carried(bool value)
+        {
+            _carried = value;
+            if (value) IgnorePlayer();
+        }
+
+        protected void OnDisable()
+        {
+            if (_carried) KitchenBoard.Forget(this);
+        }
+
+        void IgnorePlayer()
+        {
             var player = PlayerRig.I;
             if (player == null) return;
 
@@ -26,7 +46,7 @@ namespace Podz
 
         protected void LateUpdate()
         {
-            if (_holderBody == null || IsHeld || _solid == null || !_solid.enabled || !_holderBody.enabled) return;
+            if (_holderBody == null || IsHeld || _carried || _solid == null || !_solid.enabled || !_holderBody.enabled) return;
 
             // При взгляде вниз или с VR-рукой у груди предмет можно отпустить внутри капсулы.
             // Вернуть контакт сразу — значит вытолкнуть игрока уже на следующем Move().

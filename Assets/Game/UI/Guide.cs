@@ -260,7 +260,7 @@ namespace Podz
             var id = item.Value;
             bool lying = false, ready = false;
             foreach (var i in Ingredient.All)
-                if (i != null && i.Id == id && !i.Spoiled) { lying = true; if (i.Prepared) ready = true; }
+                if (i != null && i.Id == id && i.Available) { lying = true; if (i.Prepared) ready = true; }
             if (ready) return 0;                         // продукт готов — теперь кувшин
             if (lying || Fridge.Count(id) > 0) return 1; // сначала за продуктом
             return 0;

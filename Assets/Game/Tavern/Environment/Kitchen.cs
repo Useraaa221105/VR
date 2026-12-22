@@ -37,14 +37,15 @@ namespace Podz
         // места на кухне — для подсветки текущего шага рецепта
         public TavernTap WaterTap { get; private set; }
         public Vector3 WashPos => WaterTap.RinsePoint;
-        public Vector3 BoardPos => _board.center;
+        public KitchenBoard Board { get; private set; }
+        public Vector3 BoardPos => Board != null && PlayerRig.I?.IsXR == true ? Board.WorkPoint : _board.center;
         public Vector3 GrillPos => _grill.center;
         public Vector3 WindowPos => _window.center;
         public Vector3 BellPos { get; private set; }
         public IReadOnlyList<Cauldron> CauldronsList => _cauldrons;
         /// <summary>Игрок на кухне (а не в зале таверны): за перегородкой с окном раздачи.</summary>
         public bool InKitchen(Vector3 p) { var l = transform.InverseTransformPoint(p); return l.x < 4f && l.x > -4.2f && Mathf.Abs(l.z) < 3.4f; }
-        public bool OnBoard(Vector3 p) => _board.Contains(p);
+        public bool OnBoard(Vector3 p) => Board != null && PlayerRig.I?.IsXR == true ? Board.Contains(p) : _board.Contains(p);
         public bool OnGrill(Vector3 p) => _grill.Contains(p);
         public bool InWindow(Vector3 p) => _window.Contains(p);
         public Vector3 WindowSlot(int table) => new Vector3(3.7f, .95f, .51f - Mathf.Clamp(table, 0, 3) * .34f);
@@ -141,6 +142,7 @@ namespace Podz
             var prepArt = worktop != null ? worktop.transform : t;
             KitchenArt.Facing(prepArt, "PrepCounter", new Vector3(-.6f, 0, 2.55f), 180f, "PrepCounter");
             KitchenArt.Ground(prepArt, "CuttingBoard", new Vector3(KitchenPreparation.BoardX, .9f, 2.55f), "Board");
+            Board = KitchenBoard.Install(prepArt);
             KitchenArt.Facing(prepArt, "KitchenGrill", new Vector3(KitchenPreparation.GrillX, .9f, 2.55f), 180f, "Grill");
             BuildTaps(t);
             StationLabel(t, _board.center, "ДОСКА");

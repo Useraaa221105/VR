@@ -10,6 +10,7 @@ namespace Podz.EditorLab
     public static partial class LabGameScenario
     {
         public static bool Supports(string scenario) =>
+            IsKitchenTest(scenario) ||
             scenario == "Test Controllers" || scenario == "Test Movement" ||
             scenario == "Test Inventory" || scenario == "Test Cheats" ||
             scenario == "Test Floor" || scenario == "Test Ordinary Full" || scenario == "Test Slime" || scenario == "Test Dragon Defense" || scenario == "Test Mushroom" || scenario == "Test Ordinary Progression" || scenario == "Test Mandrake" || scenario == "Test Dragon Phase One" || scenario == "Test Basilisk" || scenario == "Test Dragon Full" || scenario == "Test Mimic" || scenario == "Test Living Armor" || scenario == "Test Ruins Corridor" || scenario == "Test Armor Blade Audit" || scenario == "Test Ordinary Six Hunts" || scenario == "Stage2 Fixed Views";
@@ -146,6 +147,12 @@ namespace Podz.EditorLab
                 if (!reached) yield break;
                 switch (scenario)
                 {
+                    case "Test Kitchen Load":
+                    case "Test Kitchen":
+                    case "Test Kitchen Sweep":
+                    case "Test Kitchen Ladle":
+                        yield return KitchenTest(scenario);
+                        break;
                     case "Test Controllers": yield return Controllers(); break;
                     case "Test Movement": yield return Movement(); break;
                     case "Test Inventory": yield return Inventory(); break;

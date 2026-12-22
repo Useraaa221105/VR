@@ -69,6 +69,7 @@ namespace Podz
 
         public void SetMode(bool xr)
         {
+            if (_xr != xr && Held != null) KitchenBoard.ReleaseForModeChange(this);
             CancelHuntSwing();
             _xr = xr;
             if (xr)

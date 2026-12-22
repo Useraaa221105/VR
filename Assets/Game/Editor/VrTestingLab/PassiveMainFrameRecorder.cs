@@ -105,8 +105,15 @@ namespace Podz.EditorLab
         Vector3 prevPosition;
         bool positionValid, disposed, timingsFailed;
 
-        public PassiveMainFrameRecorder(int frameLimit = 24000)
+        public PassiveMainFrameRecorder(int frameLimit = 24000, bool kitchenSplits = false)
         {
+            if (kitchenSplits)
+            {
+                // Register the marker before the first cut; do not add columns to other profiles.
+                _ = new ProfilerMarker(ProfilerCategory.Scripts, "Kitchen.Split");
+                names = new System.Collections.Generic.List<string>(names) { "Kitchen.Split" }.ToArray();
+                categories = new System.Collections.Generic.List<ProfilerCategory>(categories) { ProfilerCategory.Scripts }.ToArray();
+            }
             if (!Application.isPlaying || SceneManager.GetActiveScene().name != "Main")
                 throw new InvalidOperationException("Needs a ready Play Mode interval in scene Main.");
             if (frameLimit < 2 || frameLimit > 150000) throw new ArgumentOutOfRangeException(nameof(frameLimit));

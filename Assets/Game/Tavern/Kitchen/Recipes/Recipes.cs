@@ -128,7 +128,7 @@ namespace Podz
             var missing = new List<string>();
             foreach (var kv in need)
             {
-                int loose = 0; foreach (var ing in Ingredient.All) if (ing != null && !ing.Despawning && !ing.Spoiled && ing.Id == kv.Key) loose++;
+                int loose = 0; foreach (var ing in Ingredient.All) if (ing != null && ing.Available && ing.Id == kv.Key) loose++;
                 int n = kv.Value - Inventory.Fridge.Count(kv.Key) - loose;
                 if (n > 0) missing.Add($"{Items.Name(kv.Key)} ×{n}");
             }
