@@ -47,7 +47,7 @@ namespace Podz
                 // Не переносить суп и заготовки между обычным профилем и временной экономикой.
                 foreach (var c in Cauldron.All) if (c != null && c.State != SoupState.Empty) return "Сначала опустоши котлы обычным действием";
                 foreach (var b in Bowl.All) if (b != null) return "Сначала убери оставшиеся миски";
-                foreach (var i in Ingredient.All) if (i != null && !i.Despawning) return "Сначала убери продукты со столов/из рук";
+                foreach (var i in Ingredient.All) if (i != null && !i.Despawning && i.Portion?.Finished != true) return "Сначала убери продукты со столов/из рук";
                 return "";
             }
         }
@@ -58,6 +58,7 @@ namespace Podz
             string blocker = StageSwitchBlocker;
             if (blocker.Length > 0) { Hints.Show(blocker, HintPri.Action); return false; }
             if ((stage == 0 && !TavernPreview) || stage == _previewStage) return true;
+            KitchenPortion.ClearFragments(); // discard only spent leftovers; live portions block stage switching
             GuestManager.I.ClearGuests(false); // отмена старых заданий до применения новых правил
             if (stage > 0 && !TavernPreview)
             {
@@ -159,6 +160,7 @@ namespace Podz
             Fader.I.Run(() =>
             {
                 GuestManager.I.ClearGuests(false);
+                KitchenPortion.ClearFragments();
                 Save.day++;
                 State = DayState.Prep;
                 SaveNow();
@@ -208,6 +210,7 @@ namespace Podz
             if (Reputation > 0) return;
             // провал дня: монеты дня не сохраняются, день заново
             Wallet.Set(_dayCoinsStart);
+            KitchenPortion.ClearFragments();
             GuestManager.I.ClearGuests(false);
             State = DayState.Prep;
             SaveNow();

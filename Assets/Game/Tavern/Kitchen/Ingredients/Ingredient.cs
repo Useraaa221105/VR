@@ -8,7 +8,7 @@ namespace Podz
     /// Неподготовленный в котле = испорченный суп. Упавший на пол НЕ исчезает: он «испорчен» — поднять E (в любом месте кухни) и выбросить в урну.
     /// Все продукты в статическом списке, который чистится в OnDestroy (кеш не копит удалённые объекты).
     /// </summary>
-    public class Ingredient : KitchenGrabItem, IHittable
+    public partial class Ingredient : KitchenGrabItem, IHittable
     {
         public static readonly List<Ingredient> All = new List<Ingredient>();
         public const int MaxFree = 40;
@@ -31,7 +31,8 @@ namespace Podz
         bool _hasCleanTip;
         float _cleanDistance;
         internal bool MushroomOnBoard => Id == ItemId.MushroomLegs && isActiveAndEnabled && !_despawning &&
-            !Prepared && !Spoiled && !IsHeld && Kitchen.I != null && Kitchen.I.OnBoard(transform.position);
+            !Prepared && !Spoiled && !IsHeld && Kitchen.I != null &&
+            (VrKitchen ? Kitchen.I.Board != null && Kitchen.I.Board.SupportsCut(this) : Kitchen.I.OnBoard(transform.position));
 
         // On desktop the hand coroutine owns the whole gesture. Only VR measures a manual scrape.
         void CleanMushroom()
@@ -49,12 +50,15 @@ namespace Podz
                 if (move.magnitude < .18f && Mathf.Abs(move.y) < .04f) _cleanDistance += new Vector2(move.x, move.z).magnitude;
             }
             _cleanTip = tip; _hasCleanTip = true;
+            TavernFoodArt.UpdatePrep(_model, Id, Mathf.Clamp01(_cleanDistance / .15f));
             if (_cleanDistance >= .15f) MarkCleaned();
         }
 
         void MarkCleaned()
         {
             Cleaned = true;
+            TavernFoodArt.UpdatePrep(_model, Id, 1);
+            if (VrKitchen) InteractionFeedback.Emit(transform.position, Tool.FindWorldTool(ToolType.Knife)?.Holder);
             Hints.Show(ControlHints.ForMode("Ножки очищены — теперь два реза (ЛКМ ×2)",
                 "Ножки очищены — теперь два реза ножом сверху вниз"), HintPri.Action);
             Refresh();
@@ -79,7 +83,7 @@ namespace Podz
         [SerializeField] Transform _model;
         Transform _pieces;
         int _shownPieces = -1;
-        public int Pieces => _shownPieces < 0 ? 1 : _shownPieces;
+        public int Pieces => Fragmented ? Portion.Ledger.Total : _shownPieces < 0 ? 1 : _shownPieces;
         [SerializeField] TextMesh _label;
         ItemInfo _info;
 
@@ -93,7 +97,7 @@ namespace Podz
                 var saved = Instantiate(prefab, pos, Quaternion.identity);
                 saved._info = info;
                 saved.Rb = saved.GetComponent<Rigidbody>();
-                saved._r = saved._model.GetComponentInChildren<Renderer>();
+                saved.InstallModel();
                 saved.Prepared = info.Prep == PrepKind.None;
                 SavedDungeonAssets.RestoreText(saved.gameObject);
                 saved.Refresh();
@@ -109,7 +113,7 @@ namespace Podz
             ing.SetupPhysics(0.3f);
             ing._model = FoodModels.Build(id, go.transform, 0.14f);
             ing._model.localPosition = new Vector3(0, -0.05f, 0);
-            ing._r = ing._model.GetComponentInChildren<Renderer>();
+            ing.InstallModel();
             ing._label = Prim.Text(go.transform, new Vector3(0, 0.16f, 0), "", 0.03f, Color.white);
             ing.Prepared = info.Prep == PrepKind.None;
             ing.Refresh();
@@ -117,7 +121,11 @@ namespace Podz
             return ing;
         }
 
-        void OnDestroy() { All.Remove(this); }
+        void OnDestroy()
+        {
+            All.Remove(this);
+            if (!_despawning) Portion?.Dispose();
+        }
 
         public string Status => Id == ItemId.MushroomLegs && !Cleaned && !Spoiled ? ControlHints.ForMode("ПКМ — очистить, ЛКМ ×2 — нарезать", "провести ножом плашмя 15 см, потом 2 реза") : Burnt ? "сгорело — в урну" : Dropped ? "упал — в урну" : Prepared ? "готово" : _info.Prep == PrepKind.WashThenKnife && !Washed ? "помыть" : _info.Prep == PrepKind.WashOnly ? "промыть" :
             _info.Prep == PrepKind.Grill ? "на гриль" : $"{_hits}/{_info.Hits}";
@@ -127,7 +135,7 @@ namespace Podz
             if (_label != null) _label.text = $"{_info.Name}\n({Status})";
             // нарезка видна: после каждого удара продукт делится на кусочки (1 → 3 → … → 6)
             bool cut = _info.Prep == PrepKind.Knife || _info.Prep == PrepKind.Cleaver || _info.Prep == PrepKind.Hammer || _info.Prep == PrepKind.WashThenKnife;
-            int want = !cut ? -1 : Prepared ? 6 : _hits > 0 ? Mathf.Min(5, 1 + _hits * 2) : -1;
+            int want = !cut || VrKitchen ? -1 : Prepared ? 6 : _hits > 0 ? Mathf.Min(5, 1 + _hits * 2) : -1;
             if (want != _shownPieces)
             {
                 _shownPieces = want;
@@ -147,6 +155,8 @@ namespace Podz
 
         void Update()
         {
+            if (Fragmented) { Portion.Tick(); return; }
+            SyncInputShape(true);
             if (_label != null && PlayerRig.I != null)
             {
                 Prim.FaceTo(_label.transform, PlayerRig.I.HeadPos);
@@ -163,26 +173,34 @@ namespace Podz
                 k.WaterTap != null && k.WaterTap.TryRinse(transform.position))
             {
                 _washT += DTime.Delta;
+                TavernFoodArt.UpdatePrep(_model, Id, Mathf.Clamp01(_washT));
                 if (_washT >= 1f)
                 {
                     Washed = true;
                     if (_info.Prep == PrepKind.WashOnly) Prepared = true;
                     Hints.Show($"{_info.Name}: " + (Prepared ? "промыто" : "промыто, теперь на доску"), HintPri.Action);
                     Sfx.Play(SfxId.Splash, transform.position, 0.5f);
+                    if (VrKitchen) InteractionFeedback.Pulse(transform.position, Holder);
                     Refresh();
                 }
             }
-            else _washT = 0f;
+            else if (_washT > 0f)
+            {
+                _washT = 0f;
+                if (!Washed) TavernFoodArt.UpdatePrep(_model, Id, 0f);
+            }
             // гриль
             if (_info.Prep == PrepKind.Grill && !IsHeld && k.OnGrill(transform.position) && !Burnt)
             {
                 _grillT += DTime.Delta;
+                TavernFoodArt.UpdatePrep(_model, Id, _grillT <= 4f ? _grillT / 4f : 1f + (_grillT - 4f) / 8f);
+                if (!Prepared && _grillT >= 4f && VrKitchen) InteractionFeedback.Emit(transform.position, null, true);
                 if (Mathf.Repeat(_grillT, 0.8f) < DTime.Delta) Sfx.Play(SfxId.Sizzle, transform.position, 0.5f);
                 if (!Prepared && _grillT >= 4f) { Prepared = true; Hints.Show("Драконье мясо обжарено — снимай!", HintPri.Window); Refresh(); }
                 else if (_grillT >= 12f) { Burnt = true; Prepared = false; Hints.Show("Мясо сгорело!", HintPri.Error); Refresh(); }
             }
             // упало на пол → испорчено (не исчезает: поднять E и выбросить в урну)
-            if (!IsHeld && transform.position.y < k.FloorY + 0.3f && k.InKitchen(transform.position))
+            if (!IsHeld && !Attached && transform.position.y < k.FloorY + 0.3f && k.InKitchen(transform.position))
             {
                 _floorT += DTime.Delta;
                 if (!Dropped && _floorT > 0.15f) MarkDropped();
@@ -206,6 +224,8 @@ namespace Podz
         {
             if (_despawning) return;
             _despawning = true;
+            KitchenBoard.Forget(this);
+            Portion?.Dispose();
             All.Remove(this);
             foreach (var col in GetComponentsInChildren<Collider>()) col.enabled = false;
             if (returnToFridge && ReturnsToFridge) Inventory.Fridge.Add(Id, 1);
@@ -215,7 +235,7 @@ namespace Podz
 
         public void OnToolHit(HitInfo h)
         {
-            if (_despawning) return;
+            if (_despawning || Fragmented || VrKitchen) return;
             if (Spoiled) { if (h.Speed > 0.5f) Hints.Show($"{_info.Name}: {(Dropped ? "упал на пол" : "сгорел")} — выброси в урну и возьми новый", HintPri.Error); return; }
             if (Prepared) return;
             var k = Kitchen.I;

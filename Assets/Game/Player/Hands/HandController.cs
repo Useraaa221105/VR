@@ -69,6 +69,7 @@ namespace Podz
 
         public void SetMode(bool xr)
         {
+            if (_xr != xr && Held != null) KitchenBoard.ReleaseForModeChange(this);
             CancelHuntSwing();
             _xr = xr;
             if (xr)
@@ -1160,6 +1161,11 @@ namespace Podz
             Vector3 toolCenter = default, toolHalf = default;
             Quaternion toolRotation = Quaternion.identity;
             bool toolBounds = tool != null && tool.GetRuinsBounds(out toolCenter, out toolHalf, out toolRotation);
+            if (tool != null && tool.Type == ToolType.Net && tool.TryGetComponent<NetBagVisual>(out var net) &&
+                net.TryGetPresentationBounds(out var actualCenter, out var actualHalf, out var actualRotation))
+            {
+                toolCenter = actualCenter; toolHalf = actualHalf; toolRotation = actualRotation; toolBounds = true;
+            }
             bool Clear(Vector3 offset)
             {
                 var palm = wrist + offset;
@@ -1179,25 +1185,43 @@ namespace Podz
 
             var body = anchor - wrist;
             var back = body.sqrMagnitude > .0001f ? body.normalized : -(wristRotation * Vector3.forward);
-            // Find a genuinely clear pose on the capsule side before approaching the wall.
-            // A long net or a corner can leave no safe position; hide instead of drawing in solid rock.
-            Vector3 safe = body;
-            if (!Clear(safe))
+            // Do not snap a long tool to the shoulder. Search only within a
+            // 20 cm local envelope for a genuinely clear presentation pose.
+            // Prefer withdrawal toward the body and modest tangential slide.
+            // An impossible raw pose uses the existing explicit visibility
+            // mask, with zero displacement and exact tracking on return.
+            const float maxOffset = .20f;
+            Vector3 side = Vector3.Cross(Vector3.up, back).normalized;
+            if (side.sqrMagnitude < .01f) side = wristRotation * Vector3.right;
+            Vector3 up = Vector3.Cross(back, side).normalized;
+            Vector3 safe = Vector3.zero;
+            bool found = false;
+            for (int ring = 1; ring <= 4 && !found; ring++)
             {
-                safe = body + back * .24f;
-                if (!Clear(safe))
+                float distance = maxOffset * ring / 4f;
+                for (int direction = 0; direction < 5; direction++)
                 {
-                    safe = body + back * .48f;
-                    if (!Clear(safe))
+                    Vector3 ray = direction switch
                     {
-                        shift = body;
-                        return false;
-                    }
+                        1 => (back + side * .75f).normalized,
+                        2 => (back - side * .75f).normalized,
+                        3 => (back + up * .75f).normalized,
+                        4 => (back - up * .75f).normalized,
+                        _ => back
+                    };
+                    var candidate = ray * distance;
+                    if (!Clear(candidate)) continue;
+                    safe = candidate;
+                    found = true;
+                    break;
                 }
             }
+            if (!found) return false;
 
+            // Contract the legal local bracket toward raw tracking. Every
+            // returned candidate has passed all contact and reach predicates.
             Vector3 blocked = Vector3.zero;
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < 5; i++)
             {
                 var middle = (safe + blocked) * .5f;
                 if (Clear(middle)) safe = middle;

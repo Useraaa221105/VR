@@ -97,6 +97,8 @@ namespace Podz
     public class Cauldron : MonoBehaviour
     {
         public static readonly List<Cauldron> All = new List<Cauldron>();
+        static int nextPotId;
+        public int PotId { get; } = ++nextPotId;
         public SoupState State { get; private set; }
         public Recipe Recipe { get; private set; }
         public int Portions { get; private set; }
@@ -137,6 +139,7 @@ namespace Podz
                 saved.transform.SetLocalPositionAndRotation(localPos, Quaternion.Euler(0, yaw, 0));
                 saved._serveSpot = serveSpot;
                 saved.Large = large;
+                saved.FitBottomCollider();
                 saved.BindSavedButtons();
                 saved.Reset(SoupState.Empty);
                 All.Add(saved);
@@ -150,8 +153,25 @@ namespace Podz
             c._serveSpot = serveSpot; c.Large = large; go.name = large ? "Большой казан" : "Маленький котёл";
             c.Build();
             go.transform.localScale = large ? new Vector3(1.3f,1.05f,1.3f) : new Vector3(.82f,1f,.82f);
+            c.FitBottomCollider();
             All.Add(c);
             return c;
+        }
+
+        // A PhysX SphereCollider uses the largest axis of a nonuniform scale.
+        // The old flattened sphere therefore blocked a drop ABOVE the big pot's rim.
+        // Use the static bottom mesh itself: its top stays below the soup and its
+        // sides still stop physical objects. Do not change the mouth or its trigger.
+        void FitBottomCollider()
+        {
+            var bottom = transform.Find("PotBottom");
+            if (bottom == null || !bottom.TryGetComponent<SphereCollider>(out var sphere) ||
+                !sphere.enabled || !bottom.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null) return;
+            var surface = bottom.gameObject.AddComponent<MeshCollider>();
+            surface.sharedMesh = filter.sharedMesh;
+            surface.sharedMaterial = sphere.sharedMaterial;
+            surface.contactOffset = sphere.contactOffset;
+            sphere.enabled = false;
         }
 
         void BindSavedButtons()
@@ -349,6 +369,7 @@ namespace Podz
 
         void Reset(SoupState s)
         {
+            KitchenPortion.Drain(this);
             State = s; Recipe = null; Portions = 0; _progress = 0; _errors = 0; _stirs = 0;
             _contents.Clear(); _spices.Clear(); _oversalted = false; _unwashed = false; _heatWarned = false;
             _stirWindowUntil = 0;
@@ -449,7 +470,7 @@ namespace Podz
 
         public void OnIngredient(Ingredient ing)
         {
-            if (ing == null || ing.IsHeld || ing.Despawning) return;
+            if (ing == null || ing.IsHeld || ing.Despawning || ing.Fragmented || ing.Attached) return;
             if (Draining) { Bounce(ing); Hints.Show("Идёт слив. Продукт на столе разлива", HintPri.Action); return; }
             if (ing.Spoiled) { Hints.Show($"{Items.Name(ing.Id)}: {(ing.Dropped ? "упал на пол" : "сгорел")} — в котёл нельзя! {TrashBin.Tip}", HintPri.Error, 4f); KitchenCoach.Forbid("В котёл нельзя: продукт упал/испорчен — в урну"); Bounce(ing); return; }
             if (State == SoupState.Empty) { Hints.Show("Нужна вода: кувшин → левый кран «Вода» → котёл", HintPri.Error); KitchenCoach.Forbid("Сначала налей воду из кувшина"); Bounce(ing); return; }
@@ -458,6 +479,26 @@ namespace Podz
             bool ok = ing.Prepared;
             if (id == ItemId.MandrakeRoot && !ing.Washed) _unwashed = true;
             ing.Despawn(false); // продукт «утонул» и удалён — ссылка больше нигде не хранится
+            AddProduct(id, ok);
+        }
+
+        internal void OnPiece(KitchenPiece piece)
+        {
+            if (piece == null || piece.Spent || piece.Attached || piece.IsHeld) return;
+            if (Draining || State != SoupState.Water || piece.Spoiled)
+            {
+                Bounce(piece);
+                Hints.Show(piece.Spoiled ? TrashBin.Tip : Draining ? "Идёт слив" :
+                    State == SoupState.Empty ? "Сначала налей воду" : "Котёл занят", HintPri.Error);
+                return;
+            }
+            var ingredient = piece.Source;
+            if (!ingredient.Portion.Receive(piece, this)) return;
+            AddProduct(ingredient.Id, ingredient.Prepared);
+        }
+
+        void AddProduct(ItemId id, bool ok)
+        {
             if (!ok) { DragonAdventure.Spoil(1); Ruin($"{Items.Name(id)} не подготовлен(о)"); return; }
             _contents.Add(id);
             bool dragon = GameFlow.I != null && GameFlow.I.Save.dragonDefeated;
@@ -465,6 +506,7 @@ namespace Podz
             if (r != null)
             {
                 Recipe = r; State = SoupState.Cooking; _progress = 0;
+                KitchenPortion.Drain(this);
                 _stirAt = DTime.Now + 8f;
                 SetContent(SoupVisual.IsStarter(r) ? SoupVisual.CookingColor(r, 0) : Color.Lerp(WaterColor, r.SoupColor, 0.35f), 0.4f);
                 Hints.Good($"{ShortName(id)} добавлен{Ending(id)}! Варится: {r.Name}", 2.2f);
@@ -499,7 +541,7 @@ namespace Podz
             }
         }
 
-        void Bounce(Ingredient ing)
+        void Bounce(GrabItem ing)
         {
             if (ing == null) return; // вернуть на стол раздачи рядом (не на пол — иначе продукт «упадёт» и испортится)
             var p = _serveSpot != null ? _serveSpot.position + new Vector3(Random.Range(-0.1f, 0.1f), 0.05f, Random.Range(-0.1f, 0.1f)) : transform.position + transform.rotation * new Vector3(0.6f, 1.0f, -0.6f);
@@ -509,6 +551,7 @@ namespace Podz
         void Ruin(string why)
         {
             State = SoupState.Ruined;
+            KitchenPortion.Drain(this);
             DragonAdventure.Spoil(_contents.Count);
             SetContent(new Color(0.35f, 0.38f, 0.25f), 0.1f);
             Hints.Show($"Суп испорчен: {why}. Рычаг на стене опустошит оба котла", HintPri.Error, 4f);

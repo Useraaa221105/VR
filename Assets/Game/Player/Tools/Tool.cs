@@ -18,6 +18,9 @@ namespace Podz
         public bool Broken => Time.time < _brokenUntil;
         public Vector3 TipVelocity { get; private set; }
         public Vector3 BladeNormal => transform.TransformDirection(_normalLocal);
+        public Vector3 KitchenEdgeCenter => transform.TransformPoint(KitchenStroke.Center(Type));
+        public Vector3 KitchenEdgeDirection => Type == ToolType.Hammer ? transform.right : -transform.up;
+        KitchenStroke _kitchenStroke;
         public static HitInfo LastHit;
         public static float LastHitTime = -10;
 
@@ -511,6 +514,7 @@ namespace Podz
         internal void ResetHitTracking()
         {
             _hasLast = false;
+            _kitchenStroke?.Reset();
             _sampleCount = 0;
             TipVelocity = Vector3.zero;
             _cueFast = _cueSurface = false;
@@ -554,6 +558,18 @@ namespace Podz
             var velocity = dt > 0.0001f ? (sample - _bufPos[oldest]) / dt : Vector3.zero;
             TipVelocity = frame == null ? velocity : frame.TransformVector(velocity);
 
+            // In VR the actual kitchen edge owns food contacts, including the very first cut.
+            // Do not also run the much wider hunting tip sweep on the fresh halves.
+            if (player != null && player.IsXR && Kitchen.I != null && !ToolRules.InDungeon)
+            {
+                _hasLast = false;
+                if (Broken || DTime.Paused || HudPanel.ModalOpen)
+                    _kitchenStroke?.Reset();
+                else if (Type == ToolType.Knife || Type == ToolType.Cleaver || Type == ToolType.Hammer)
+                    (_kitchenStroke ??= new KitchenStroke()).Sample(this, frame);
+                return;
+            }
+            _kitchenStroke?.Reset();
             if (!_hasLast) { _lastTip = sample; _hasLast = true; return; }
             if (Broken) { _lastTip = sample; return; }
 

@@ -45,8 +45,18 @@ namespace Podz
         public bool Throw(GrabItem item)
         {
             if (item == null) return false;
+            if (item is KitchenPiece piece)
+            {
+                if (piece.Spent || piece.Attached) return false;
+                LastThrown = Items.Name(piece.Source.Id);
+                piece.Source.Portion.Discard(piece, true);
+                Thrown++;
+                Sfx.Play(SfxId.Pour, transform.position, .6f);
+                return true;
+            }
             if (item is Ingredient ing)
             {
+                if (ing.Fragmented || ing.Attached) return false;
                 LastThrown = Items.Name(ing.Id);
                 bool back = ing.ReturnsToFridge;
                 ing.Despawn(true);
@@ -76,7 +86,7 @@ namespace Podz
         void OnTriggerEnter(Collider c)
         {
             var g = c.GetComponentInParent<GrabItem>();
-            if (g != null && !g.IsHeld && Owner != null && (g is Ingredient || g is Bowl)) Owner.Throw(g);
+            if (g != null && !g.IsHeld && Owner != null && (g is Ingredient || g is KitchenPiece || g is Bowl)) Owner.Throw(g);
         }
     }
 

@@ -5,7 +5,7 @@ namespace Podz
 {
     // One dynamic clone of the approved woven mesh. The shaft, lashings and hoop
     // are untouched; only vertices in the rope tile of the authored atlas move.
-    [DefaultExecutionOrder(110)]
+    [DefaultExecutionOrder(70)]
     internal sealed class NetBagVisual : MonoBehaviour
     {
         const float Depth = .282f, CenterZ = .465f;
@@ -32,6 +32,22 @@ namespace Podz
             bounds = default;
             if (_filter == null || _asset == null || renderer.transform != _filter.transform) return false;
             bounds = _asset.bounds;
+            return true;
+        }
+
+        // The soft net may hang on either side of the hoop. Use the actual
+        // dynamic mesh's conservative oriented bounds, not its authored rest pose.
+        internal bool TryGetPresentationBounds(out Vector3 center, out Vector3 half, out Quaternion rotation)
+        {
+            center = half = Vector3.zero; rotation = Quaternion.identity;
+            if (_mesh == null || _filter == null) return false;
+            var t = _filter.transform;
+            var b = _mesh.bounds;
+            var scale = t.lossyScale;
+            center = t.TransformPoint(b.center);
+            half = Vector3.Max(Vector3.one * .004f, Vector3.Scale(b.extents,
+                new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z))));
+            rotation = t.rotation;
             return true;
         }
 

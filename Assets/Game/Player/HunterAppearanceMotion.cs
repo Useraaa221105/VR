@@ -14,6 +14,7 @@ namespace Podz
         SkinnedMeshRenderer face, torso, hem;
         Mesh faceSource, torsoSource, hemSource, faceMotion, torsoMotion, hemMotion, eyeMesh;
         Material eyeMaterial;
+        HunterNeckGeometry.LiveNeck liveNeck;
         MeshRenderer eyeRenderer;
         Vector3[] sourceGrid, vertices, normals;
         Vector2[] uv;
@@ -28,6 +29,7 @@ namespace Podz
         public Vector2 GazeAmount => gaze;
         public float CapeAmount => clothLag;
         public int EyeVertexCount => eyeMesh != null ? eyeMesh.vertexCount : 0;
+        public int CollarRepairVertexCount { get; private set; }
 
         public void Bind(HunterAvatar a)
         {
@@ -39,15 +41,15 @@ namespace Podz
                 if (child.name.EndsWith("[02PBR]", StringComparison.Ordinal) && child.TryGetComponent<SkinnedMeshRenderer>(out var s) && s.enabled) { torso = s; break; }
             foreach (Transform child in a.waist)
                 if (child.name.EndsWith("[02PBR]", StringComparison.Ordinal) && child.TryGetComponent<SkinnedMeshRenderer>(out var s) && s.enabled) { hem = s; break; }
-            if (face != null) { faceSource = face.sharedMesh; faceMotion = BuildFace(faceSource); face.sharedMesh = faceMotion; CreateEyes(); }
-            if (torso != null) { torsoSource = torso.sharedMesh; torsoMotion = BuildCloth(torsoSource,false); torso.sharedMesh = torsoMotion; }
-            if (hem != null) { hemSource = hem.sharedMesh; hemMotion = BuildCloth(hemSource,true); hem.sharedMesh = hemMotion; }
+            if (face != null) { faceSource = face.sharedMesh; faceMotion = BuildFace(faceSource,out var neckData); face.sharedMesh = faceMotion; if(neckData!=null)liveNeck=new HunterNeckGeometry.LiveNeck(face,neckData,a.head,a.chest); CreateEyes(); }
+            if (torso != null) { torsoSource = torso.sharedMesh; torsoMotion = BuildCloth(torsoSource,false,torso,a,out var repaired); CollarRepairVertexCount=repaired; torso.sharedMesh = torsoMotion; }
+            if (hem != null) { hemSource = hem.sharedMesh; hemMotion = BuildCloth(hemSource,true,hem,a,out _); hem.sharedMesh = hemMotion; }
         }
         static float Smooth(float a, float b, float v) => Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,v));
         static float Bell(float x,float center,float width) { float q=(x-center)/width; return Mathf.Exp(-q*q); }
-        static Mesh BuildFace(Mesh source)
+        static Mesh BuildFace(Mesh source,out HunterNeckGeometry.NeckData neckData)
         {
-            var mesh = HunterNeckGeometry.Clean(source); mesh.name = "Hunter subtle living expression and closed neck";
+            var mesh = HunterNeckGeometry.Clean(source,out neckData); mesh.name = "Hunter subtle living expression and closed neck";
             var p=mesh.vertices; var delta=new Vector3[p.Length];
             // Sculpted on fitted head coordinates: corners of lips, cheeks and brow. Eye apertures are invariant.
             for(int i=0;i<p.Length;i++)
@@ -64,22 +66,104 @@ namespace Podz
             mesh.AddBlendShapeFrame("QuietExpression",100f,delta,null,null);
             return mesh;
         }
-        static Mesh BuildCloth(Mesh source,bool skirt)
+        static int CanonicalCollarBone(int i)
         {
+            if(i==10||i==11||i==20)return 12; // identical chest bone + bind pose in the audited donor
+            if(i==18||i==19)return 17;
+            if(i==4)return 3;if(i==8)return 7;return i;
+        }
+        // Real neck opening correction: prevent the obsolete donor skin from following the HMD
+        // behind the newly reconstructed neck, and reshape the collar's inner throat into a continuous
+        // curved opening. No faces/materials/UVs are hidden, deleted or recolored; rest of garment is untouched.
+        static int RefitInnerCollar(Mesh source,Mesh mesh,Vector3[] vertices)
+        {
+            var weights=source.boneWeights;var original=(Vector3[])vertices.Clone();
+            var changed=new bool[vertices.Length];var shape=new bool[vertices.Length];var group=new float[24];
+            int count=0;
+            for(int i=0;i<vertices.Length;i++)
+            {
+                var p=original[i];float x=Mathf.Abs(p.x);
+                float radial=(1-Smooth(.085f,.108f,x))*(1-Smooth(.100f,.130f,Mathf.Abs(p.z)));
+                if(radial<=0||p.y<=.155f)continue;
+                float field=Smooth(.155f,.205f,p.y)*radial;
+                var w=weights[i];float total=w.weight0+w.weight1;
+                // The game's audited render quality uses the two strongest weights. This local repaired
+                // region also stays deterministic when the renderer is configured for more influences.
+                if(total>1e-6f)
+                {
+                    System.Array.Clear(group,0,group.Length);
+                    group[CanonicalCollarBone(w.boneIndex0)]+=w.weight0/total;
+                    group[CanonicalCollarBone(w.boneIndex1)]+=w.weight1/total;
+                    if(field>1e-5f&&group[16]+group[17]>1e-5f)
+                    {
+                        float neck=group[16]*field,head=group[17]*field;
+                        group[16]-=neck;group[17]-=head;group[12]+=neck+head;
+                        int k0=0,k1=1;if(group[k1]>group[k0]){k0=1;k1=0;}
+                        for(int k=2;k<group.Length;k++){if(group[k]>group[k0]){k1=k0;k0=k;}else if(group[k]>group[k1])k1=k;}
+                        float norm=group[k0]+group[k1];
+                        if(norm>1e-6f){weights[i]=new BoneWeight{boneIndex0=k0,boneIndex1=k1,weight0=group[k0]/norm,weight1=group[k1]/norm};changed[i]=true;}
+                    }
+                }
+                // V-shaped front with gently higher back and shoulder ends; don't flatten the top edge.
+                float ceiling=.155f+.028f*(1-Smooth(-.05f,.10f,p.z))+.018f*Smooth(.018f,.09f,x);
+                float fall=Smooth(.155f,.19f,p.y)*radial;
+                p.y-=Mathf.Max(0,p.y-ceiling)*fall*.92f;
+                if((p-original[i]).sqrMagnitude>1e-14f){vertices[i]=p;changed[i]=true;shape[i]=true;}
+                if(changed[i])count++;
+            }
+            mesh.vertices=vertices;mesh.boneWeights=weights;
+            // Keep the entire exterior garment's authored normals. Reconstruct only local normals from
+            // the reshaped faces, welding matching positions for shading across texture seams.
+            var sourceNormals=source.normals;var tangents=source.tangents;var tris=source.triangles;
+            var sums=new System.Collections.Generic.Dictionary<Vector3Int,Vector3>();
+            Vector3Int Key(Vector3 p)=>new Vector3Int(Mathf.RoundToInt(p.x*100000f),Mathf.RoundToInt(p.y*100000f),Mathf.RoundToInt(p.z*100000f));
+            var selected=new System.Collections.Generic.HashSet<Vector3Int>();
+            for(int i=0;i<shape.Length;i++)if(shape[i])selected.Add(Key(original[i]));
+            for(int t=0;t<tris.Length;t+=3)
+            {
+                int a=tris[t],b=tris[t+1],c=tris[t+2];
+                Vector3 normal=Vector3.Cross(vertices[b]-vertices[a],vertices[c]-vertices[a]);
+                void Add(int i){var key=Key(original[i]);if(!selected.Contains(key))return;sums.TryGetValue(key,out var old);sums[key]=old+normal;}
+                Add(a);Add(b);Add(c);
+            }
+            for(int i=0;i<vertices.Length;i++)
+            {
+                if(!shape[i]||!sums.TryGetValue(Key(original[i]),out var n)||n.sqrMagnitude<1e-14f)continue;
+                n.Normalize();if(Vector3.Dot(n,sourceNormals[i])<0)n=-n;
+                float amount=Smooth(.001f,.014f,Vector3.Distance(original[i],vertices[i]));
+                sourceNormals[i]=Vector3.Lerp(sourceNormals[i],n,amount*.82f).normalized;
+                Vector3 t=Vector3.ProjectOnPlane((Vector3)tangents[i],sourceNormals[i]).normalized;
+                if(t.sqrMagnitude>.5f)tangents[i]=new Vector4(t.x,t.y,t.z,tangents[i].w);
+            }
+            mesh.normals=sourceNormals;mesh.tangents=tangents;mesh.RecalculateBounds();return count;
+        }
+        static Mesh BuildCloth(Mesh source,bool skirt,SkinnedMeshRenderer renderer,HunterAvatar avatar,out int repaired)
+        {
+            repaired=0;
             var mesh=Instantiate(source);mesh.name=skirt?"Hunter authored hem motion":"Hunter authored cape drape";
-            var p=source.vertices;
+            var p=source.vertices;var rest=(Vector3[])p.Clone();
             if(!skirt&&source.vertexCount==5622&&source.triangles.Length==22386)
             {
-                // Proven visible donor skin only: every incident triangle is sampled skin, every coincident UV-seam
-                // variant is included, and no collar/lining vertex is moved. Retract overlap without opening any hole.
-                int[] skinOnly={1540,1573,1596,1608,1656,1661,2403,2464,2465,2467,2495,2558,2559,2560,2569,2576,2581,2582,2596,2600,2616,2620,2621,2625,2626,2627,2628,2629,2630,2631,2632,2633,2733,2735,2736,4159,4163,4164,4165,4166,4167,4308,4340,4341,4342,4343,4367,4369,4418,4419,4421,4423};
-                foreach(int i in skinOnly){var v=p[i];float t=Smooth(.19f,.245f,v.y);v.x*=1f-.10f*t;v.y-=.010f*t;v.z=Mathf.Lerp(v.z,.006f,.13f*t);p[i]=v;}
-                mesh.vertices=p;mesh.RecalculateBounds();
+                var bones=renderer!=null?renderer.bones:null;
+                if(bones!=null&&bones.Length==24&&bones[12]==avatar.chest&&bones[16]==avatar.neck&&bones[17]==avatar.head
+                    &&bones[10]==bones[12]&&bones[11]==bones[12]&&bones[20]==bones[12]&&bones[18]==bones[17]&&bones[19]==bones[17]
+                    &&source.bindposes.Length==24&&source.normals.Length==p.Length&&source.tangents.Length==p.Length&&source.boneWeights.Length==p.Length)
+                    repaired=RefitInnerCollar(source,mesh,p);
+                else
+                {
+                    // Safe fallback for a rig variant other than the independently audited exact donor.
+                    int[] skinOnly={1540,1548,1571,1573,1596,1608,1619,1623,1656,1657,1658,1659,1661,2264,2265,2266,2268,2279,2280,2281,2282,2403,2404,2405,2461,2462,2463,2464,2465,2466,2467,2472,2495,2502,2503,2504,2558,2559,2560,2569,2576,2580,2581,2582,2594,2596,2598,2600,2616,2617,2618,2619,2620,2621,2624,2625,2626,2627,2628,2629,2630,2631,2632,2633,2634,2647,2691,2725,2726,2733,2734,2735,2736,4159,4160,4161,4162,4163,4164,4165,4166,4167,4278,4308,4310,4312,4329,4330,4339,4340,4341,4342,4343,4367,4368,4369,4382,4385,4414,4416,4418,4419,4421,4423};
+                    // 103 exclusive skin vertices, audited using seven UV samples per incident polygon and coincident
+                    // seam grouping. Move the cropped donor stump down/inward into a continuous shoulder foundation.
+                    // Cloth and lining vertices remain byte-identical; no face is erased, so downward view stays solid.
+                    foreach(int i in skinOnly){var v=p[i];float t=Smooth(.183f,.248f,v.y);v.x*=1f-.21f*t;v.y-=.031f*t;v.z=Mathf.Lerp(v.z,.006f,.38f*t);p[i]=v;}
+                    mesh.vertices=p;mesh.RecalculateBounds();
+                }
             }
             var forward=new Vector3[p.Length];var right=new Vector3[p.Length];var left=new Vector3[p.Length];var strap=skirt?new Vector3[p.Length]:null;
             for(int i=0;i<p.Length;i++)
             {
-                var v=p[i];float slack;
+                var v=skirt?p[i]:rest[i];float slack;
                 if(skirt)
                 {
                     // Waist and trouser legs stay planted; only outer short tunic hem can flex.
@@ -201,6 +285,7 @@ namespace Podz
         void LateUpdate()
         {
             if(avatar==null || avatar.chest==null || !avatar.chest.gameObject.activeInHierarchy) {havePose=false;return;}
+            if(liveNeck!=null)liveNeck.Update();
             float dt=Mathf.Clamp(Time.deltaTime,.0001f,.05f);phase+=dt;
             float yaw=avatar.chest.eulerAngles.y;var pos=avatar.chest.position;
             var velocity=havePose?(pos-lastChest)/dt:Vector3.zero;
@@ -234,6 +319,7 @@ namespace Podz
         }
         void OnDestroy()
         {
+            liveNeck?.Dispose();
             if(face!=null && face.sharedMesh==faceMotion) face.sharedMesh=faceSource;
             if(torso!=null && torso.sharedMesh==torsoMotion) torso.sharedMesh=torsoSource;
             if(hem!=null && hem.sharedMesh==hemMotion) hem.sharedMesh=hemSource;

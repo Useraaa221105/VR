@@ -16,6 +16,13 @@ namespace Podz
             var flash=new GameObject("InteractionFlash"); flash.transform.position=pos;
             for(int i=0;i<4;i++)Prim.Sphere("Spark",flash.transform,Quaternion.Euler(0,i*90,0)*Vector3.forward*.025f,Vector3.one*.018f,success?new Color(1f,.8f,.3f):Color.white);
             Object.Destroy(flash,.18f);
+            Pulse(pos, hand);
+        }
+
+        // A repeated cut already has sound and a visible slice, so avoid spawning
+        // the generic click and four spark meshes for each stroke.
+        public static void Pulse(Vector3 pos, HandController hand = null)
+        {
             if(hand==null && PlayerRig.I!=null && PlayerRig.I.IsXR)
             {
                 var p=PlayerRig.I;

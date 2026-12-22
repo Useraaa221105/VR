@@ -174,13 +174,20 @@ namespace Podz
                     return head + $"положи {name.ToLower()} на доску{ControlHints.ForMode(" (смотри на доску → E)", "")}";
                 }
                 Ingredient lying = null;
-                foreach (var i in Ingredient.All) if (i != null && i.Id == id && !i.Spoiled && !i.IsHeld && (lying == null || (i.Prepared && !lying.Prepared))) lying = i;
+                foreach (var i in Ingredient.All)
+                {
+                    if (i == null || i.Id != id || !i.Available || i.IsHeld) continue;
+                    if (i.Portion != null && i.Portion.Ledger.Count(c.PotId) > 0) return head + i.Portion.Progress(c);
+                    if (lying == null || (i.Prepared && !lying.Prepared)) lying = i;
+                }
                 if (lying != null)
                 {
+                    if (lying.Fragmented && lying.Prepared)
+                        return head + $"{name} · смахни кусочки в котёл или наклони доску на 50°";
                     if (lying.Prepared) return head + $"{name} готов — возьми{ControlHints.ForMode(" (E)", "")} и брось в котёл";
                     var need = info.Prep == PrepKind.Cleaver ? ToolType.Cleaver : info.Prep == PrepKind.Hammer ? ToolType.Hammer : ToolType.Knife;
                     bool cut = info.Prep == PrepKind.Knife || info.Prep == PrepKind.Cleaver || info.Prep == PrepKind.Hammer || (info.Prep == PrepKind.WashThenKnife && lying.Washed);
-                    if (cut && k.OnBoard(lying.transform.position))
+                    if (cut && k.OnBoard(lying.FoodPosition))
                     {
                         if (P.Right.HeldTool?.Type != need && P.Left.HeldTool?.Type != need) return head + $"возьми {Tools.Name(need).ToLower()} {ControlHints.ForMode(" (" + Tools.KitchenKey(need) + ")", "")}";
                         if (id == ItemId.MushroomLegs && !lying.Cleaned)

@@ -140,6 +140,7 @@ namespace Podz
         readonly Quaternion[] handBase=new Quaternion[30];
         readonly Quaternion[] handPose = new Quaternion[30];
         readonly int[] handPoseFrame = { -1, -1 };
+        readonly CuffClearance[] cuffFits = { new CuffClearance(), new CuffClearance() };
         struct RuinsArmFrame
         {
             public bool valid;
@@ -195,6 +196,7 @@ namespace Podz
             bodyParts=new[]{chest,waist,midriff,head,neck,left.upper,left.lower,left.elbow,right.upper,right.lower,right.elbow,
                              leftLeg.upper,leftLeg.lower,leftLeg.foot,leftLeg.knee,rightLeg.upper,rightLeg.lower,rightLeg.foot,rightLeg.knee};
             Remember(left,0);Remember(right,15);
+            cuffFits[0].Bind(left); cuffFits[1].Bind(right);
             BindLifeVisuals();
             (GetComponent<HunterAppearanceMotion>() ?? gameObject.AddComponent<HunterAppearanceMotion>()).Bind(this);
         }
@@ -675,18 +677,56 @@ namespace Podz
             wrist = track.TransformPoint(arm.controllerPositionOffset);
             rotation = track.rotation * calibration;
             HeldToolPose held = FindGrip(tool);
-            if (profile >= 2 && held != null)
+            bool kitchen = DungeonGripPose.KitchenTool(tool);
+            if (profile >= 2 && (held != null || kitchen))
             {
                 // Place the glove around the authored handle without moving the tracked hand, tool or hit geometry.
-                float across = side < 0 ? held.leftYaw : held.rightYaw;
-                var point = profile == 4 ? held.supportGripPoint : held.gripPoint;
+                float across = held == null ? -side * 90 : side < 0 ? held.leftYaw : held.rightYaw;
+                var point = held == null ? Vector3.zero : profile == 4 ? held.supportGripPoint : held.gripPoint;
                 var palmContact = new Vector3(0, -.018f, .030f);
                 Quaternion gripRotation = Quaternion.Euler(0, across, 0);
-                DungeonGripPose.Refine(tool.Type, side, profile == 4, ref point, ref palmContact, ref gripRotation);
+                if (kitchen) DungeonGripPose.KitchenRefine(tool.Type, side, ref point, ref palmContact, ref gripRotation);
+                else DungeonGripPose.Refine(tool.Type, side, profile == 4, ref point, ref palmContact, ref gripRotation);
                 rotation = tool.transform.rotation * gripRotation * calibration;
                 var contact = tool.transform.TransformPoint(point) + track.TransformVector(arm.controllerPositionOffset)
                     - rotation * palmContact;
                 wrist += Vector3.ClampMagnitude(contact - wrist, profile == 4 ? .10f : .12f);
+            }
+            else if (profile == 1 && rig != null && !ToolRules.InDungeon)
+            {
+                var item = (side < 0 ? rig.Left : rig.Right).Held;
+                if (item is KitchenBoard board)
+                {
+                    // Align palm to nearest board edge; never alter Board's captured physical pose.
+                    var local = board.transform.InverseTransformPoint(track.position);
+                    Vector3 inward;
+                    if (.3f - Mathf.Abs(local.x) < .2f - Mathf.Abs(local.z))
+                    {
+                        inward = new Vector3(-Mathf.Sign(local.x),0,0);
+                        local.x = Mathf.Sign(local.x)* .3f; local.z = Mathf.Clamp(local.z,-.2f,.2f);
+                    }
+                    else
+                    {
+                        inward = new Vector3(0,0,-Mathf.Sign(local.z));
+                        local.z = Mathf.Sign(local.z)* .2f; local.x = Mathf.Clamp(local.x,-.3f,.3f);
+                    }
+                    local.y = .022f;
+                    Vector3 f = board.transform.TransformDirection(inward);
+                    var desiredRotation = Quaternion.LookRotation(f, board.transform.up);
+                    // Do not twist a hand a half-turn if a player grasps from the underside.
+                    if (Quaternion.Angle(rotation, desiredRotation) > 85f)
+                        desiredRotation = Quaternion.LookRotation(f, -board.transform.up);
+                    rotation = Quaternion.RotateTowards(rotation, desiredRotation, 75f);
+                    Vector3 desiredWrist = board.transform.TransformPoint(local) - rotation * new Vector3(0,-.013f,.04f);
+                    wrist += Vector3.ClampMagnitude(desiredWrist-wrist,.065f);
+                }
+                else if (item is KitchenGrabItem food && food.TryGetComponent<BoxCollider>(out var box))
+                {
+                    // A small grasp shift to the actual held portion, not a snap of the food.
+                    Vector3 center = box.transform.TransformPoint(box.center);
+                    Vector3 desiredWrist = center - rotation * new Vector3(0,-.021f,.043f);
+                    wrist += Vector3.ClampMagnitude(desiredWrist-wrist,.04f);
+                }
             }
         }
 
@@ -711,12 +751,15 @@ namespace Podz
             if (elbowBias.sqrMagnitude < .04f)
                 elbowBias = Vector3.ProjectOnPlane(side * transform.right - transform.forward * .35f, along);
             float middle=(upper*upper-lower*lower+length*length)/(2*length);
-            var elbow=shoulder+along*middle+elbowBias.normalized*Mathf.Sqrt(Mathf.Max(0,upper*upper-middle*middle));
+            Vector3 center = shoulder + along * middle;
+            Vector3 radial = elbowBias.normalized * Mathf.Sqrt(Mathf.Max(0,upper*upper-middle*middle));
             var end=shoulder+along*length;
+            // Keep the approved fingers, wrist, tools and controller roots unchanged. For
+            // cleaver only, resolve cuff interference with a bounded IK elbow-pole change.
+            var cuffEnd=end+Vector3.ClampMagnitude(wrist-end,forearmReachAllowance);
+            var elbow = cuffFits[cache/15].Solve(arm, tool, center, radial, along, cuffEnd, presentationShift, dt);
             arm.elbow.position=elbow;
             Point(arm.upper,shoulder,elbow,.30f);
-            // The visual cuff can extend slightly without moving the tracked hand or the tool.
-            var cuffEnd=end+Vector3.ClampMagnitude(wrist-end,forearmReachAllowance);
             Point(arm.lower,elbow,cuffEnd,.285f);
 
             float closedGrip = profile == 1 ? .68f : profile == 3 ? .76f : .91f;
@@ -743,7 +786,17 @@ namespace Podz
                 float angle = (finger == 0 ? 42 : part == 0 ? 64 : part == 1 ? 76 : 52) * amount;
                 var delta = Quaternion.Euler(angle, 0, 0);
                 if (tool != null && profile >= 2)
-                    DungeonGripPose.TryCurl(tool.Type, side, profile == 4, i, grip, ref delta);
+                {
+                    if (DungeonGripPose.KitchenTool(tool))
+                        delta = DungeonGripPose.KitchenCurl(tool.Type, side, i, grip);
+                    else DungeonGripPose.TryCurl(tool.Type, side, profile == 4, i, grip, ref delta);
+                }
+                else if (profile == 1 && rig != null && !ToolRules.InDungeon)
+                {
+                    var item = (side < 0 ? rig.Left : rig.Right).Held;
+                    if (item is KitchenBoard || item is KitchenGrabItem)
+                        delta = DungeonGripPose.LooseCurl(item,side,i,amount);
+                }
                 var desired = handBase[cache+i] * delta;
                 // The first pose establishes a correct grasp immediately. Later releases relax
                 // towards tracked analog input over ~0.1s, without moving item/controller roots.
@@ -753,6 +806,83 @@ namespace Podz
                 joint.localRotation = handPose[cache+i];
             }
             if (advance) handPoseFrame[handIndex] = Time.frameCount;
+        }
+
+        // The cuff is a two-bone sleeve. Cache the exact bind-space points once, then
+        // evaluate only its forearm-weighted region against the authored handle envelope.
+        // No per-frame mesh baking, edits, physics, or allocation.
+        sealed class CuffClearance
+        {
+            struct Sample { public Vector3 lower, wrist; public float weight; }
+            Sample[] samples = System.Array.Empty<Sample>();
+            float angle;
+            int frame = -1;
+            static readonly float[] candidates = { 0, -12,12,-24,24,-36,36,-48,48 };
+            public void Bind(Hand arm)
+            {
+                var list = new System.Collections.Generic.List<Sample>();
+                foreach (var m in arm.wrist.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    var mesh = m.sharedMesh;
+                    if (mesh == null || !mesh.isReadable) continue;
+                    int l = System.Array.IndexOf(m.bones,arm.lower), w = System.Array.IndexOf(m.bones,arm.wrist);
+                    if (l < 0 || w < 0) continue;
+                    var vertices=mesh.vertices;var weights=mesh.boneWeights;var poses=mesh.bindposes;
+                    for (int i=0;i<vertices.Length;i++)
+                    {
+                        var b=weights[i];
+                        float Weight(int k) => (b.boneIndex0==k?b.weight0:0)+(b.boneIndex1==k?b.weight1:0)+
+                            (b.boneIndex2==k?b.weight2:0)+(b.boneIndex3==k?b.weight3:0);
+                        float a=Weight(l), h=Weight(w);
+                        if(a < .20f || a+h < .999f) continue;
+                        list.Add(new Sample{lower=poses[l].MultiplyPoint3x4(vertices[i]),
+                            wrist=poses[w].MultiplyPoint3x4(vertices[i]),weight=a});
+                    }
+                }
+                samples=list.ToArray();
+            }
+            float Score(Hand arm, Matrix4x4 worldToTool, float hx, float hy, float z0, float z1)
+            {
+                var ml = worldToTool * arm.lower.localToWorldMatrix;
+                var mw = worldToTool * arm.wrist.localToWorldMatrix;
+                float max=0, sum=0;
+                foreach(var s in samples)
+                {
+                    Vector3 p = ml.MultiplyPoint3x4(s.lower)*s.weight +
+                        mw.MultiplyPoint3x4(s.wrist)*(1-s.weight);
+                    float d=Mathf.Min(Mathf.Min(hx-Mathf.Abs(p.x),hy-Mathf.Abs(p.y)),Mathf.Min(p.z-z0,z1-p.z));
+                    d=Mathf.Max(0,d);max=Mathf.Max(max,d);sum+=d*d;
+                }
+                return max*max + sum*.06f;
+            }
+            public Vector3 Solve(Hand arm,Tool tool,Vector3 center,Vector3 radial,Vector3 axis,
+                Vector3 cuffEnd,Vector3 shift,float dt)
+            {
+                bool active = tool != null && tool.Type == ToolType.Cleaver && samples.Length != 0;
+                if (frame != Time.frameCount)
+                {
+                    frame=Time.frameCount;
+                    float target=0;
+                    if(active)
+                    {
+                        bool kitchen=DungeonGripPose.KitchenTool(tool);
+                        var m=tool.transform.worldToLocalMatrix * Matrix4x4.Translate(-shift);
+                        float hx=kitchen?.01455f:.012f, hy=kitchen?.01605f:.015f;
+                        float z0=kitchen?0f:.012f, z1=kitchen?.139f:.136f;
+                        float best=float.MaxValue;
+                        foreach(var a in candidates)
+                        {
+                            var e=center+Quaternion.AngleAxis(a,axis)*radial;
+                            Point(arm.lower,e,cuffEnd,.285f);
+                            float score=Score(arm,m,hx,hy,z0,z1)+Mathf.Abs(a)*.00000012f;
+                            if(score<best){best=score;target=a;}
+                            if(a==0 && score<.00000025f)break;
+                        }
+                    }
+                    angle=Mathf.MoveTowards(angle,target,180f*dt);
+                }
+                return center + Quaternion.AngleAxis(angle,axis)*radial;
+            }
         }
 
         HeldToolPose FindGrip(Tool tool)

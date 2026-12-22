@@ -243,7 +243,7 @@ namespace Podz
                     if (!p.Done)
                     {
                         need.TryGetValue(p.Item, out var k); need[p.Item] = k + 1;
-                        int onKitchen = 0; foreach (var g in Ingredient.All) if (g != null && g.Id == p.Item && !g.Spoiled) onKitchen++;
+                        int onKitchen = 0; foreach (var g in Ingredient.All) if (g != null && g.Id == p.Item && g.Available) onKitchen++;
                         p.Missing = k >= onKitchen + Fridge.Count(p.Item);
                     }
                 }
