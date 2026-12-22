@@ -221,6 +221,7 @@ namespace Podz
                     if (c.StirOpenFor >= Cauldron.StirNagAfter) { bad = true; return head + $"Помешай суп — {key}! (помешано {c.Stirs}/{Cauldron.StirsNeeded})"; }
                     return head + $"Мешать — {key} (помешано {c.Stirs}/{Cauldron.StirsNeeded})";
                 }
+                if (c.NextSpice.HasValue) return head + Guide.SpiceHint(c);
                 if (!c.NeedsStir) return head + $"варится {c.Progress01 * 100f:0}% — мешать не нужно, просто жди";
                 return head + $"варится {c.Progress01 * 100f:0}% — жди сигнала «Мешать»";
             }

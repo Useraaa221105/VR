@@ -11,7 +11,7 @@ namespace Podz
         public string Name;
         public ItemId[] Items;
         public int Heat;                 // 1 слабый, 2 средний, 3 сильный (учитывается с этапа 2)
-        public Dictionary<Spice, int> Spices = new Dictionary<Spice, int>(); // учитываются с этапа 3
+        public Dictionary<Spice, int> Spices = new Dictionary<Spice, int>(); // обязательны с первого этапа
         public float CookTime;
         public int Price;
         public int Stage;
@@ -110,11 +110,31 @@ namespace Podz
             return true;
         }
 
-        public static bool HasIngredients(Recipe r)
+        internal static bool Fits(Recipe recipe, Cauldron pot)
+        {
+            if (pot == null || pot.Contents.Count == 0) return true;
+            var left = new List<ItemId>(recipe.Items);
+            foreach (var id in pot.Contents) if (!left.Remove(id)) return false;
+            return true;
+        }
+
+        public static bool HasIngredients(Recipe r) => HasIngredients(r, null);
+
+        internal static bool HasIngredients(Recipe r, Cauldron pot)
         {
             var need = new Dictionary<ItemId, int>();
             foreach (var i in r.Items) { if (Fridge.Infinite(i)) continue; need.TryGetValue(i, out var n); need[i] = n + 1; }
-            foreach (var kv in need) if (Inventory.Fridge.Count(kv.Key) < kv.Value) return false;
+            if (pot != null)
+                foreach (var id in pot.Contents) if (need.ContainsKey(id)) need[id]--;
+            foreach (var kv in need)
+            {
+                int remaining = kv.Value - Inventory.Fridge.Count(kv.Key);
+                if (remaining <= 0) continue;
+                if (pot == null) return false;
+                foreach (var item in Ingredient.All)
+                    if (item != null && item.Id == kv.Key && item.Available) remaining--;
+                if (remaining > 0) return false;
+            }
             return true;
         }
 

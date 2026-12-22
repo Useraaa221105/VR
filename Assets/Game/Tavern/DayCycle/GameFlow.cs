@@ -186,7 +186,7 @@ namespace Podz
             rig.GiveTool(t);
             SaveNow();
             string unlock = t == ToolType.Cleaver ? "Открыт этаж −2 и этап кухни 2: жар, помешивание, второй котёл"
-                : t == ToolType.Hammer ? "Открыт этаж −3 и этап кухни 3: специи, критики"
+                : t == ToolType.Hammer ? "Открыт этаж −3 и этап кухни 3: критики"
                 : "Котёл-щит защищает от огня. Открыто логово дракона";
             Hints.Show($"Куплено: {Tools.Name(t)}! {unlock}", HintPri.Window, 6f);
         }
