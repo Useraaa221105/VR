@@ -11,6 +11,38 @@ namespace Podz
         public static bool DeveloperKeys => DebugOverlay.TestMode;
     }
 
+    /// <summary>Camera-local bottom HUD lanes; persistent task, temporary hints, then loot.</summary>
+    internal static class HudBottom
+    {
+        public const float TaskInset = .07f, HintInset = .18f, NoticeInset = .32f;
+        public static Vector2 Extent => new Vector2(HudPanel.SafeHudHalfW, HudPanel.SafeHudHalfH);
+
+        public static float Y(Vector2 extent, float inset) => -extent.y + Mathf.Min(inset, extent.y * .55f);
+
+        public static float Width(Vector2 extent, float cap) =>
+            Mathf.Max(.065f, Mathf.Min(cap, 2f * (extent.x - HudPanel.Margin)));
+
+        public static Vector2 Fit(TextMesh text, Vector2 extent, float cap, float font, float wPad = .045f)
+        {
+            float max = Width(extent, cap);
+            float pad = Mathf.Min(wPad, max * .35f);
+            text.characterSize = font * 10f / 64f;
+            float width = HudPanel.TextWidth(text);
+            if (width > max - pad) text.characterSize *= (max - pad) / width;
+            int lines = 1;
+            foreach (char ch in text.text) if (ch == '\n') lines++;
+            return new Vector2(Mathf.Clamp(Mathf.Min(width, max - pad) + pad, Mathf.Min(.12f, max), max),
+                .024f + lines * .038f);
+        }
+
+        public static void PlaceHint(Transform root, Renderer bg, TextMesh text, Vector2 extent)
+        {
+            var size = Fit(text, extent, ControlHints.XR ? 1.19f : 1.48f, ControlHints.XR ? .037f : .035f);
+            bg.transform.localScale = new Vector3(size.x, size.y, 1f);
+            root.localPosition = new Vector3(0, Y(extent, HintInset), HudPanel.Z);
+        }
+    }
+
     public enum HintPri { Tutorial = 0, Action = 1, Window = 2, Error = 3, Danger = 4 }
 
     /// <summary>Одна подсказка за раз, по приоритету. Одинаковая — не чаще раза в 8 с.</summary>
@@ -20,6 +52,7 @@ namespace Podz
         TextMesh _text;
         Renderer _bg;
         float _hideAt;
+        Vector2 _extent;
         HintPri _cur;
         readonly Dictionary<string, float> _lastShown = new Dictionary<string, float>();
 
@@ -58,10 +91,10 @@ namespace Podz
         public void AttachTo(Transform cam)
         {
             transform.SetParent(cam, false);
-            transform.localPosition = new Vector3(0, -0.36f, 1.2f); // чуть ниже центра; верх — задача/HP/инструменты, низ экрана свободен
+            transform.localPosition = new Vector3(0, HudBottom.Y(HudBottom.Extent, HudBottom.HintInset), HudPanel.Z);
             transform.localRotation = Quaternion.identity;
             _bg = Prim.Quad("HintBg", transform, new Vector3(0, 0, 0.01f), new Vector2(1.0f, 0.09f), new Color(0, 0, 0, 0.72f));
-            _bg.sortingOrder = 1; Prim.Hud(_bg); Prim.SetOverlayColor(_bg, new Color(0, 0, 0, 0.95f));
+            _bg.sortingOrder = 1; Prim.Hud(_bg); Prim.SetOverlayColor(_bg, HudPanel.HudTint);
             _text = Prim.Text(transform, Vector3.zero, "", 0.05f, new Color(1f, 0.93f, 0.75f));
             _text.GetComponent<MeshRenderer>().sortingOrder = 6;
             SetVisible(false);
@@ -85,16 +118,10 @@ namespace Podz
                 if (cut2 > 0 && (cut < 0 || cut2 - mid < mid - cut)) cut = cut2;
                 if (cut > 0) shown = msg.Substring(0, cut) + "\n" + msg.Substring(cut + 1);
             }
-            transform.localPosition = new Vector3(0, -Mathf.Min(.42f, HudPanel.HalfH * .6f), HudPanel.Z);
-            _text.characterSize = .05f * 10f / 64f;
-            float maxWidth = Mathf.Min(ControlHints.XR ? 1.24f : 1.7f, 2f * HudPanel.HalfW - .12f);
-            float width = HudPanel.TextWidth(_text, shown);
-            if (width > maxWidth) _text.characterSize *= maxWidth / width;
             _text.text = shown;
             _text.color = good ? new Color(0.45f, 1f, 0.45f) : pri >= HintPri.Error ? new Color(1f, 0.55f, 0.5f) : pri == HintPri.Window ? new Color(1f, 0.85f, 0.3f) : new Color(1f, 0.93f, 0.75f);
-            int lines = shown.Split('\n').Length, longest = 0;
-            foreach (var l in shown.Split('\n')) longest = Mathf.Max(longest, l.Length);
-            _bg.transform.localScale = new Vector3(Mathf.Clamp(HudPanel.TextWidth(_text) + 0.06f, 0.3f, 2f * HudPanel.HalfW - 0.06f), 0.062f * lines + 0.03f, 1f);
+            _extent = HudBottom.Extent;
+            HudBottom.PlaceHint(transform, _bg, _text, _extent);
             _hideAt = Time.unscaledTime + duration;
             SetVisible(true);
         }
@@ -106,7 +133,12 @@ namespace Podz
 
         void Update()
         {
-            if (_text != null && _text.gameObject.activeSelf && (Time.unscaledTime >= _hideAt || HudPanel.ModalOpen)) SetVisible(false);
+            if (!Visible) return;
+            if (Time.unscaledTime >= _hideAt || HudPanel.ModalOpen) { SetVisible(false); return; }
+            var extent = HudBottom.Extent;
+            if (_extent == extent) return;
+            _extent = extent;
+            HudBottom.PlaceHint(transform, _bg, _text, extent);
         }
 
         void SetVisible(bool v)

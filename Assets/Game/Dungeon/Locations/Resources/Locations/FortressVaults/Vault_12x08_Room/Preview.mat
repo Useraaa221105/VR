@@ -59,12 +59,17 @@ Material:
         m_Texture: {fileID: 2800000, guid: 2caad12ce80c435b8b1038bedbb74ef2, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _StoneWeather:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _AtlasFloor: 3
     - _CompositionStudy: 0
     - _GrottoActive: 0
     - _OpenFirstFloor: 0
+    - _StoneWeatherStrength: 0
     m_Colors:
     - _AtlasA: {r: -7, g: 3.1, b: 24, a: 0}
     - _AtlasB: {r: 4, g: 7.7, b: 39, a: 0}
@@ -73,5 +78,6 @@ Material:
     - _AtlasOrigin: {r: 0, g: 0, b: 0, a: 0}
     - _GrottoShore: {r: 0, g: 0, b: 0, a: 0}
     - _OpenCaveCamp: {r: 0, g: 0, b: 0, a: 0}
+    - _StarterFloorMossBounds: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

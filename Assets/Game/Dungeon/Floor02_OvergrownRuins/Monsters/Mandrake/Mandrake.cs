@@ -134,6 +134,10 @@ namespace Podz
             // only the rendered leaves rustle; the grip and cut colliders stay put.
             float target = State == "Настороже" || State == "Спит"
                 ? 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.85f, 2.35f, DistToPlayer)) : 0f;
+            // Fast real room-scale motion can briefly rustle the leaves, but never starts
+            // an attack or sets off the standing warning for a quiet crouched player.
+            if (IsXR && P.Crouched && P.Speed > 2.15f && target > 0f && CanSeePlayer(2.35f))
+                target = Mathf.Min(1f, target + .24f);
             float old = _leafCue;
             _leafCue = Mathf.MoveTowards(old, target, dt * 3.5f);
             if (_leafCue == 0 && old == 0) return;

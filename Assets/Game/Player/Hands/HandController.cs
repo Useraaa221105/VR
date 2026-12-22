@@ -35,10 +35,17 @@ namespace Podz
         static bool InDungeonNow => DungeonManager.I != null && DungeonManager.I.InDungeon;
         bool _xr;
         Vector3 _deskRest;
+        bool _desktopShieldRaised;
         Coroutine _desktopSwing;
         Tool _swingTool;
         DragonFinisher _desktopFinisher;
         bool _swingInDungeon;
+        bool _shapedDesktopSwing, _shapedContact, _spatulaEdge;
+        internal bool AllowShapedDesktopContact => !_shapedDesktopSwing || _shapedContact;
+        internal bool ActiveShapedDesktopContact => _shapedDesktopSwing && _shapedContact;
+        Tool _queuedDesktopEdgeTool;
+        float _queuedDesktopEdgeUntil;
+        internal bool DesktopSpatulaEdge => _shapedDesktopSwing && _spatulaEdge;
         readonly Vector3[] _pos = new Vector3[8];
         readonly float[] _t = new float[8];
         int _i;
@@ -72,6 +79,7 @@ namespace Podz
             if (_xr != xr && Held is SpiceShaker) ForceRelease();
             if (_xr != xr && Held != null) KitchenBoard.ReleaseForModeChange(this);
             CancelHuntSwing();
+            _desktopShieldRaised = false;
             _xr = xr;
             if (xr)
             {
@@ -86,6 +94,7 @@ namespace Podz
                 transform.localPosition = _deskRest;
                 transform.localRotation = Quaternion.identity;
             }
+            RefreshDesktopShieldPose();
             if (_vis != null) _vis.enabled = xr && _rig.Avatar == null;
             if (!xr && _equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
         }
@@ -115,7 +124,21 @@ namespace Podz
         {
             if (_xr) { UpdatePose(); XRUpdate(); }
             else if (!IsLeft) DesktopUpdate();
+            else RefreshDesktopShieldPose();
             if (TrackingAvailable) TrackVelocity();
+        }
+
+        // The small shield must physically cover the camera ray when raised with key 5.
+        // Unlike tracked VR hands, mouse/keyboard cannot position the left wrist independently.
+        // Keep the real bowl geometry, orientation, occlusion and damage rules unchanged.
+        void RefreshDesktopShieldPose()
+        {
+            if (!IsLeft || _xr) return;
+            bool raised = InDungeonNow && HeldTool != null && HeldTool.Type == ToolType.Shield;
+            if (raised == _desktopShieldRaised) return;
+            _desktopShieldRaised = raised;
+            transform.SetLocalPositionAndRotation(raised ? new Vector3(-.09f, -.14f, .42f) : _deskRest,
+                Quaternion.identity);
         }
 
         void LateUpdate()
@@ -505,6 +528,7 @@ namespace Podz
             if (ElixirOut) ShowElixir(false);
             Held = g;
             g.Grab(this);
+            RefreshDesktopShieldPose();
             if (Held == g) VrMotionDiagnostics.Item(_rig, "grab", this, g, point);
         }
 
@@ -513,9 +537,10 @@ namespace Podz
             CancelHuntSwing();
             var g = Held;
             Held = null;
-            if (g == null || (g as Object) == null) return;
+            if (g == null || (g as Object) == null) { RefreshDesktopShieldPose(); return; }
             VrMotionDiagnostics.Item(_rig, "release", this, g);
             g.Release(this, v);
+            RefreshDesktopShieldPose();
         }
 
         /// <summary>Отпустить без броска (телепорт, смерть монстра и т.п.). Инструменты возвращаются в кобуру.</summary>
@@ -524,12 +549,13 @@ namespace Podz
             CancelHuntSwing();
             var g = Held;
             Held = null;
-            if (g == null || (g as Object) == null) return;
+            if (g == null || (g as Object) == null) { RefreshDesktopShieldPose(); return; }
             VrMotionDiagnostics.Item(_rig, "force-release", this, g);
             if (g is Tool tool) tool.ReturnHome();
             else if (g is SpiceShaker jar) jar.Home();
             else if (g is Firewood log) log.ReturnHome(); // смена инструмента — не закладка в топку
             else g.Release(this, Vector3.zero);
+            RefreshDesktopShieldPose();
         }
 
         /// <summary>Вызывается объектом, если он уничтожен/забран, чтобы рука не держала «мёртвую» ссылку.</summary>
@@ -538,6 +564,7 @@ namespace Podz
             if (Held != g) return;
             CancelHuntSwing();
             Held = null;
+            RefreshDesktopShieldPose();
         }
 
         internal void ClearForDeath()
@@ -568,7 +595,7 @@ namespace Podz
             bool blocked = ToolRules.HuntActionsBlocked;
             if (_swingInDungeon && (blocked || !InDungeonNow || _swingTool == null || HeldTool != _swingTool || _swingTool.Broken))
                 CancelHuntSwing();
-            if (blocked) return;
+            if (blocked) { _queuedDesktopEdgeTool = null; return; }
             // Menu/launcher and the click that claims mouse focus do not also attack or drink.
             bool mouse = !InDungeonNow || (_rig.HuntMouseAvailable && !DebugOverlay.ClaimsDesktopClick);
             if (ElixirOut && !InDungeonNow) ShowElixir(false);
@@ -580,6 +607,21 @@ namespace Podz
             if (DIn.Down(Key.E)) DesktopInteract(left);
             if (DIn.Down(Key.Q)) DesktopThrow(left);
 
+            if (_queuedDesktopEdgeTool != null && (!mouse || HeldTool != _queuedDesktopEdgeTool || !InDungeonNow || Time.time > _queuedDesktopEdgeUntil))
+                _queuedDesktopEdgeTool = null;
+            // A real RMB press during the first flat swing may be buffered once; no auto-repeat.
+            if (mouse && DIn.RMB && Swinging && _shapedDesktopSwing && !_spatulaEdge && HeldTool?.Type == ToolType.Spatula)
+            {
+                _queuedDesktopEdgeTool = HeldTool;
+                _queuedDesktopEdgeUntil = Time.time + .65f;
+                return;
+            }
+            if (!Swinging && _queuedDesktopEdgeTool != null)
+            {
+                _queuedDesktopEdgeTool = null;
+                PcSwing(1);
+                return;
+            }
             if (mouse && DIn.LMB) PcSwing(0);
             else if (mouse && DIn.RMB) PcSwing(1);
             else if ((mouse && DIn.MMB) || DIn.Down(Key.F)) PcSwing(2);
@@ -595,7 +637,9 @@ namespace Podz
                 (InDungeonNow && (tool.Broken || tool.Tip == null))) return false;
             _swingTool = tool;
             _swingInDungeon = InDungeonNow;
-            _desktopSwing = StartCoroutine(kind == 0 ? Chop() : kind == 1 ? Slash() : Poke());
+            if (_swingInDungeon && (tool.Type == ToolType.Hammer || tool.Type == ToolType.Net && kind != 2 || tool.Type == ToolType.Spatula && kind != 2))
+                _desktopSwing = StartCoroutine(ShapedDungeonSwing(tool, kind));
+            else _desktopSwing = StartCoroutine(kind == 0 ? Chop() : kind == 1 ? Slash() : Poke());
             return true;
         }
         public void PcInteract() => DesktopInteract(_rig.Left);
@@ -780,12 +824,50 @@ namespace Podz
                 }
             }
             // руки пусты — поднять упавший продукт с пола рядом (в любом месте кухни, даже под столом)
+            if (InDungeonNow && Held is not GrabItem && left.Held is not MonsterGrabPoint &&
+                TryDesktopFortressGrab(cam, left, found, hit, reach)) return;
             if (Held == null && PickFromFloor()) return;
             // ничего не нашли — положить то, что в руке
             if (Held is GrabItem) Release(cam.forward * 0.5f);
             else if (left.Held is MonsterGrabPoint) left.Release(Vector3.zero);
         }
 
+        // Fallback after ordinary E interaction: a small correction to the visible exposed grip.
+        // CanGrab retains the monster's exact kneel/crack window and existing Desktop left-hand grab.
+        bool TryDesktopFortressGrab(Transform cam, HandController left, bool directFound, RaycastHit direct, float reach)
+        {
+            MonsterGrabPoint bestGrip = null;
+            Vector3 bestPoint = default;
+            float bestAngle = 12f;
+            foreach (var m in MonsterRegistry.Alive)
+            {
+                if (m.Dead || (m is LivingArmor a ? a.Hits < 3 : m is Mimic b ? b.Hits < 3 : true)) continue;
+                if (Vector3.Distance(cam.position, m.transform.position) > reach + .6f) continue;
+                foreach (var grip in m.GetComponentsInChildren<MonsterGrabPoint>())
+                {
+                    if (grip.Owner != m || !grip.CanGrab(left)) continue;
+                    foreach (var col in grip.GetComponentsInChildren<Collider>())
+                    {
+                        if (!col.enabled) continue;
+                        var delta = col.bounds.center - cam.position;
+                        float angle = Vector3.Angle(cam.forward, delta);
+                        if (angle > bestAngle || delta.magnitude > reach ||
+                            !Rays.First(cam.position, delta.normalized, delta.magnitude + .03f, _rig.transform, out var surface) ||
+                            surface.collider.GetComponentInParent<MonsterGrabPoint>() != grip) continue;
+                        // A closer unrelated wall/object in the original cursor direction remains a miss.
+                        if (directFound && direct.distance + .03f < surface.distance &&
+                            direct.collider.GetComponentInParent<Monster>() != m) continue;
+                        if (!FloorOneReach.SegmentClear(FloorOneReach.World, cam.position, surface.point, grip.transform)) continue;
+                        bestAngle = angle;
+                        bestGrip = grip;
+                        bestPoint = surface.point;
+                    }
+                }
+            }
+            if (bestGrip == null) return false;
+            left.GrabAt(bestGrip, bestPoint);
+            return true;
+        }
         void DesktopThrow(HandController left)
         {
             if (left.Held is MonsterGrabPoint) { left.Release(Vector3.up * 2.5f); return; } // «потянуть вверх»
@@ -830,6 +912,7 @@ namespace Podz
 
         void CancelHuntSwing()
         {
+            _queuedDesktopEdgeTool = null;
             if (!_swingInDungeon) return;
             if (_desktopSwing != null) StopCoroutine(_desktopSwing);
             EndSwing();
@@ -844,6 +927,7 @@ namespace Podz
             _desktopSwing = null;
             _swingTool = null;
             _swingInDungeon = false;
+            _shapedDesktopSwing = _shapedContact = _spatulaEdge = false;
             transform.localPosition = _deskRest;
             transform.localRotation = Quaternion.identity;
             Swinging = false;
@@ -1024,6 +1108,159 @@ namespace Podz
             EndSwing();
         }
 
+
+        // Desktop only: an explicit wrist trajectory, not a forward translation of a side-on tool.
+        // Prep/recovery deliberately do not feed hit sampling; the active phase alone sweeps real geometry.
+        IEnumerator ShapedDungeonSwing(Tool tool, int kind)
+        {
+            Swinging = true;
+            _shapedDesktopSwing = true;
+            _shapedContact = false;
+            _spatulaEdge = tool.Type == ToolType.Spatula && kind == 1;
+            var cam = _rig.Cam.transform;
+            Vector3 f = FlatForward();
+            Vector3 target = AimPoint();
+            bool hammer = tool.Type == ToolType.Hammer;
+            bool net = tool.Type == ToolType.Net;
+            bool tap = hammer && kind == 2;
+            if ((_spatulaEdge || hammer && !tap) && TryDesktopHuntAim(cam, _spatulaEdge, out var assisted))
+                target = assisted;
+            // Limited aim assistance for the small fungus cap; only visible targets within the same reach.
+            Mushroom fungus = null;
+            if (net && TryDesktopNetTarget(cam, out fungus))
+                target = fungus.CaptureCap.transform.TransformPoint(fungus.CaptureCap.center);
+            Vector3 strikeDir = net || !hammer ? Vector3.down :
+                tap ? cam.forward.normalized : kind == 1 ? (f * .85f - Vector3.up * .52f).normalized : (f * .55f - Vector3.up * .83f).normalized;
+            Quaternion rotation;
+            if (hammer)
+            {
+                // Hammer head axis is local X; the +X metal face points along its motion.
+                Vector3 handle = Vector3.ProjectOnPlane(f, strikeDir).normalized;
+                if (handle.sqrMagnitude < .01f) handle = Vector3.ProjectOnPlane(Vector3.up, strikeDir).normalized;
+                rotation = Quaternion.LookRotation(handle, Vector3.Cross(handle, strikeDir));
+            }
+            else rotation = Quaternion.LookRotation(f, Vector3.up) * (_spatulaEdge ? Quaternion.Euler(0, 0, 90) : Quaternion.identity);
+            Vector3 localContact = Quaternion.Inverse(transform.rotation) * (tool.DesktopHuntContactPoint(_spatulaEdge) - transform.position);
+            float reachBack = net ? .32f : tap ? .15f : .45f;
+            float follow = net ? .18f : tap ? .025f : .06f;
+            float wind = net ? .19f : tap ? .16f : hammer ? .26f : .18f;
+            float strike = net ? .19f : tap ? .52f : hammer ? .18f : .16f;
+            float recover = hammer ? .28f : net ? .22f : .18f;
+            Vector3 restPos = transform.position;
+            Quaternion restRot = transform.rotation;
+            Vector3 windOffset = -strikeDir * reachBack;
+            Quaternion windRot = hammer && !tap ? Quaternion.AngleAxis(-32, Vector3.Cross(Vector3.up, f)) * rotation : rotation;
+            for (float t = 0; t < wind; t += Time.deltaTime)
+            {
+                if (net && fungus != null && !fungus.Dead && fungus.CaptureCap != null)
+                {
+                    var proposed = fungus.CaptureCap.transform.TransformPoint(fungus.CaptureCap.center);
+                    if (Vector3.Distance(cam.position, proposed) <= 2.4f && FloorOneReach.SegmentClear(FloorOneReach.World, cam.position, proposed, fungus.transform)) target = proposed;
+                }
+                float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / wind));
+                tool.ResetHitTracking();
+                var q = Quaternion.Slerp(restRot, windRot, u);
+                transform.SetPositionAndRotation(Vector3.Lerp(restPos, target + windOffset - windRot * localContact, u), q);
+                yield return null;
+            }
+            transform.SetPositionAndRotation(target + windOffset - windRot * localContact, windRot);
+            tool.ResetHitTracking();
+            _shapedContact = true;
+            yield return null; // establish the first real swept sample before movement
+            float elapsed = Mathf.Min(strike, Time.deltaTime);
+            while (true)
+            {
+                float u = Mathf.Clamp01(elapsed / strike);
+                // Accelerating heavy strike, but controlled constant-speed F tap for the mimic.
+                float travel = tap ? u : u * (.55f + .45f * u);
+                var q = Quaternion.Slerp(windRot, rotation, Mathf.Clamp01(u * 1.8f));
+                var face = target + strikeDir * Mathf.Lerp(-reachBack, follow, travel);
+                transform.SetPositionAndRotation(face - q * localContact, q);
+                yield return null;
+                if (u >= 1f) break;
+                elapsed += Time.deltaTime;
+            }
+            _shapedContact = false;
+            Vector3 end = transform.position;
+            Quaternion endRot = transform.rotation;
+            // Recoil then return, with the tool still carried by the exact hand transform.
+            for (float t = 0; t < recover; t += Time.deltaTime)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / recover));
+                tool.ResetHitTracking();
+                var recoil = -strikeDir * (hammer ? .09f : .025f) * Mathf.Sin(Mathf.PI * u);
+                transform.SetPositionAndRotation(Vector3.Lerp(end, cam.TransformPoint(_deskRest), u) + recoil,
+                    Quaternion.Slerp(endRot, cam.rotation, u));
+                yield return null;
+            }
+            EndSwing();
+        }
+
+        // Bounded mouse aim correction to a real visible collider, never a direct hit or a state override.
+        bool TryDesktopHuntAim(Transform cam, bool slimeEdge, out Vector3 point)
+        {
+            point = default;
+            if (Rays.First(cam.position, cam.forward, 2.4f, _rig.transform, out var direct) &&
+                direct.collider.GetComponentInParent<HitZone>() is HitZone directZone && directZone.Zone == Zone.Shield)
+                return false; // intentionally aimed at the shield: do not curve around it.
+            bool found = false;
+            float best = slimeEdge ? 12f : 15f;
+            foreach (var m in MonsterRegistry.Alive)
+            {
+                if (m.Dead) continue;
+                if (slimeEdge)
+                {
+                    if (!(m is Slime) || m.State != "\u041e\u0433\u043b\u0443\u0448\u0451\u043d" || m.StateAge >= Slime.StunTime) continue;
+                }
+                else
+                {
+                    if (!(m is LivingArmor) || (m.transform.InverseTransformPoint(_rig.Feet).z >= -.15f &&
+                        m.State != "\u041c\u0435\u0447 \u0437\u0430\u0441\u0442\u0440\u044f\u043b" &&
+                        m.State != "\u041e\u0442\u043a\u0440\u044b\u0442 \u043f\u043e\u0441\u043b\u0435 \u0432\u0437\u043c\u0430\u0445\u0430")) continue;
+                }
+                if (Vector3.Distance(cam.position, m.transform.position) > 3.2f) continue;
+                foreach (var zone in m.GetComponentsInChildren<HitZone>())
+                {
+                    if (zone.Owner != m || (zone.Zone != Zone.Body && (!slimeEdge && zone.Zone != Zone.Head || slimeEdge))) continue;
+                    var col = zone.GetComponent<Collider>();
+                    if (col == null || !col.enabled) continue;
+                    var delta = col.bounds.center - cam.position;
+                    float angle = Vector3.Angle(cam.forward, delta);
+                    if (delta.magnitude > 2.4f || angle > best ||
+                        !Rays.First(cam.position, delta.normalized, delta.magnitude + .03f, _rig.transform, out var hit) ||
+                        hit.collider != col) continue;
+                    // The contact is physically visible on this exact collider. For the jelly,
+                    // the downstroke passes through its top-centre rather than clipping a side.
+                    var target = slimeEdge ? new Vector3(col.bounds.center.x, col.bounds.max.y - .02f, col.bounds.center.z) : hit.point;
+                    if (!FloorOneReach.SegmentClear(FloorOneReach.World, cam.position, target, m.transform)) continue;
+                    point = target;
+                    found = true;
+                    best = angle;
+                }
+            }
+            return found;
+        }
+
+        bool TryDesktopNetTarget(Transform cam, out Mushroom fungus)
+        {
+            fungus = null;
+            var ray = new Ray(cam.position, cam.forward);
+            float best = .16f;
+            foreach (var m in MonsterRegistry.Alive)
+            {
+                if (!(m is Mushroom candidate) || candidate.Dead || candidate.CaptureCap == null || !candidate.CaptureCap.enabled) continue;
+                var center = candidate.CaptureCap.transform.TransformPoint(candidate.CaptureCap.center);
+                float depth = Vector3.Dot(center - ray.origin, ray.direction);
+                if (depth <= 0f || Vector3.Distance(center, ray.origin) > 2.4f) continue;
+                float offset = Vector3.Distance(center, ray.GetPoint(depth));
+                if (offset > best ||
+                    !FloorOneReach.SegmentClear(FloorOneReach.World, ray.origin, center, candidate.transform)) continue;
+                best = offset;
+                fungus = candidate;
+            }
+            return fungus != null;
+        }
+
         IEnumerator Sweep(Vector3 handPos, System.Func<float, Quaternion> rotAt, float a0, float a1, float dur)
         {
             for (float t = 0; t < dur; t += Time.deltaTime)
@@ -1168,6 +1405,11 @@ namespace Podz
             Vector3 toolCenter = default, toolHalf = default;
             Quaternion toolRotation = Quaternion.identity;
             bool toolBounds = tool != null && tool.GetRuinsBounds(out toolCenter, out toolHalf, out toolRotation);
+            if (tool != null && tool.Type == ToolType.Net && tool.TryGetComponent<NetBagVisual>(out var net) &&
+                net.TryGetPresentationBounds(out var actualCenter, out var actualHalf, out var actualRotation))
+            {
+                toolCenter = actualCenter; toolHalf = actualHalf; toolRotation = actualRotation; toolBounds = true;
+            }
             bool Clear(Vector3 offset)
             {
                 var palm = wrist + offset;
@@ -1187,25 +1429,43 @@ namespace Podz
 
             var body = anchor - wrist;
             var back = body.sqrMagnitude > .0001f ? body.normalized : -(wristRotation * Vector3.forward);
-            // Find a genuinely clear pose on the capsule side before approaching the wall.
-            // A long net or a corner can leave no safe position; hide instead of drawing in solid rock.
-            Vector3 safe = body;
-            if (!Clear(safe))
+            // Do not snap a long tool to the shoulder. Search only within a
+            // 20 cm local envelope for a genuinely clear presentation pose.
+            // Prefer withdrawal toward the body and modest tangential slide.
+            // An impossible raw pose uses the existing explicit visibility
+            // mask, with zero displacement and exact tracking on return.
+            const float maxOffset = .20f;
+            Vector3 side = Vector3.Cross(Vector3.up, back).normalized;
+            if (side.sqrMagnitude < .01f) side = wristRotation * Vector3.right;
+            Vector3 up = Vector3.Cross(back, side).normalized;
+            Vector3 safe = Vector3.zero;
+            bool found = false;
+            for (int ring = 1; ring <= 4 && !found; ring++)
             {
-                safe = body + back * .24f;
-                if (!Clear(safe))
+                float distance = maxOffset * ring / 4f;
+                for (int direction = 0; direction < 5; direction++)
                 {
-                    safe = body + back * .48f;
-                    if (!Clear(safe))
+                    Vector3 ray = direction switch
                     {
-                        shift = body;
-                        return false;
-                    }
+                        1 => (back + side * .75f).normalized,
+                        2 => (back - side * .75f).normalized,
+                        3 => (back + up * .75f).normalized,
+                        4 => (back - up * .75f).normalized,
+                        _ => back
+                    };
+                    var candidate = ray * distance;
+                    if (!Clear(candidate)) continue;
+                    safe = candidate;
+                    found = true;
+                    break;
                 }
             }
+            if (!found) return false;
 
+            // Contract the legal local bracket toward raw tracking. Every
+            // returned candidate has passed all contact and reach predicates.
             Vector3 blocked = Vector3.zero;
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < 5; i++)
             {
                 var middle = (safe + blocked) * .5f;
                 if (Clear(middle)) safe = middle;

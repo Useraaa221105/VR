@@ -5,8 +5,14 @@ namespace Podz
     public static class InteractionFeedback
     {
         public static void Emit(Vector3 pos, HandController hand = null, bool success = false)
+            => EmitCore(pos, hand, success, true);
+
+        internal static void EmitTool(Vector3 pos, HandController hand, bool useGenericAudio)
+            => EmitCore(pos, hand, false, useGenericAudio);
+
+        static void EmitCore(Vector3 pos, HandController hand, bool success, bool audible)
         {
-            Sfx.Play(success ? SfxId.Success : SfxId.Click, pos, .35f);
+            if (audible) Sfx.Play(success ? SfxId.Success : SfxId.Click, pos, .35f);
             var flash=new GameObject("InteractionFlash"); flash.transform.position=pos;
             for(int i=0;i<4;i++)Prim.Sphere("Spark",flash.transform,Quaternion.Euler(0,i*90,0)*Vector3.forward*.025f,Vector3.one*.018f,success?new Color(1f,.8f,.3f):Color.white);
             Object.Destroy(flash,.18f);

@@ -28,7 +28,7 @@ namespace Podz
         bool _tracking, _locked;
         Vector3 _contactPosition, _contactDirection, _contactCenter;
         float _bestTime;
-        HitInfo _best;
+        HitInfo _best, _rejected;
         Plane _bestPlane;
 
         internal void Reset() => _tracking = _locked = false;
@@ -64,7 +64,7 @@ namespace Podz
             float dt = Time.deltaTime;
             if (dt <= 0 || (previous.position - pose.position).sqrMagnitude > .25f) return;
             _bestTime = float.PositiveInfinity;
-            _best = default;
+            _best = _rejected = default;
             int steps = Mathf.Clamp(Mathf.CeilToInt(Quaternion.Angle(previous.rotation, pose.rotation) / 4f), 1, 8);
             var start = previous;
             for (int i = 1; i <= steps; i++)
@@ -86,7 +86,12 @@ namespace Podz
                 if (_best.Collider != null) break;
                 start = end;
             }
-            if (_best.Collider == null) return;
+            if (_best.Collider == null)
+            {
+                if (_rejected.Collider != null) KitchenPortion.ExplainMiss(_rejected.Collider, _rejected);
+                return;
+            }
+            if (!KitchenPortion.TryHit(_best.Collider, _best, _bestPlane)) return;
             _locked = true;
             _contactCenter = Center(type);
             if (type == ToolType.Hammer && Vector3.Dot(_best.BladeNormal, t.right) < 0)
@@ -96,7 +101,6 @@ namespace Podz
                 ? Vector3.right * Mathf.Sign(_contactCenter.x) : Vector3.down);
             Tool.LastHit = _best;
             Tool.LastHitTime = Time.time;
-            KitchenPortion.TryHit(_best.Collider, _best, _bestPlane);
         }
 
         static bool ClearOfFood(ToolType type, Pose pose)
@@ -149,23 +153,28 @@ namespace Podz
                 var food = Food(hit.collider);
                 if (food == null) continue;
                 Vector3 point = from + direction * hit.distance;
-                if (hammerSide == 0 && food is KitchenPiece piece)
+                var candidate = new HitInfo
                 {
-                    // Two adjacent convex pieces can have overlapping bounding boxes. A grazing
-                    // contact with the first box must not mask the one that actually spans the blade.
-                    var surface = piece.Surface;
+                    Tool = tool, Type = tool.Type, Collider = hit.collider,
+                    Point = hit.point == Vector3.zero ? from : hit.point, BladeNormal = normal,
+                    Velocity = motion / dt, Speed = distance / dt
+                };
+                if (!KitchenPortion.CanHit(hit.collider, candidate))
+                {
+                    if (_rejected.Collider == null) _rejected = candidate;
+                    continue;
+                }
+                if (hammerSide == 0)
+                {
+                    // A broad collider contact is not necessarily a cut through the actual food.
+                    var surface = food is KitchenPiece piece ? piece.Surface : ((Ingredient)food).CutSurface;
                     var axes = surface.transform;
                     var plane = new Plane(axes.InverseTransformDirection(normal), axes.InverseTransformPoint(point));
                     if (!KitchenSlicer.SpansPlane(surface.sharedMesh, plane)) continue;
                 }
                 _bestTime = time;
                 _bestPlane = new Plane(normal, point);
-                _best = new HitInfo
-                {
-                    Tool = tool, Type = tool.Type, Collider = hit.collider,
-                    Point = hit.point == Vector3.zero ? from : hit.point, BladeNormal = normal,
-                    Velocity = motion / dt, Speed = distance / dt
-                };
+                _best = candidate;
             }
         }
     }

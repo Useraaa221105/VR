@@ -7,16 +7,16 @@
 | `Assets/Game/Scenes/Main.unity` | Рабочая сцена игры. Этажи загружаются при входе, поэтому в Main они не видны до Play. |
 | `Assets/Game/Dungeon/Floor01_UpperCaves/Blocks` | Префабы комнат и коридоров верхних пещер. |
 | `Assets/Game/Dungeon/Floor02_OvergrownRuins/Blocks` | Префабы комнат и коридоров руин. |
-| `Assets/Game/Dungeon/Floor03_Fortress/Blocks` | Модули крепости. В игре планировка может отличаться. |
+| `Assets/_Project/Prefabs/Original/FortressRoom_*` | Действующие шаблоны Крепости; генератор выбирает размер и маску проёмов. Проверяй состав по `RuntimeAssets.asset`. |
 | `Assets/Game/Dungeon/Floor04_DragonLair` | Ассеты логова. Активный префаб следует смотреть в каталоге `Floor_4`. |
-| `Assets/_Project/Configs/Original/Floor_1.asset` … `Floor_4.asset` | Каталоги этажей. Ссылки помогают отличить используемый префаб от запасного варианта. |
-| `Assets/_Project/Scenes/Original/Floor_1_Review.unity` … `Floor_4_Review.unity` | Обзорные сцены. Редактирование отдельного экземпляра в Review не меняет отдельный этаж в игре. |
+| `Assets/_Project/Configs/Original/RuntimeAssets.asset` | Каталог, связанный с Main. Отдельные каталоги `Floor_1`, `Floor_2` и `Floor_4` остаются источниками редакторского экспорта. |
+| `Assets/Game/Scenes/DungeonOverview/Floor_01_Overview.unity` … `Floor_04_Overview.unity` | Обзоры этажей и съёмка в редакторе. Для изменения игры правь живой префаб, а не его экземпляр в обзоре. |
 | `Assets/Game/Dungeon/Redesign/Resources/DungeonRedesign` | Исходные FBX/OBJ, материалы, текстуры и шейдеры нового декора. |
 | `Assets/Game/Dungeon/AuthoringSnapshots` | Появляется при экспорте. Здесь лежат новые, отдельные статические префабы декора. |
 
 ## Изменить существующую комнату
 
-1. Выключи Play. В окне **Project** открой `Blocks` нужного этажа. Например, для первой комнаты пещер найди `F1_Room_0_0_11x9_Ports1.prefab`.
+1. Выключи Play. В окне **Project** открой каталоги нужного этажа из таблицы. Например, для первой комнаты пещер найди `F1_Room_0_0_11x9_Ports1.prefab`.
 2. Дважды щёлкни по **Prefab**, а не по вложенному `Mesh_*.asset`. В режиме Prefab выбери дочерний объект в **Hierarchy**.
 3. **W** перемещает, **E** поворачивает, **R** меняет размер. Объект можно удалить из иерархии или перетащить новый FBX/Prefab из **Project** в иерархию.
 4. Материал меняется в **Inspector → Mesh Renderer → Materials**, свет в компоненте **Light**. Для изменения только своей комнаты создай вариант или копию общего материала и назначь её нужному объекту.

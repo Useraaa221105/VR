@@ -5,128 +5,6 @@ namespace Podz
     internal static partial class RHEnvironment
     {
         // Separate background geography beyond the play footprint. No original actors, colliders, lights, or portals.
-        static void Cave(Backdrop b)
-        {
-            var shale = new Color(.135f,.245f,.267f);
-            var flint = new Color(.22f,.365f,.385f);
-            var abyss = new Color(.075f,.155f,.192f);
-            var moss = new Color(.235f,.395f,.20f);
-            var grass = new Color(.386f,.60f,.238f);
-            var blue = new Color(.115f,.432f,.515f);
-            var pool = new Color(.09f,.303f,.395f);
-            var falls = new Color(.265f,.59f,.609f);
-            var foam = new Color(.64f,.827f,.79f);
-            var root = new Color(.267f,.186f,.128f);
-            float x0=b.Eye.x*.66f+b.C.x*.34f, z0=b.Max.z;
-            float left=b.Min.x, right=b.Max.x;
-
-            // Floodwater covers one horizon instead of separate little room ponds.
-            NatureWater(b,left-70,-9.5f,z0+5,right+65,z0+132,pool);
-            NatureWater(b,left-55,-9.65f,b.Min.z-16,left-5,z0+5,blue*.78f);
-            NatureWater(b,right+5,-9.65f,b.Min.z-13,right+58,z0+5,pool*.81f);
-            for(int i=0;i<17;++i) {
-                float x=x0+Mathf.Sin(i*3.07f)*(12+4.2f*i), z=z0+12+5.7f*i;
-                NatureWater(b,x,-9.48f,z,x+3.4f+i*.39f,z+.12f+.025f*i,i%3==0?blue*.87f:pool*1.12f);
-            }
-
-            // Near wet escarpments reveal the water elevation while preserving the old safe routes.
-            for(int i=0;i<10;++i) {
-                float z=Mathf.Lerp(b.Min.z-1,z0+7,i/9f);
-                float width=4.4f+(i%3)*1.35f;
-                float s=(float)i;
-                var a=new Vector3(left-6.8f-width*.5f+Mathf.Sin(s*1.41f)*.72f,-5.6f,z);
-                var c=new Vector3(right+7.8f+width*.5f+Mathf.Sin(s*1.69f),-6.2f,z+1.45f);
-                b.Rock(a,new Vector3(width,8.4f+(i%3),8.9f),Color.Lerp(shale,flint,(i%4)*.19f),181+i);
-                b.Rock(c,new Vector3(width+1.8f,8.9f+(i%2),10.3f),shale,613+i);
-                if(i%2==0) {
-                    var baseP=a+new Vector3(-.2f,4.35f,.39f);
-                    for(int k=0;k<3;k++) NatureShroom(b,baseP+new Vector3((k-1)*.79f,.02f,k*.28f),.72f+k*.16f,root,k%2==0?grass:flint*1.52f);
-                }
-                if(i%2==1) NatureGrass(b,a+Vector3.up*4.1f,.92f,grass,i);
-            }
-
-            // Distinct islands carry giant stationary fungi rather than using interactable enemy models.
-            for(int i=0;i<7;++i) {
-                float turn=i*2.399963f, x=x0+Mathf.Sin(turn)*(10+i*5.8f), z=z0+16+i*9.1f;
-                var p=new Vector3(x,-8.7f+(i%3)*1.11f,z);
-                b.Rock(p,new Vector3(9.5f+i%3*2.1f,5.4f+(i%3),7.1f+i%4),shale,621+i);
-                b.Rock(p+new Vector3(.3f,2.2f,-.15f),new Vector3(8.1f+i%3*1.35f,1.08f,6.5f+i%4),moss,681+i);
-                var at=p+new Vector3(-1.5f,2.54f,.27f);
-                for(int j=0;j<4;j++) {
-                    float size=1.12f+(j%3)*.48f+(i%3)*.50f;
-                    NatureShroom(b,at+new Vector3(j*.99f,0,Mathf.Sin((i+j)*1.9f)*1.23f),size,root, j%3==0?new Color(.39f,.57f,.51f):new Color(.69f,.525f,.275f));
-                }
-                NatureGrass(b,at+new Vector3(-1.46f,0,.42f),1.2f,grass,i+16);
-                if(!b.Model("rock",at+new Vector3(3,0,1.4f),new Vector3(3.5f,1.8f,2.7f),i*29,flint))
-                    b.Rock(at+new Vector3(3,.71f,1.4f),new Vector3(3.5f,1.8f,2.7f),flint,721+i);
-            }
-
-
-            // The water cuts through sloping slate beds instead of running over a stack of boxes.
-            var face=new Vector3(x0+9,4,z0+47);
-            CaveBedding(b,face+new Vector3(-14,-1,7),new Vector3(20,24,16),shale,flint,14);
-            CaveBedding(b,face+new Vector3(5,1,10),new Vector3(25,27,16),shale,flint,6);
-            CaveBedding(b,face+new Vector3(17,-2,8),new Vector3(14,23,18),shale,flint,91);
-            CaveBedding(b,face+new Vector3(-14,-10,-1),new Vector3(17,9,20),abyss,shale,38);
-            CaveBedding(b,face+new Vector3(9,-8,-1),new Vector3(19,12,19),shale,moss*.70f,51);
-
-            var upper=face+new Vector3(-1,14.2f,3.5f);
-            var lower=face+new Vector3(2,-13.47f,-8.4f);
-            CaveSpill(b,upper,lower,5.95f,falls,foam,19);
-            CaveSpill(b,face+new Vector3(7,10.1f,2.6f),face+new Vector3(8.7f,-13.46f,-7.9f),1.85f,blue*1.16f,foam*.73f,31);
-            var remote=new Vector3(left-29,3.0f,z0+7);
-            CaveBedding(b,remote+Vector3.forward*8,new Vector3(23,31,25),abyss,shale,109);
-            CaveSpill(b,remote+new Vector3(-3,16,-7),remote+new Vector3(-1,-12.48f,-13),3.85f,falls*.73f,foam*.75f,7);
-
-            // Low shelves and boulder fields run into the lake; the route and walls remain where they were.
-            for(int j=0;j<9;++j){
-                float x=x0-44+10.5f*j;
-                var shore=new Vector3(x,-9.6f+Mathf.Sin(j*1.31f)*1.3f,z0+9f+Mathf.Sin(j*.94f)*3.9f);
-                CaveBedding(b,shore,new Vector3(9+Mathf.Sin(j)*2.5f,3.7f+(j%3)*.8f,7.6f+(j%4)*1.3f),
-                    abyss,Color.Lerp(shale,moss,.14f+(j%3)*.15f),143+j);
-            }
-
-            // Remains of a timber crossing lie below the playable ledge so they do not signal a false exit.
-            var bridgeFrom=new Vector3(x0-19,-4.4f,z0+20);
-            var bridgeTo=new Vector3(x0-8,-3.45f,z0+33);
-            NatureBridge(b,bridgeFrom,bridgeTo,new Color(.31f,.248f,.168f),root);
-            for(int j=0;j<4;j++) {
-                var at=Vector3.Lerp(bridgeFrom,bridgeTo,(j+.3f)/4f);
-                b.Tube(new Vector3(at.x,-9.45f,at.z),at,.25f,.18f,root,5);
-            }
-
-            // Continuous cavern ceiling above the distant overhangs, never over playable headroom.
-            for(int x=0;x<9;x++) for(int z=0;z<7;z++)
-            {
-                Vector3 Roof(int a,int d) {
-                    var tx=x0-144+a*32;
-                    var tz=Mathf.Lerp(b.Min.z-46,z0+195,d/7f);
-                    var y=32+17*Mathf.Sin(a*Mathf.PI/9)+5*Mathf.PerlinNoise(74+a*.45f,63+d*.6f);
-                    return new Vector3(tx,y,tz);
-                }
-                b.Quad(Roof(x,z),Roof(x+1,z),Roof(x+1,z+1),Roof(x,z+1),abyss*(.76f+.15f*Mathf.PerlinNoise(x*.3f,z*.4f)));
-            }
-            // Far mountains, overhangs and pillars stagger into the depth; gaps imply further cave chambers.
-            for(int j=0;j<12;++j) {
-                float x=x0+(j-5.7f)*17.1f, z=z0+78+(j%3)*18.4f;
-                float h=18+(j*7%19);
-                b.Rock(new Vector3(x,-2.8f+j%3,z),new Vector3(20+(j%3)*4.8f,h,15+(j%4)*5.4f),j%3==0?flint*.76f:abyss,980+j);
-                if(j%3!=1) {
-                    b.Rock(new Vector3(x+6,29+(j%3)*3,z-4),new Vector3(23,11+(j%4)*4,20),abyss,1030+j);
-                    b.Rock(new Vector3(x+6,43,z-3),new Vector3(24,28,24),abyss,2001+j);
-                    b.Tube(new Vector3(x+4,33,z-4),new Vector3(x-2,15+j%4,z-8),2.35f,.24f,shale,6);
-                }
-            }
-            for(int j=0;j<4;++j) {
-                float x=j%2==0?left-13-j*3:right+16+j*3;
-                float z=Mathf.Lerp(b.Min.z+2,z0+20,j*.32f);
-                var a=new Vector3(x,23f+j*1.8f,z);
-                b.Tube(a+new Vector3(-4,35,8),a,2.4f,1.65f,root*.78f,6);
-                b.Tube(a,a+new Vector3(3,-11,2),1.7f,.62f,root,6);
-                b.Tube(a+new Vector3(3,-11,2),a+new Vector3(9,-17,7),.63f,.14f,root,6);
-                b.Tube(a+new Vector3(1,-5,1),a+new Vector3(-2,-9,6),.44f,.10f,root,5);
-            }
-        }
 
 
         // A continuous geological outcrop, split into slanted beds with undercut silhouettes.
@@ -151,29 +29,6 @@ namespace Podz
             }
         }
 
-        static void CaveSpill(Backdrop b, Vector3 head, Vector3 pool, float width, Color water, Color white, int seed)
-        {
-            // The neighboring strips share edges. Large cascade, veil, then a low field of broken foam.
-            const int bands=9, steps=8;
-            Vector3 Sheet(int j,int k){
-                float u=(float)j/bands-.5f,t=(float)k/steps;
-                var at=Vector3.Lerp(head,pool,t);
-                at.x+=u*width*(.85f+.29f*t+.25f*t*t)+Mathf.Sin(t*5+seed)*.13f;
-                at.z+=Mathf.Sin(Mathf.PI*t)*1.85f+Mathf.Sin(j*1.3f+t*5+seed)*.16f;
-                return at;
-            }
-            for(int j=0;j<bands;j++)for(int k=0;k<steps;k++){
-                float s=.13f+.30f*Mathf.PerlinNoise(j*.45f+seed,k*.28f+20)+.16f*(k/(float)steps);
-                var ink=Color.Lerp(water,white,s);
-                b.WaterQuad(Sheet(j,k),Sheet(j,k+1),Sheet(j+1,k+1),Sheet(j+1,k),ink);
-            }
-            for(int j=0;j<19;j++){
-                float a=j*2.399963f+seed, r=.27f+j*.23f, l=width*(.045f+(j%4)*.118f);
-                var p=pool+new Vector3(Mathf.Cos(a)*r,.016f+(j%3)*.009f,Mathf.Sin(a)*r*.71f-.4f);
-                var q=p+new Vector3(l,0,.11f*Mathf.Sin(a));
-                b.WaterQuad(p,p+Vector3.forward*.18f,q+Vector3.forward*.075f,q,Color.Lerp(water,white,.22f+(j%4)*.11f));
-            }
-        }
 
         static void Ruins(Backdrop b)
         {
@@ -318,43 +173,7 @@ namespace Podz
         {
             b.Quad(a,c,d,e,tone); b.Quad(e,d,c,a,tone);
         }
-        static void NatureShroom(Backdrop b,Vector3 p,float scale,Color stem,Color cap)
-        {
-            if(b.Model("mushroom",p,new Vector3(scale,scale*1.45f,scale),48+scale*21,cap)) return;
-            var top=p+new Vector3(.135f*scale,scale*.73f,.12f*scale);
-            b.Tube(p,top,.105f*scale,.063f*scale,Color.Lerp(stem,cap,.36f),5);
-            b.Tube(top-Vector3.up*scale*.09f,top+Vector3.up*scale*.08f,.36f*scale,.57f*scale,cap*.79f,7);
-            b.Tube(top+Vector3.up*scale*.08f,top+Vector3.up*scale*.34f,.57f*scale,.12f*scale,cap,7);
-        }
-        static void NatureGrass(Backdrop b,Vector3 p,float s,Color c,int seed)
-        {
-            for(int i=0;i<8;++i){
-                float a=i*2.39996f+seed*.551f;
-                var dir=new Vector3(Mathf.Sin(a),0,Mathf.Cos(a)); var edge=Vector3.Cross(dir,Vector3.up);
-                var q=p+dir*(.16f+.07f*i)*s;
-                var tip=q+dir*(.19f+.055f*(i%4))*s+Vector3.up*(.22f+.091f*(i%3))*s;
-                NatureDouble(b,q-edge*.054f*s,q+edge*.055f*s,tip,q+dir*.047f,switchGrass(c,i));
-            }
-        }
-        static Color switchGrass(Color c,int i)=>Color.Lerp(c*.75f,c*1.18f,(i%3)*.43f);
 
-        static void NatureBridge(Backdrop b,Vector3 from,Vector3 to,Color beam,Color post)
-        {
-            var dir=(to-from); var flat=new Vector3(dir.x,0,dir.z).normalized; var side=Vector3.Cross(Vector3.up,flat);
-            float yaw=Mathf.Atan2(flat.x,flat.z)*Mathf.Rad2Deg;
-            for(int j=0;j<14;++j){
-                float t=(j+.5f)/14f;
-                var p=Vector3.Lerp(from,to,t)+Vector3.down*(.92f*Mathf.Sin(t*Mathf.PI));
-                if(j!=8 && j!=9) b.Block(p,new Vector3(2.74f+(j%3)*.14f,.15f,dir.magnitude/13.2f),j%2==0?beam:beam*.91f,yaw);
-                if(j%3!=0) continue;
-                for(int a=-1;a<=1;a+=2){
-                    var baseP=p+side*a*1.37f;
-                    b.Tube(baseP,baseP+Vector3.up*.99f,.077f,.055f,post,4);
-                    var next=Vector3.Lerp(from,to,Mathf.Min(1,t+.205f))+Vector3.down*(.92f*Mathf.Sin(Mathf.Min(1,t+.205f)*Mathf.PI));
-                    if(j<12 && j!=6) b.Tube(baseP+Vector3.up*.8f,next+side*a*1.37f+Vector3.up*.78f,.034f,.034f,post,4);
-                }
-            }
-        }
         static void NatureStoneSpan(Backdrop b,Vector3 from,Vector3 to,Color stone,Color cap)
         {
             var dir=Vector3.ProjectOnPlane(to-from,Vector3.up); float yaw=Mathf.Atan2(dir.x,dir.z)*Mathf.Rad2Deg;

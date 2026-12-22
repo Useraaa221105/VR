@@ -66,7 +66,7 @@ namespace Podz
 
         void BuildVisual()
         {
-            // ЗАДАЧА / ОБУЧЕНИЕ — сверху по центру, одной строкой, на тёмной подложке (размеры — по краям экрана, см. LayoutObjective)
+            // ЗАДАЧА / ОБУЧЕНИЕ — нижняя полоса, размеры вычисляет LayoutObjective.
             _objBg = Prim.Quad("ObjectiveBg", transform, new Vector3(0, 0.6f, HudPanel.Z + 0.01f), new Vector2(1.2f, HudPanel.TopStrip), new Color(0, 0, 0, 0.7f));
             _objBg.sortingOrder = 1; Prim.Hud(_objBg); Prim.SetOverlayColor(_objBg, new Color(0, 0, 0, 1f));
             _objective = Prim.Text(transform, new Vector3(0, 0.6f, HudPanel.Z), "", ObjH, new Color(1f, 0.9f, 0.55f), TextAnchor.MiddleCenter);
@@ -125,7 +125,7 @@ namespace Podz
 
         static readonly Dictionary<MonsterKind, string> HowShort = new Dictionary<MonsterKind, string>
         {
-            { MonsterKind.Slime, "ударь лопаткой плашмя сверху, затем повтори удар, пока слайм оглушён (на ПК — ЛКМ)" },
+            { MonsterKind.Slime, "оглуши лопаткой плашмя сверху, затем разрежь ребром сверху (на ПК — ЛКМ, затем ПКМ)" },
             { MonsterKind.Mushroom, $"присядь ({Tools.CrouchKey}), подкрадись или загони в угол — ЛКМ сачком сверху" },
             { MonsterKind.Mandrake, "E — схватить листья, ПКМ тесаком — срезать, E — вытянуть корень" },
             { MonsterKind.Basilisk, "не смотри в глаза; жди клевка, шагни вбок, ЛКМ по шее ×2, затем E" },
@@ -138,7 +138,7 @@ namespace Podz
             if (!ControlHints.XR) return HowShort[k];
             switch (k)
             {
-                case MonsterKind.Slime: return "дважды ударь лопаткой сверху плашмя";
+                case MonsterKind.Slime: return "оглуши плашмя, разрежь ребром сверху";
                 case MonsterKind.Mushroom: return "накрой уставший гриб обручем сверху";
                 case MonsterKind.Mandrake: return "держи листья, срежь основание, схвати корень";
                 case MonsterKind.Basilisk: return "уйди от клевка, дважды руби шею, схвати голову";
@@ -372,32 +372,34 @@ namespace Podz
             Idle();
         }
 
-        string _objFor = ""; float _objAspect;
-        Vector2 _objVrBounds;
-        /// <summary>Строка задачи: по центру сверху, ОДНОЙ строкой. Не влезает — шрифт уменьшается до 80%, дальше обрезается «…».</summary>
+        string _objFor = "";
+        Vector2 _objectiveExtent;
+        /// <summary>Постоянная строка обучения внизу; она не исчезает по таймеру.</summary>
         void LayoutObjective()
         {
-            float aspect = P.Cam != null ? P.Cam.aspect : 1.78f;
-            // The first six instructions cover movement and hunting. Leave the kitchen steps unchanged.
-            bool vrHunt = ControlHints.XR && Tutorial.Active && Tutorial.Step < 6;
-            var vrBounds = vrHunt
-                ? new Vector2(Mathf.Min(HudPanel.HalfW, .86f), Mathf.Min(HudPanel.HalfH, .65f))
-                : Vector2.zero;
-            if (_objFor == Objective && Mathf.Abs(_objAspect - aspect) < 0.01f && _objVrBounds == vrBounds) return;
-            _objFor = Objective; _objAspect = aspect; _objVrBounds = vrBounds;
-            float hw = vrHunt ? vrBounds.x : HudPanel.HalfW, hh = vrHunt ? vrBounds.y : HudPanel.HalfH;
-            float maxW = 2f * hw - 2f * HudPanel.Margin - 0.04f;
-            float y = hh - HudPanel.Margin - HudPanel.TopStrip * 0.5f;
-            _objective.characterSize = ObjH * 10f / 64f;
-            string t = Objective.Replace('\n', ' ');
-            _objective.text = t;
-            float w = HudPanel.TextWidth(_objective);
-            if (w > maxW) { _objective.characterSize *= Mathf.Max(0.8f, maxW / w); w = HudPanel.TextWidth(_objective); }
-            while (w > maxW && t.Length > 10) { t = t.Substring(0, t.Length - 2).TrimEnd() + "…"; _objective.text = t; w = HudPanel.TextWidth(_objective); }
+            var extent = HudBottom.Extent;
+            if (_objFor == Objective && _objectiveExtent == extent) return;
+            _objFor = Objective;
+            _objectiveExtent = extent;
+            string text = Objective.Replace('\n', ' ');
+            _objective.text = text;
+            float font = ControlHints.XR ? .036f : .034f;
+            _objective.characterSize = font * 10f / 64f;
+            float width = HudBottom.Width(extent, ControlHints.XR ? 1.47f : 1.72f);
+            if (HudPanel.TextWidth(_objective) > width * 1.38f)
+            {
+                int mid = text.Length / 2;
+                int a = text.LastIndexOf(' ', mid), b = text.IndexOf(' ', mid);
+                int cut = b > 0 && (a < 0 || b - mid < mid - a) ? b : a;
+                if (cut > 0) _objective.text = text.Substring(0, cut) + "\n" + text.Substring(cut + 1);
+            }
+            var size = HudBottom.Fit(_objective, extent, width, font);
+            float y = HudBottom.Y(extent, HudBottom.TaskInset);
             _objective.transform.localPosition = new Vector3(0, y, HudPanel.Z);
-            _objBg.transform.localScale = new Vector3(Mathf.Min(maxW + 0.04f, w + 0.06f), HudPanel.TopStrip, 1f);
-            _objBg.transform.localPosition = new Vector3(0, y, HudPanel.Z + 0.01f);
-            ObjectiveArea = new Rect(-_objBg.transform.localScale.x * 0.5f, y + HudPanel.TopStrip * 0.5f, _objBg.transform.localScale.x, HudPanel.TopStrip);
+            _objBg.transform.localScale = new Vector3(size.x, size.y, 1f);
+            _objBg.transform.localPosition = new Vector3(0, y, HudPanel.Z + .01f);
+            Prim.SetOverlayColor(_objBg, HudPanel.HudTint);
+            ObjectiveArea = new Rect(-size.x * .5f, y + size.y * .5f, size.x, size.y);
         }
 
         static string Wrap(string s, int width)
@@ -597,7 +599,7 @@ namespace Podz
             "Иди к двери «Подвал» на юге и нажми «−1» (E)",
             "Возьми лопатку — клавиша 1 (охотятся только в подземелье)",
             "Найди слайма — открой бестиарий кнопкой B",
-            "Добудь слайма: ударь лопаткой плашмя сверху (ЛКМ), затем повтори удар",
+            "Добудь слайма: оглуши плашмя сверху (ЛКМ), затем разрежь ребром (ПКМ)",
             "Вернись в таверну через портал «В таверну»",
             "Кувшин (E) → левый кран «Вода» (E) → котёл (E)",
             "Свари похлёбку. Соль справа от гриля: E взять, E над котлом, Q вернуть",
@@ -612,7 +614,7 @@ namespace Podz
             "У двери «Подвал» нажми «−1» указательным курком",
             "У левого бедра возьми лопатку кнопкой Grip",
             "Найди слайма. Y открывает бестиарий",
-            "Ударь сверху плашмя. Повтори удар, пока слайм оглушён",
+            "Ударь сверху плашмя. Пока слайм оглушён, разрежь ребром сверху",
             "Вернись в таверну через портал",
             "Возьми кувшин (Grip), наполни под краном «Вода» и наклони над котлом",
             "Свари похлёбку. Возьми соль справа от гриля (Grip) и наклони над котлом",
@@ -633,7 +635,7 @@ namespace Podz
             _start = PlayerRig.I != null ? PlayerRig.I.Feet : Vector3.zero;
             _coins0 = Wallet.Coins;
             _earnedSlimeJelly = false;
-            if (Active) Hints.Show("Добро пожаловать в «Подземелье вкусностей»! Задача — сверху слева.", HintPri.Tutorial, 5f);
+            if (Active) Hints.Show("Добро пожаловать в «Подземелье вкусностей»! Задача — внизу экрана.", HintPri.Tutorial, 5f);
         }
 
         public void Restart() { PlayerPrefs.DeleteKey(Key); Begin(); Active = true; }

@@ -44,6 +44,8 @@ namespace Podz
         [SerializeField] Renderer _back;
         bool _shown = true;
         bool? _dungeon;
+        bool _lastXr;
+        float _layoutWidth, _layoutHeight;
         const float Size = 0.13f, Step = 0.15f;
 
         PlayerRig P => PlayerRig.I;
@@ -67,10 +69,24 @@ namespace Podz
             if (_slots.Count > 0)
             {
                 SavedDungeonAssets.RestoreText(gameObject, true);
+                Prim.SetOverlayColor(_back, HudPanel.HudTint);
+                foreach (var slot in _slots)
+                {
+                    if (slot.Elixir || slot.Root == null) continue;
+                    int legacyCount = slot.Icon.Count;
+                    if (!DrawApprovedIcon(slot, slot.T)) continue;
+                    for (int i = 0; i < legacyCount; i++)
+                    {
+                        var old = slot.Icon[i];
+                        if (old != null && old.transform.IsChildOf(slot.Root)) old.enabled = false;
+                    }
+                    slot.Icon.RemoveRange(0, legacyCount);
+                    slot.IconCol.RemoveRange(0, Mathf.Min(legacyCount, slot.IconCol.Count - 1));
+                }
                 return;
             }
             _back = Prim.Quad("HotbarBack", _root, new Vector3(0, 0, 0.004f), new Vector2(Size + 0.04f, Step * 5 + 0.03f), new Color(0, 0, 0, 0.85f));
-            _back.sortingOrder = 8; Prim.Hud(_back); Prim.SetOverlayColor(_back, new Color(0, 0, 0, 0.85f));
+            _back.sortingOrder = 8; Prim.Hud(_back); Prim.SetOverlayColor(_back, HudPanel.HudTint);
             for (int i = 0; i < Order.Length; i++) MakeSlot(Order[i], false);
             MakeSlot(ToolType.Spatula, true); // пункт 5: слот «6 — эликсир ×N» (только в подземелье)
         }
@@ -95,16 +111,17 @@ namespace Podz
             }
         }
 
-        /// <summary>Разложить видимые слоты столбиком у правого края под строкой задачи.</summary>
+        /// <summary>Компактный столбик в безопасной правой части кадра, без клавиш ПК в VR.</summary>
         void Layout(bool dungeon)
         {
             var set = dungeon ? DungeonSet : KitchenSet;
-            float x = HudPanel.HalfW - HudPanel.Margin - (Size + 0.04f) * 0.5f;
-            float top = HudPanel.HalfH - HudPanel.Margin - HudPanel.TopStrip - 0.01f;
-            int k = 0, n = 0;
-            foreach (var s0 in _slots) if (s0.Elixir ? dungeon : System.Array.IndexOf(set, s0.T) >= 0) n++;
-            // 6 слотов (с эликсиром) — чуть компактнее, чтобы столбик не опускался к низу экрана
-            float step = n > 5 ? 0.125f : Step, sc = step / Step;
+            bool xr = ControlHints.XR;
+            float hw = _layoutWidth = HudPanel.SafeHudHalfW, hh = _layoutHeight = HudPanel.SafeHudHalfH;
+            float sc = Mathf.Min(xr ? .68f : .71f, 2f * hh / 1.24f);
+            float width = (Size + .04f) * sc, step = Step * sc;
+            float x = hw - HudPanel.Margin - width * .5f;
+            float top = hh - HudPanel.Margin;
+            int k = 0;
             var names = new System.Text.StringBuilder();
             // пункт 7: цифры — по текущему месту, столбик сверху вниз по возрастанию номера
             var sorted = new List<Slot>(_slots);
@@ -115,24 +132,29 @@ namespace Podz
                 s.Root.gameObject.SetActive(s.Visible && _shown);
                 if (!s.Visible) continue;
                 s.Num.text = s.Elixir ? ElixirKey : Tools.Key(s.T);
+                s.Num.gameObject.SetActive(!xr);
                 s.Root.localScale = Vector3.one * sc;
+                s.Note.gameObject.SetActive(!xr);
+                s.NoteBg.gameObject.SetActive(!xr && !string.IsNullOrEmpty(s.Note.text));
                 s.Root.localPosition = new Vector3(x, top - 0.015f * sc - Size * sc * 0.5f - k * step, 0);
                 names.Append(s.Elixir ? ElixirKey : Tools.Key(s.T)).Append(' ');
                 k++;
             }
-            _back.transform.localScale = new Vector3(Size + 0.04f, step * k + 0.012f, 1f);
-            _back.transform.localPosition = new Vector3(x, top - (step * k + 0.012f) * 0.5f, 0.004f);
-            LeftEdge = x - (Size + 0.04f) * 0.5f;
-            Area = new Rect(LeftEdge, top, Size + 0.04f, step * k + 0.012f);
+            float height = step * k + .012f * sc;
+            _back.transform.localScale = new Vector3(width, height, 1f);
+            _back.transform.localPosition = new Vector3(x, top - height * .5f, .004f);
+            LeftEdge = x - width * .5f;
+            Area = new Rect(LeftEdge, top, width, height);
             ShownText = names.ToString().TrimEnd();
         }
 
         // ---------- иконки из плоских фигур ----------
-        void Q(Slot s, float x, float y, float w, float h, float rot, Color c)
+        Renderer Q(Slot s, float x, float y, float w, float h, float rot, Color c)
         {
             var r = Prim.Quad("Ico", s.Root, new Vector3(x, y + 0.014f, 0.001f), new Vector2(w, h), c);
             r.transform.localRotation = Quaternion.Euler(0, 0, rot);
             r.sortingOrder = 11; Prim.Hud(r); s.Icon.Add(r); s.IconCol.Add(c);
+            return r;
         }
         void D(Slot s, float x, float y, float d, Color c, int order = 11)
         {
@@ -151,17 +173,71 @@ namespace Podz
             s.Icon.Add(r); s.IconCol.Add(c);
         }
 
+        static readonly string[] ApprovedIconKeys =
+        {
+            "T01_Spatula", "T02_Net", "T03_Cleaver", "T04_Hammer", "T05_Shield"
+        };
+        readonly Texture2D[] _approvedIcons = new Texture2D[5];
+        readonly bool[] _approvedIconLoaded = new bool[5];
+
+        bool DrawApprovedIcon(Slot s, ToolType t)
+        {
+            int index = (int)t;
+            if ((uint)index >= (uint)ApprovedIconKeys.Length) return false;
+            if (!_approvedIconLoaded[index])
+            {
+                _approvedIcons[index] = Resources.Load<Texture2D>("ApprovedToolIcons/" + ApprovedIconKeys[index] + "_Icon");
+                _approvedIconLoaded[index] = true;
+            }
+            var texture = _approvedIcons[index];
+            if (texture == null) return false;
+            var renderer = Q(s, 0, 0, .073f, .073f, 0, Color.white);
+            var properties = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(properties);
+            properties.SetTexture("_MainTex", texture);
+            renderer.SetPropertyBlock(properties);
+            return true;
+        }
+
         void DrawIcon(Slot s, ToolType t, Color c)
         {
+            if (DrawApprovedIcon(s, t)) return;
             var wood = new Color(0.65f, 0.42f, 0.22f);
             var dark = new Color(0.08f, 0.07f, 0.06f, 1f);
             switch (t)
             {
-                case ToolType.Spatula: Q(s, -0.018f, -0.018f, 0.012f, 0.06f, 45, wood); Q(s, 0.014f, 0.014f, 0.042f, 0.036f, 45, c); break;
-                case ToolType.Net: Q(s, -0.022f, -0.022f, 0.01f, 0.06f, 45, wood); D(s, 0.012f, 0.012f, 0.05f, c); D(s, 0.012f, 0.012f, 0.034f, new Color(0.5f, 0.7f, 0.85f, 1f), 12); break;
-                case ToolType.Cleaver: Q(s, -0.026f, -0.012f, 0.03f, 0.012f, 0, wood); Q(s, 0.012f, 0f, 0.048f, 0.036f, 0, new Color(0.8f, 0.82f, 0.86f)); Q(s, 0.012f, -0.02f, 0.048f, 0.008f, 0, c); break;
-                case ToolType.Hammer: Q(s, 0, -0.015f, 0.012f, 0.05f, 0, wood); Q(s, 0, 0.018f, 0.06f, 0.026f, 0, c); break;
-                case ToolType.Shield: D(s, 0, 0.002f, 0.064f, new Color(0.55f, 0.35f, 0.15f)); D(s, 0, 0.002f, 0.052f, c, 12); break;
+                case ToolType.Spatula:
+                    Q(s, -.018f, -.018f, .013f, .045f, -39, wood);
+                    Q(s, .013f, .016f, .045f, .034f, -28, new Color(.73f, .74f, .72f));
+                    for (int j = -1; j <= 1; j++) Q(s, .014f + j * .010f, .017f + j * .003f, .003f, .019f, -28, dark);
+                    break;
+                case ToolType.Net:
+                    Q(s, -.019f, -.021f, .009f, .052f, -34, wood);
+                    D(s, .012f, .013f, .056f, new Color(.82f, .65f, .39f));
+                    D(s, .012f, .013f, .044f, dark, 12);
+                    for (int j = -1; j <= 1; j++)
+                    {
+                        Q(s, .011f + j*.010f, .012f, .002f, .032f, 35, c).sortingOrder = 13;
+                        Q(s, .011f + j*.010f, .012f, .002f, .032f, -35, c).sortingOrder = 13;
+                    }
+                    break;
+                case ToolType.Cleaver:
+                    Q(s, -.027f, -.01f, .030f, .011f, 0, wood);
+                    Q(s, .012f, .005f, .046f, .033f, 0, new Color(.44f, .46f, .45f));
+                    Q(s, .013f, -.012f, .048f, .008f, 0, new Color(.85f, .84f, .78f));
+                    break;
+                case ToolType.Hammer:
+                    Q(s, -.003f, -.014f, .014f, .046f, -8, wood);
+                    Q(s, .003f, .017f, .059f, .027f, -8, new Color(.68f, .45f, .24f));
+                    Q(s, -.016f, .014f, .006f, .032f, -8, c);
+                    Q(s, .023f, .020f, .006f, .032f, -8, c);
+                    break;
+                case ToolType.Shield:
+                    Q(s, -.030f, .008f, .015f, .017f, -25, wood);
+                    Q(s, .030f, .008f, .015f, .017f, 25, wood);
+                    D(s, 0, .002f, .063f, new Color(.61f, .54f, .41f));
+                    D(s, 0, .002f, .052f, new Color(.29f, .30f, .30f), 12);
+                    break;
                 case ToolType.Knife: Q(s, -0.02f, -0.02f, 0.01f, 0.03f, 45, wood); Q(s, 0.01f, 0.01f, 0.012f, 0.05f, 45, c); break;
                 default: Q(s, -0.012f, 0.008f, 0.01f, 0.055f, 30, wood); D(s, 0.012f, -0.018f, 0.032f, c); break;
             }
@@ -184,12 +260,16 @@ namespace Podz
         {
             if (P == null || _root == null) return;
             ToolRules.Tick(P);
-            bool show = !P.IsXR && !HudPanel.ModalOpen;
+            bool xr = P.IsXR, show = !HudPanel.ModalOpen;
             bool dungeon = DungeonManager.I != null && DungeonManager.I.InDungeon;
             if (_shown != show) { _shown = show; _back.gameObject.SetActive(show); _dungeon = null; }
-            if (_dungeon != dungeon || Time.frameCount % 30 == 0) { _dungeon = dungeon; Layout(dungeon); }
+            if (_dungeon != dungeon || _lastXr != xr || !Mathf.Approximately(_layoutWidth, HudPanel.SafeHudHalfW) ||
+                !Mathf.Approximately(_layoutHeight, HudPanel.SafeHudHalfH))
+            {
+                _dungeon = dungeon; _lastXr = xr; Layout(dungeon);
+            }
             ToolType? sel = P.Right.HeldTool != null ? P.Right.HeldTool.Type : (ToolType?)null;
-            bool shieldUp = P.Left.HeldTool != null && P.Left.HeldTool.Type == ToolType.Shield;
+            ToolType? left = P.Left.HeldTool != null ? P.Left.HeldTool.Type : (ToolType?)null;
             Selected = sel;
             int avail = 0;
             var sb = _stateTextBuilder;
@@ -199,7 +279,7 @@ namespace Podz
                 if (s.Elixir) { UpdateElixir(s); continue; }
                 bool on = Available(s.T, out var note);
                 if (on && s.Visible) avail++;
-                bool isSel = sel == s.T || (s.T == ToolType.Shield && shieldUp);
+                bool isSel = sel == s.T || (left == s.T && (xr || s.T == ToolType.Shield));
                 sb.Append(Tools.Key(s.T)).Append(isSel ? "*" : on ? "+" : "-").Append(' ');
                 if (s.LastOn == on && s.LastSel == isSel && s.Note.text == note) continue;
                 s.LastOn = on; s.LastSel = isSel;
@@ -211,17 +291,15 @@ namespace Podz
                 s.Num.color = isSel ? new Color(1f, 0.95f, 0.5f) : new Color(1, 1, 1, on ? 0.95f : 0.45f);
                 s.Name.color = new Color(1, 1, 1, isSel ? 1f : on ? 0.8f : 0.4f);
                 s.Note.text = note;
-                s.NoteBg.gameObject.SetActive(!string.IsNullOrEmpty(note));
+                s.NoteBg.gameObject.SetActive(!xr && !string.IsNullOrEmpty(note));
                 if (!string.IsNullOrEmpty(note))
                 {
                     float w = HudPanel.TextWidth(s.Note) + 0.02f;
                     s.NoteBg.transform.localScale = new Vector3(w, 0.045f, 1f);
                     s.NoteBg.transform.localPosition = new Vector3(-Size * 0.5f - 0.012f - w * 0.5f + 0.01f, 0, 0.002f);
                 }
-                // выбранный — крупнее (рамка белая) и чуть выдвинут влево, к центру экрана
-                s.Root.localScale = Vector3.one * (isSel ? 1.18f : 1f);
+                // The selected tool changes its rim and colour, never its position or size.
             }
-            foreach (var s in _slots) if (s.Visible) { var p = s.Root.localPosition; float bx = HudPanel.HalfW - HudPanel.Margin - (Size + 0.04f) * 0.5f; s.Root.localPosition = new Vector3(bx - (s.LastSel ? 0.012f : 0f), p.y, 0); }
             AvailableCount = avail;
             PublishStateText(sb);
         }
@@ -261,7 +339,6 @@ namespace Podz
             s.Name.text = "×" + Elixirs.Count;
             s.Name.color = on ? new Color(1f, 0.8f, 0.9f) : new Color(1, 1, 1, 0.4f);
             s.Note.text = ""; s.NoteBg.gameObject.SetActive(false);
-            s.Root.localScale = Vector3.one * (isSel ? 1.18f : 1f);
         }
 
         void OnDestroy() { if (I == this) I = null; }

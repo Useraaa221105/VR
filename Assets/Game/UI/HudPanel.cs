@@ -4,12 +4,9 @@ using UnityEngine;
 namespace Podz
 {
     /// <summary>
-    /// Экранный HUD для ПК (камера): общая разметка экрана — чтобы надписи никогда не налезали друг на друга.
-    ///   верх по центру — строка ЗАДАЧА/ОБУЧЕНИЕ (одна строка, Guide);
-    ///   слева сверху — крупная полоска HP с цифрами (зелёная → жёлтая → красная), под ней монеты и маленькой строкой место (этаж/комната);
-    ///   справа сверху — панель инструментов (Hotbar, вертикально);
-    ///   середина — плашки добычи (Banner) и подсказка (Hints) чуть ниже центра; низ экрана свободен.
-    /// Все тексты — на тёмной подложке. Размеры считаются от поля зрения и пропорций окна (ноутбук 16:9, 16:10, 4:3).
+    /// Экранный HUD: компактные показатели слева, инструменты справа, подсказки у нижнего края.
+    /// Размеры относятся к плоскости камеры; во время XR используются более узкие безопасные границы.
+    /// Центр игрового обзора остаётся свободен, а модальные экраны сохраняют приоритет.
     /// </summary>
     public class HudPanel : MonoBehaviour
     {
@@ -19,6 +16,54 @@ namespace Podz
         public const float TopStrip = 0.085f; // высота строки задачи сверху
         public const float PanelW = 0.62f;
         public const float HpFont = 0.046f;
+        public static readonly Color HudTint = new Color(.027f, .022f, .02f, .88f);
+        public static float SafeHudHalfW => ComfortExtent.x;
+        public static float SafeHudHalfH => ComfortExtent.y;
+
+        static Camera _extentCamera;
+        static Vector2 _stereoExtent;
+        static float _nextExtent;
+        static Vector2 ComfortExtent
+        {
+            get
+            {
+                var extent = new Vector2(HalfW, HalfH);
+                if (!ControlHints.XR) return extent;
+                extent = Vector2.Min(extent, new Vector2(.79f, .57f));
+                var camera = PlayerRig.I?.Cam;
+                // The virtual rig has one render view. Only a live stereo camera is queried per eye.
+                if (camera == null || !camera.stereoEnabled) return extent;
+                if (_extentCamera != camera || Time.unscaledTime >= _nextExtent)
+                {
+                    _extentCamera = camera;
+                    _nextExtent = Time.unscaledTime + .25f;
+                    var left = EyeExtent(camera, Camera.MonoOrStereoscopicEye.Left);
+                    var right = EyeExtent(camera, Camera.MonoOrStereoscopicEye.Right);
+                    _stereoExtent = Vector2.Min(left, right);
+                }
+                // Clamp to the common symmetric field, not the wider outer edge of either eye.
+                if (_stereoExtent.x > .25f && _stereoExtent.y > .25f)
+                    extent = Vector2.Min(extent, _stereoExtent);
+                return extent;
+            }
+        }
+
+        static Vector2 EyeExtent(Camera camera, Camera.MonoOrStereoscopicEye eye)
+        {
+            var left = AtHudPlane(camera, eye, .08f, .50f);
+            var right = AtHudPlane(camera, eye, .92f, .50f);
+            var bottom = AtHudPlane(camera, eye, .50f, .08f);
+            var top = AtHudPlane(camera, eye, .50f, .92f);
+            return new Vector2(Mathf.Min(-left.x, right.x), Mathf.Min(-bottom.y, top.y));
+        }
+
+        static Vector3 AtHudPlane(Camera camera, Camera.MonoOrStereoscopicEye eye, float x, float y)
+        {
+            var ray = camera.ViewportPointToRay(new Vector3(x, y, 0), eye);
+            var origin = camera.transform.InverseTransformPoint(ray.origin);
+            var dir = camera.transform.InverseTransformDirection(ray.direction);
+            return dir.z > .001f ? origin + dir * ((Z - origin.z) / dir.z) : Vector3.zero;
+        }
         /// <summary>Открыт большой экран (карточка монстра, витрина ледника) — второстепенный HUD прячется.</summary>
         public static bool ModalOpen => TavernMerchantMenu.IsOpen || DebugOverlay.VrMenuOpen || DebugOverlay.DesktopMenuOpen || BestiaryCard.Open || FridgeScreen.IsOpen || HuntIntro.Open || DungeonSettings.Open || BackpackView.Open || RecipeCardHud.Open || DragonAdventure.I?.DeathOpen == true;
 
@@ -59,7 +104,11 @@ namespace Podz
             transform.localRotation = Quaternion.identity;
             if (_root == null) Build();
             else SavedDungeonAssets.RestoreText(gameObject, true);
+            Prim.SetOverlayColor(_bg, HudTint);
             Layout();
+#if UNITY_EDITOR
+            if (Application.isPlaying) QueueGameViewPresentation();
+#endif
         }
 
         void Build()
@@ -111,14 +160,9 @@ namespace Podz
 
         void Layout()
         {
-            float scale = ControlHints.XR ? .78f : 1f;
+            float scale = (ControlHints.XR ? .74f : .69f) * Mathf.Min(1f, 2f * SafeHudHalfW / .95f);
             _root.localScale = Vector3.one * scale;
-            float x = -HalfW + Margin, y = HalfH - Margin - TopStrip - .01f;
-            if (ControlHints.XR)
-            {
-                x = -Mathf.Min(HalfW - .08f, .8f);
-                y = Mathf.Min(y - .08f, .46f);
-            }
+            float x = -SafeHudHalfW + Margin, y = SafeHudHalfH - Margin;
             _root.localPosition = new Vector3(x, y, 0);
             Area = new Rect(x, y, PanelW * scale, .25f * scale);
         }
@@ -178,7 +222,7 @@ namespace Podz
             var dm = DungeonManager.I;
             string place;
             if (dm != null && dm.InDungeon) place = $"Этаж −{dm.Level} · рюкзак {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
-            else place = Kitchen.I != null && Kitchen.I.InKitchen(P.Feet) ? "Таверна · кухня" : "Таверна «Подземелье вкусностей»";
+            else place = $"Таверна · рюкзак {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
             if (Guide.God) place += " · бессмертие";
             // место не шире панели: длинное — уменьшаем шрифт, потом обрезаем
             if (_place.text != place)
@@ -190,6 +234,49 @@ namespace Podz
                 while (TextWidth(_place) > PanelW - 0.04f && _place.text.Length > 8) _place.text = _place.text.Substring(0, _place.text.Length - 2) + "…";
             }
         }
+
+#if UNITY_EDITOR
+        static double _gameViewPresentationUntil, _nextGameViewUpdate;
+
+        static void QueueGameViewPresentation()
+        {
+            // Game View can be recreated by Play Focused after the scene has already built its HUD.
+            _gameViewPresentationUntil = UnityEditor.EditorApplication.timeSinceStartup + 4;
+            _nextGameViewUpdate = 0;
+            UnityEditor.EditorApplication.update -= HideGameViewGizmos;
+            UnityEditor.EditorApplication.update += HideGameViewGizmos;
+        }
+
+        static void HideGameViewGizmos()
+        {
+            double now = UnityEditor.EditorApplication.timeSinceStartup;
+            if (!UnityEditor.EditorApplication.isPlaying || now > _gameViewPresentationUntil)
+            {
+                UnityEditor.EditorApplication.update -= HideGameViewGizmos;
+                return;
+            }
+            if (now < _nextGameViewUpdate ||
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene().path != "Assets/Game/Scenes/Main.unity") return;
+            _nextGameViewUpdate = now + .25;
+            // Only editor markers in the played view: never turn off the sources, lights or collision components.
+            var type = typeof(UnityEditor.EditorWindow).Assembly.GetType("UnityEditor.GameView");
+            var property = type?.GetProperty("showGizmos", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+            if (property == null || !property.CanWrite) return;
+            // GameView reapplies its toolbar flag to showGizmos on every repaint.
+            var toolbarFlag = type.GetField("m_Gizmos", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic);
+            foreach (var view in Resources.FindObjectsOfTypeAll(type))
+            {
+                bool visible = property.GetValue(view) is bool on && on;
+                bool toolbarVisible = toolbarFlag?.GetValue(view) is bool enabled && enabled;
+                if (!visible && !toolbarVisible) continue;
+                if (toolbarFlag?.FieldType == typeof(bool)) toolbarFlag.SetValue(view, false);
+                property.SetValue(view, false);
+                if (view is UnityEditor.EditorWindow window) window.Repaint();
+            }
+        }
+#endif
 
         void OnDestroy() { if (I == this) I = null; }
     }

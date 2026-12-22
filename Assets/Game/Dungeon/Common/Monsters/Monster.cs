@@ -273,6 +273,7 @@ namespace Podz
             State = s;
             StateTime = 0f;
             OnStateChanged(from, s);
+            MonsterSpatialCue.StateChanged(Kind, from, s, Center);
         }
 
         /// <summary>Вызывается при каждой смене состояния (наследник может вернуть то, что включал/выключал).</summary>
@@ -600,13 +601,14 @@ namespace Podz
         }
 
         // ---------- результат охоты ----------
-        protected void Capture(ItemId loot, int count = 1)
+        protected void Capture(ItemId loot, int count = 1, System.Func<DungeonLoot, bool> presentation = null)
         {
             if (Dead) return;
-            DungeonLoot.Create(loot, count, Dungeon != null ? Dungeon.WorldRoot : null, new Vector3(Center.x, Mathf.Max(transform.position.y, DungeonManager.Origin.y) + .12f, Center.z));
+            var drop = DungeonLoot.Create(loot, count, Dungeon != null ? Dungeon.WorldRoot : null, new Vector3(Center.x, Mathf.Max(transform.position.y, DungeonManager.Origin.y) + .12f, Center.z));
+            bool shown = presentation != null && presentation(drop);
             Banner.Captured(Kind, loot, count);
-            FX.Sparkle(Center, new Color(.9f,.8f,.3f));
-            CaptureVanish = FX.Vanish(Center, Mathf.Max(0.5f, Height), _colors.Count > 0 ? _colors[0] : Color.white); // монстр исчезает в облачке
+            if (!shown) FX.Sparkle(Center, new Color(.9f,.8f,.3f));
+            if (!shown) CaptureVanish = FX.Vanish(Center, Mathf.Max(0.5f, Height), _colors.Count > 0 ? _colors[0] : Color.white); // монстр исчезает в облачке
             Sfx.Play(SfxId.Capture, Center, 0.4f);
             CapturedTotal++; LastCapturedName = name; LastCapturedPos = Center;
             Die(DeathReason.Captured);

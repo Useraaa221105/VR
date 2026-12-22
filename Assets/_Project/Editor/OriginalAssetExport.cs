@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
-using Object = UnityEngine.Object;
 
 namespace Podz.EditorTools
 {
@@ -14,7 +12,6 @@ namespace Podz.EditorTools
     public static class OriginalAssetExport
     {
         const string Configs = "Assets/_Project/Configs/Original";
-        const string Scenes = "Assets/_Project/Scenes/Original";
 
         [MenuItem("Podz/Перенос/Сохранить оригинальные модели и блоки")]
         public static void Export()
@@ -37,11 +34,9 @@ namespace Podz.EditorTools
                     recipe.Monster = species;
                     if (recipe.LastPrefab == null) MonsterModelRecipeEditor.Generate(recipe);
                 }, failures);
-            for (int floor = 1; floor <= 4; floor++)
-            {
-                int number = floor;
+            // Fortress uses its live RuntimeAssets catalog; do not regenerate the retired review blocks.
+            foreach (int number in new[] { 1, 2, 4 })
                 Try(() => ExportFloor(number, failures), failures);
-            }
             foreach (var (kind, floor) in Variants)
                 Try(() =>
                 {
@@ -72,44 +67,6 @@ namespace Podz.EditorTools
             ExportBlocks(config, plan, false, plan.Rooms.Count, failures);
             ExportBlocks(config, plan, true, plan.Edges.Count, failures);
             EditorUtility.SetDirty(config);
-
-            if (!Enumerable.Range(0, plan.Rooms.Count).All(i => Find(config, plan.Key(false, i)) != null) ||
-                !Enumerable.Range(0, plan.Edges.Count).All(i => Find(config, plan.Key(true, i)) != null))
-                return;
-
-            DungeonPrefabCatalogEditor.Folder(Scenes);
-            string path = $"{Scenes}/Floor_{floor}_Review.unity";
-            if (File.Exists(path)) return;
-            var activeScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-            if (string.IsNullOrEmpty(activeScene.path))
-            {
-                Debug.LogWarning("Блоки сохранены. Откройте сохранённую сцену, чтобы создать обзорную раскладку.");
-                return;
-            }
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            try
-            {
-                var root = new GameObject($"Original Floor {floor} - Geometry Review");
-                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(root, scene);
-                for (int i = 0; i < plan.Rooms.Count; i++)
-                {
-                    var position = plan.Rooms[i].center;
-                    position.y = 0;
-                    Place(Find(config, plan.Key(false, i)), root.transform, position, Quaternion.identity);
-                }
-                for (int i = 0; i < plan.Edges.Count; i++)
-                {
-                    var edge = plan.Edges[i];
-                    var direction = plan.Rooms[edge.y].center - plan.Rooms[edge.x].center;
-                    Place(Find(config, plan.Key(true, i)), root.transform, plan.PassageCenter(i), Quaternion.LookRotation(direction));
-                }
-                var lamp = new GameObject("Review Light").AddComponent<Light>();
-                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(lamp.gameObject, scene);
-                lamp.type = LightType.Directional;
-                lamp.transform.rotation = Quaternion.Euler(50, -30, 0);
-                if (!EditorSceneManager.SaveScene(scene, path)) throw new IOException(path);
-            }
-            finally { EditorSceneManager.CloseScene(scene, true); }
         }
 
         static void ExportBlocks(DungeonPrefabCatalog config, DungeonSourcePlan plan, bool corridor,
@@ -127,12 +84,6 @@ namespace Podz.EditorTools
         static GameObject Find(DungeonPrefabCatalog config, string key) =>
             (config.Blocks ?? Array.Empty<GameObject>()).FirstOrDefault(prefab =>
                 prefab != null && prefab.TryGetComponent<DungeonBlock>(out var block) && block.SourceKey == key);
-
-        static void Place(GameObject prefab, Transform parent, Vector3 position, Quaternion rotation)
-        {
-            var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
-            instance.transform.SetLocalPositionAndRotation(position, rotation);
-        }
 
         static T GetConfig<T>(string name) where T : ScriptableObject
         {

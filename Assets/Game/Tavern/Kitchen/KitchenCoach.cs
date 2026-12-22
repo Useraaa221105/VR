@@ -19,6 +19,7 @@ namespace Podz
         [SerializeField] TextMesh _text;
         [SerializeField] Renderer _bg;
         string _shown = "";
+        Vector2 _extent;
 
         public static string Shown => I != null && I.Visible_ ? I._shown : "";
         public static bool Visible => I != null && I.Visible_;
@@ -46,10 +47,11 @@ namespace Podz
         {
             I = this;
             transform.SetParent(cam, false);
-            transform.localPosition = new Vector3(0, -.37f, HudPanel.Z);
+            transform.localPosition = new Vector3(0, HudBottom.Y(HudBottom.Extent, HudBottom.HintInset), HudPanel.Z);
             transform.localRotation = Quaternion.identity;
             if (_text == null) BuildVisual();
             else SavedDungeonAssets.RestoreText(gameObject, true);
+            Prim.SetOverlayColor(_bg, HudPanel.HudTint);
         }
 
         void BuildVisual()
@@ -82,9 +84,11 @@ namespace Podz
             bool forbid = Time.unscaledTime - ForbidAt < ForbidTime;
             if (forbid) { msg = "НЕЛЬЗЯ: " + LastForbid; bad = true; }
             else if (HurryPrefix().Length > 0) { msg = HurryPrefix() + msg; bad = true; } // К5: гость скоро уйдёт
-            if (msg != _shown)
+            var extent = HudBottom.Extent;
+            if (msg != _shown || _extent != extent)
             {
                 _shown = msg;
+                _extent = extent;
                 string text = msg;
                 if (msg.Length > 52)
                 {
@@ -92,13 +96,8 @@ namespace Podz
                     int cut = b > 0 && (a < 0 || b - mid < mid - a) ? b : a;
                     if (cut > 0) text = msg.Substring(0, cut) + "\n" + msg.Substring(cut + 1);
                 }
-                _text.characterSize = .045f * 10f / 64f;
                 _text.text = text;
-                float maxWidth = Mathf.Min(1.35f, 2f * HudPanel.HalfW - .13f);
-                float width = HudPanel.TextWidth(_text);
-                if (width > maxWidth) _text.characterSize *= maxWidth / width;
-                int lines = text.Split('\n').Length;
-                _bg.transform.localScale = new Vector3(Mathf.Clamp(HudPanel.TextWidth(_text) + 0.07f, 0.4f, 2f * HudPanel.HalfW - 0.06f), 0.052f * lines + 0.026f, 1f);
+                HudBottom.PlaceHint(transform, _bg, _text, extent);
             }
             _text.color = bad ? new Color(1f, 0.5f, 0.45f) : new Color(0.85f, 1f, 0.8f);
             Show(true);

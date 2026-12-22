@@ -17,6 +17,7 @@ namespace Podz
         const float ClawRecovery = .18f;
         float _clawRecoveryLeft;
         float _nextBreath;
+        bool _breathCuePlayed;
         int _hits, _swings;
         public int Hits => _hits;
         [SerializeField, Min(.01f)] float crackTime = 3f;
@@ -26,6 +27,8 @@ namespace Podz
         [SerializeField, Min(.1f), Tooltip("Сколько мимик отступает после серии ударов.")] float fleeDuration = 3f;
         [Header("Атаки мимика")]
         [SerializeField, Min(.1f)] float clawWindup = .7f;
+        const float VrAmbushWindup = .80f;
+        float ClawWindup => IsXR ? Mathf.Max(clawWindup, .85f) : clawWindup;
         [SerializeField, Range(0f, Dmg.Max)] float clawDamage = Dmg.MimicClaws;
         [SerializeField, Range(0f, Dmg.Max)] float ambushDamage = Dmg.MimicAmbush;
         [SerializeField, Tooltip("Необязательный звук перед взмахом клешней; пусто = прежнее поведение.")] AudioClip clawCueSound;
@@ -115,6 +118,13 @@ namespace Podz
         {
             if (State != "Маскировка") return;
             Reveal(false);
+            if (IsXR)
+            {
+                // Use the ordinary attack state so the same lease covers the visible tell.
+                SetState("Готовится");
+                if (State != "Готовится") SetState("Раскрыт");
+                return;
+            }
             DamagePlayer(ambushDamage, "засада мимика");
             Hints.Show("Это мимик! На сундуке не было пыли…", HintPri.Danger);
             SetState("Раскрыт");
@@ -145,6 +155,12 @@ namespace Podz
                     // «дыхание» крышки — единственная подсказка
                     if (DTime.Now > _nextBreath) _nextBreath = DTime.Now + Random.Range(6f, 8f);
                     float k = Mathf.Clamp01(1f - Mathf.Abs(DTime.Now - _nextBreath + 0.4f) / 0.4f);
+                    if (k <= 0f) _breathCuePlayed = false;
+                    else if (!_breathCuePlayed)
+                    {
+                        _breathCuePlayed = true;
+                        MonsterSpatialCue.Play(Kind, MonsterSpatialCue.Event.Breath, Center);
+                    }
                     _lid.localPosition = _lidRest + Vector3.up * 0.03f * k;
                     break;
                 case "Раскрыт":
@@ -154,11 +170,23 @@ namespace Podz
                     if (DistToPlayer < 1.2f && StateTime > 0.8f && PlayerInFront(0.3f)) SetState("Замах");
                     else if (DistToPlayer >= 1.2f) Move(ToPlayerFlat, chaseSpeed, dt);
                     break;
+                case "Готовится":
+                    Telegraph();
+                    PoseClaws(Mathf.SmoothStep(0f, 1f, StateTime / VrAmbushWindup), 0f);
+                    if (StateTime >= VrAmbushWindup)
+                    {
+                        PoseClaws(0f, 1f);
+                        _clawRecoveryLeft = ClawRecovery;
+                        if (DistToPlayer < 1.4f) DamagePlayer(ambushDamage, "засада мимика");
+                        if (P.Health.IsDead || Dead || State != "Готовится") break;
+                        SetState("Раскрыт");
+                    }
+                    break;
                 case "Замах":
                     Telegraph();
                     // Rise through the warning, hold the silhouette briefly, then commit to the locked direction.
-                    PoseClaws(Mathf.SmoothStep(0f, 1f, StateTime / Mathf.Max(.001f, clawWindup * .82f)), 0f);
-                    if (StateTime > clawWindup)
+                    PoseClaws(Mathf.SmoothStep(0f, 1f, StateTime / Mathf.Max(.001f, ClawWindup * .82f)), 0f);
+                    if (StateTime > ClawWindup)
                     {
                         PoseClaws(0f, 1f);
                         _clawRecoveryLeft = ClawRecovery;
@@ -260,7 +288,12 @@ namespace Podz
 
         protected override void OnStateChanged(string from, string to)
         {
-            if (from == "Замах" && _clawRecoveryLeft <= 0f) PoseClaws(0f, 0f);
+            if ((from == "Замах" || from == "Готовится") && _clawRecoveryLeft <= 0f) PoseClaws(0f, 0f);
+            if (to == "Готовится")
+            {
+                _clawRecoveryLeft = 0f;
+                PoseClaws(0f, 0f);
+            }
             if (to == "Треснул")
             {
                 _flipStart = transform.position;
@@ -281,7 +314,8 @@ namespace Podz
                 _clawRecoveryLeft = 0f;
                 PoseClaws(0f, 0f);
                 _attackDirection = transform.forward;
-                TryPlayPrefabCue(clawCueSound, Center, .55f);
+                if (!TryPlayPrefabCue(clawCueSound, Center, .55f))
+                    MonsterSpatialCue.Play(Kind, MonsterSpatialCue.Event.Warning, Center);
                 Hints.Show("Мимик поднял клешни — шагни вбок или назад", HintPri.Danger);
             }
         }

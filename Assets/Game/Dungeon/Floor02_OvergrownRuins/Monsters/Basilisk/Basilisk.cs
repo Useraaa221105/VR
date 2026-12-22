@@ -10,6 +10,24 @@ namespace Podz
         [SerializeField] MonsterGrabPoint _grab;
         [SerializeField] Renderer _eyes;
         float _gaze, _tailCd;
+        const float ChasePace = 1.30f, ChaseTurn = 230f, AcquireRange = 10.75f;
+        const float PeckPreparationPace = .88f, VrPeckMinimum = .90f, PeckHitRecovery = .85f;
+        // Local pursuit only; do not alter the shared AttackGate or other species.
+        Vector3 _lastSeen, _routeGoal, _lastSeenHeading, _searchGoal, _sideGoal, _failedWaypoint, _progressPosition;
+        float _memoryUntil, _nextRouteAt, _gazeReadyAt, _directRetryAt, _sideUntil, _failedWaypointUntil, _progressAt, _searchStepAt;
+        bool _hadSight, _searching, _progressTracking;
+        int _searchIndex, _escapeAttempts;
+        static readonly float[] EscapeDistances = { .75f, .50f, .30f }, StepDistances = { .85f, .55f };
+        static readonly float[] EscapeAngles = { 160f, -160f, 125f, -125f, 180f, 85f, -85f, 45f, -45f }, StepAngles = { 85f, -85f, 125f, -125f, 160f, -160f };
+        readonly System.Collections.Generic.List<Vector3> _route = new System.Collections.Generic.List<Vector3>(32);
+        int _routeIndex;
+        const float MemorySeconds = 10f, RouteCell = .65f;
+        const int RouteSide = 17, RouteCenter = 8, RouteNodes = RouteSide * RouteSide;
+        readonly float[] _cost = new float[RouteNodes];
+        readonly int[] _parent = new int[RouteNodes];
+        readonly byte[] _nodeState = new byte[RouteNodes], _walkable = new byte[RouteNodes];
+        static readonly RaycastHit[] RouteHits = new RaycastHit[48];
+        static readonly Collider[] RouteOverlaps = new Collider[48];
         int _neckHits;
         float _stuckLeft;
         public const float StuckTime = 5f, StunTime = 5f, AfterHitMin = 3f; // пункт 12: у василиска окна по 5 с
@@ -129,14 +147,14 @@ namespace Podz
                 if (StateTime >= .30f)
                 {
                     _tailCd = 2f;
-                    if (DistToPlayer < 1.6f && Vector3.Dot(transform.forward, ToPlayerFlat) < -.4f)
+                    if (DistToPlayer < 1.6f && CanSeePlayer(10f) && PeckLaneOpen() && Vector3.Dot(transform.forward, ToPlayerFlat) < -.4f)
                         DamagePlayer(tailDamage, "хвост-змея");
                     SetState("Наступает");
                 }
                 return;
             }
             if (!stuck && !IsAttackState(State) && _tailCd <= 0 && DistToPlayer < 1.6f &&
-                Vector3.Dot(transform.forward, ToPlayerFlat) < -.4f)
+                CanSeePlayer(10f) && PeckLaneOpen() && Vector3.Dot(transform.forward, ToPlayerFlat) < -.4f)
             {
                 SetState("Хвост: замах");
                 if (State == "Хвост: замах")
@@ -148,7 +166,27 @@ namespace Podz
                 }
             }
 
-            bool gaze = !stuck && P.Health.CanPetrify && PlayerInFront(.5f) && CanSeePlayer(10f) &&
+            bool visible = CanSeePlayer(AcquireRange);
+            if (visible)
+            {
+                // Remember observations, never use a hidden player's live position as a navigation target.
+                Vector3 seen = P.Feet;
+                Vector3 observedMotion = Flat(seen - _lastSeen);
+                if (_hadSight && observedMotion.sqrMagnitude > .0004f && observedMotion.sqrMagnitude < 4f) _lastSeenHeading = observedMotion.normalized;
+                else if (!_hadSight) _lastSeenHeading = Flat(seen - transform.position).normalized;
+                _lastSeen = seen; _memoryUntil = DTime.Now + MemorySeconds;
+                if (_searching) { _searching = false; ClearRoute(); }
+            }
+            else if (_hadSight)
+            {
+                _searching = true; _searchGoal = _lastSeen; _searchIndex = 0;
+                _searchStepAt = DTime.Now + 2.5f;
+                ClearRoute();
+            }
+            _hadSight = visible;
+            // In melee, prioritize a telegraphed peck. The gaze is not a permanent attack lease.
+            bool gaze = !stuck && State == "Наступает" && DistToPlayer >= 2.3f && DTime.Now >= _gazeReadyAt &&
+                P.Health.CanPetrify && PlayerInFront(.5f) && CanSeePlayer(10f) &&
                 Vector3.Dot(P.HeadForward, (_head.position - P.HeadPos).normalized) > .94f && AttackGate.Request(this);
             bool wasGazing = _gazeLit;
             SetGaze(gaze);
@@ -162,6 +200,10 @@ namespace Podz
                     _gaze = 0f;
                     P.Health.Apply(Status.Petrified, 3f);
                     Hints.Show("Окаменение! (3 с)", HintPri.Danger);
+                    // Existing player immunity remains authoritative; release for other monsters.
+                    _gazeReadyAt = DTime.Now + 3f;
+                    SetGaze(false);
+                    AttackGate.Release(this);
                 }
             }
             else
@@ -173,22 +215,38 @@ namespace Podz
             {
                 case "Патруль":
                     NoGlow();
-                    Wander(patrolSpeed, dt);
-                    if (CanSeePlayer(10f)) SetState("Наступает");
+                    if (visible)
+                    {
+                        ClearRoute();
+                        SetState("Наступает");
+                        Pursue(_lastSeen, dt);
+                    }
+                    else Wander(patrolSpeed, dt);
                     break;
                 case "Наступает":
                     NoGlow();
-                    Face(ToPlayerFlat, dt, 180f);
-                    if (DistToPlayer > 14f) SetState("Патруль");
-                    else if (DistToPlayer < 2.3f && PlayerInFront(.3f)) SetState("Замах");
-                    else Move(ToPlayerFlat, chaseSpeed, dt);
+                    if ((visible ? DistToPlayer : Flat(_lastSeen - transform.position).magnitude) > 14f || (!visible && DTime.Now >= _memoryUntil))
+                    {
+                        ClearRoute(); SetState("Патруль"); break;
+                    }
+                    if (visible && DistToPlayer < 2.3f && PeckLaneOpen() && RouteClear(transform.position, P.Feet, false))
+                    {
+                        Face(ToPlayerFlat, dt, ChaseTurn);
+                        if (PlayerInFront(.3f)) SetState("Замах");
+                        if (State == "Замах") { ClearRoute(); break; }
+                        // FIFO gate denied: manoeuvre locally, never stand still waiting for a token.
+                        CircleWhileWaiting(dt);
+                    }
+                    else if (visible) Pursue(_lastSeen, dt);
+                    else SearchRemembered(dt);
                     break;
                 case "Замах":
                     Telegraph();
-                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / peckWindup);
+                    float windupDuration = (IsXR ? Mathf.Max(peckWindup, VrPeckMinimum) : peckWindup) * PeckPreparationPace;
+                    float windup = Mathf.SmoothStep(0f, 1f, StateTime / windupDuration);
                     _neck.localPosition = _neckRest + new Vector3(0,.07f,-.10f) * windup;
                     _head.localPosition = _headRest + new Vector3(0,.16f,-.19f) * windup;
-                    if (StateTime > peckWindup) SetState("Клевок");
+                    if (StateTime > windupDuration) SetState("Клевок");
                     break;
                 case "Клевок":
                     if (!_peckObstructed)
@@ -207,7 +265,7 @@ namespace Podz
                     break;
                 case "Пауза":
                     NoGlow();
-                    if (StateTime > 1f) SetState("Наступает");
+                    if (StateTime > PeckHitRecovery) SetState("Наступает");
                     break;
                 case "Оглушён":
                     Window();
@@ -215,6 +273,306 @@ namespace Podz
                     if (StateTime > stunTime) { RaiseHead(); _neckHits = 0; _grab.Active = false; SetState("Наступает"); }
                     break;
             }
+        }
+
+        void ClearRoute()
+        {
+            _route.Clear(); _routeIndex = 0; _nextRouteAt = 0f;
+            _sideUntil = 0f; _progressTracking = false;
+        }
+
+        void SearchRemembered(float dt)
+        {
+            if (!_searching)
+            {
+                _searching = true; _searchIndex = 0; _searchGoal = _lastSeen;
+                _searchStepAt = DTime.Now + 2.5f;
+            }
+            if (Flat(_searchGoal - transform.position).sqrMagnitude < .55f * .55f || DTime.Now >= _searchStepAt)
+            {
+                // A finite sweep around the last observation: inferred travel direction and
+                // both adjacent quadrants. No live target coordinates used while hidden.
+                Vector3 heading = _lastSeenHeading.sqrMagnitude > .01f ? _lastSeenHeading : Flat(_lastSeen - transform.position).normalized;
+                if (heading.sqrMagnitude < .01f) heading = transform.forward;
+                float sign = Id % 2 == 0 ? 1f : -1f;
+                for (int attempts = 0; attempts < 6; attempts++)
+                {
+                    int slot = _searchIndex++ % 6;
+                    float angle = slot == 0 ? 0f : slot == 1 ? 65f * sign : slot == 2 ? -65f * sign : slot == 3 ? 120f * sign : slot == 4 ? -120f * sign : 180f;
+                    Vector3 candidate = _lastSeen + Quaternion.AngleAxis(angle, Vector3.up) * heading * (slot >= 3 ? 2.75f : 1.8f);
+                    candidate.y = transform.position.y;
+                    if (!RouteNodeClear(candidate)) continue;
+                    _searchGoal = candidate; break;
+                }
+                _searchStepAt = DTime.Now + 2.2f;
+                ClearRoute();
+            }
+            Pursue(_searchGoal, dt);
+        }
+
+        // Same spatial authority as Monster.Move (no teleporting, no transforms written here).
+        // Probe a conservative swept body against masonry and optional neighbours; Move still
+        // checks patient/player bodies, portal approaches and collisions for each actual step.
+        bool RouteClear(Vector3 from, Vector3 to, bool neighbours = true)
+        {
+            Vector3 delta = Flat(to - from);
+            float dist = delta.magnitude;
+            if (dist < .001f) return true;
+            if (Dungeon != null && Dungeon.BlocksPortalStep(Kind, from, to)) return false;
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            float radius = Mathf.Max(.28f, Radius * .9f);
+            if (world != null)
+            {
+                // Match the broad lower footprint of Monster.Move, with a separate
+                // narrower torso-center clearance check. A full-radius vertical capsule
+                // can incorrectly seal a low arch or reject every departure from a pocket.
+                // The authoritative per-frame Move still checks the real low sphere and
+                // other ground bodies; no new collider, teleport or transform edit.
+                if (!SweepRouteSphere(world, from + Vector3.up * (radius + .05f), delta, radius)) return false;
+                if (!SweepRouteSphere(world, from + Vector3.up * Mathf.Max(radius + .1f, Height * .57f), delta, radius * .55f)) return false;
+            }
+            if (neighbours)
+            {
+                // Use ground-body geometry, not the temporary trigger state of waiting monsters.
+                foreach (var other in MonsterRegistry.Alive)
+                {
+                    if (other == null || other == this) continue;
+                    Vector3 step = delta;
+                    if (other.LimitBodyStep(from, Radius, Height, ref step, true)) return false;
+                }
+            }
+            return true;
+        }
+
+        bool RouteSolid(Collider collider, Transform world)
+        {
+            // Include solid interactive props as well as masonry because Move checks both.
+            if (collider == null || collider.isTrigger || !collider.transform.IsChildOf(world) || collider.transform.IsChildOf(transform)) return false;
+            return !MonsterCache.TryGetMonster(collider, out _) && collider.GetComponentInParent<Monster>() == null;
+        }
+
+        bool SweepRouteSphere(Transform world, Vector3 start, Vector3 delta, float radius)
+        {
+            float length = delta.magnitude;
+            if (length < .001f) return true;
+            Vector3 direction = delta / length;
+            int n = Physics.SphereCastNonAlloc(start, radius, direction, RouteHits, length, ~0, QueryTriggerInteraction.Ignore);
+            if (n == RouteHits.Length) return false;
+            for (int i = 0; i < n; i++)
+            {
+                var hit = RouteHits[i];
+                if (!RouteSolid(hit.collider, world)) continue;
+                if (hit.distance <= .001f)
+                {
+                    // A touching sphere may report a zero-distance hit for an exit.
+                    // Escape only when center is not inside the obstacle, movement is
+                    // genuinely outward and the destination strictly improves clearance.
+                    // Tangential/into-wall or through-wall approaches remain blocked.
+                    Vector3 away = start - hit.collider.ClosestPoint(start);
+                    float startDistance = away.magnitude;
+                    if (startDistance > .001f && Vector3.Dot(direction, away / startDistance) > .05f &&
+                        Vector3.Distance(start + delta, hit.collider.ClosestPoint(start + delta)) > startDistance + .01f) continue;
+                }
+                return false;
+            }
+            return true;
+        }
+
+        bool NodeSphereClear(Transform world, Vector3 center, float radius)
+        {
+            int n = Physics.OverlapSphereNonAlloc(center, radius, RouteOverlaps, ~0, QueryTriggerInteraction.Ignore);
+            if (n == RouteOverlaps.Length) return false;
+            for (int i = 0; i < n; ++i)
+                if (RouteSolid(RouteOverlaps[i], world)) return false;
+            return true;
+        }
+
+        bool RouteNodeClear(Vector3 point)
+        {
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            if (world != null)
+            {
+                float radius = Mathf.Max(.28f, Radius * .9f);
+                if (!NodeSphereClear(world, point + Vector3.up * (radius + .05f), radius)) return false;
+                if (!NodeSphereClear(world, point + Vector3.up * Mathf.Max(radius + .1f, Height * .57f), radius * .55f)) return false;
+                // Reject unsupported points (ravine, outside the playable floor).
+                int ground = Physics.RaycastNonAlloc(point + Vector3.up * .32f, Vector3.down, RouteHits, .65f, ~0, QueryTriggerInteraction.Ignore);
+                bool supported = false;
+                for (int i = 0; i < ground; ++i)
+                    if (RouteHits[i].normal.y >= .65f && FloorOneReach.SolidWorld(RouteHits[i].collider, world, transform)) { supported = true; break; }
+                if (!supported) return false;
+            }
+            foreach (var other in MonsterRegistry.Alive)
+                if (other != null && other != this && other.OverlapsGroundBody(point, Radius, Height)) return false;
+            // The final physical Move guard still protects an unseen player, but the
+            // route planner itself only considers observed player position.
+            if (_hadSight && Flat(_lastSeen - point).magnitude < Mathf.Max(.8f, Radius + .35f)) return false;
+            return true;
+        }
+
+        // Bounded local A*, lazily test walkability. Retain the best reachable frontier
+        // if the remembered position is outside this local search or behind a long wall.
+        void BuildRoute(Vector3 target)
+        {
+            _route.Clear(); _routeIndex = 0; _routeGoal = target;
+            _nextRouteAt = DTime.Now + .65f + (Id % 5) * .045f;
+            Vector3 origin = transform.position;
+            Vector3 Point(int i) => origin + new Vector3((i % RouteSide - RouteCenter) * RouteCell, 0f, (i / RouteSide - RouteCenter) * RouteCell);
+            float H(int i) => Flat(target - Point(i)).magnitude;
+            int start = RouteCenter * RouteSide + RouteCenter, best = start;
+            for (int i = 0; i < RouteNodes; ++i) { _cost[i] = float.PositiveInfinity; _parent[i] = -1; _nodeState[i] = 0; _walkable[i] = 0; }
+            _cost[start] = 0; _nodeState[start] = 1; _walkable[start] = 1;
+            // Unlike strict greedy progress, retain a reachable lateral frontier even
+            // when detouring increases distance to the remembered observation.
+            float bestH = float.PositiveInfinity;
+            for (int expanded = 0; expanded < 180; ++expanded)
+            {
+                int current = -1; float score = float.PositiveInfinity;
+                for (int i = 0; i < RouteNodes; ++i)
+                {
+                    if (_nodeState[i] != 1) continue;
+                    float f = _cost[i] + H(i);
+                    if (f < score) { score = f; current = i; }
+                }
+                if (current < 0) break;
+                _nodeState[current] = 2;
+                float h = H(current);
+                float frontierScore = h + .10f * _cost[current];
+                if (current != start && frontierScore < bestH) { best = current; bestH = frontierScore; }
+                float goalRadius = _hadSight ? 1.9f : .45f;
+                if (current != start && h < goalRadius && RouteClear(Point(current), target)) { best = current; break; }
+                for (int k = 0; k < 4; ++k)
+                {
+                    // Stable opposite side preference for adjacent monsters.
+                    int d = (k + Id) % 4, x = current % RouteSide + (d == 0 ? 1 : d == 1 ? -1 : 0),
+                        z = current / RouteSide + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                    if (x < 0 || z < 0 || x >= RouteSide || z >= RouteSide) continue;
+                    int next = z * RouteSide + x;
+                    if (_nodeState[next] == 2 || _cost[current] + RouteCell >= _cost[next]) continue;
+                    if (_walkable[next] == 0)
+                    {
+                        bool recentlyFailed = DTime.Now < _failedWaypointUntil && Flat(Point(next) - _failedWaypoint).sqrMagnitude < .40f * .40f;
+                        _walkable[next] = (byte)(!recentlyFailed && RouteNodeClear(Point(next)) ? 1 : 2);
+                    }
+                    if (_walkable[next] == 2 || !RouteClear(Point(current), Point(next))) continue;
+                    _cost[next] = _cost[current] + RouteCell; _parent[next] = current; _nodeState[next] = 1;
+                }
+            }
+            for (int i = best; i != start && i >= 0; i = _parent[i]) _route.Add(Point(i));
+            _route.Reverse();
+        }
+
+        bool ProgressStalled()
+        {
+            if (!_progressTracking)
+            {
+                _progressTracking = true; _progressPosition = transform.position; _progressAt = DTime.Now + .65f;
+                return false;
+            }
+            if (DTime.Now < _progressAt) return false;
+            bool stalled = Flat(transform.position - _progressPosition).sqrMagnitude < .12f * .12f;
+            _progressPosition = transform.position; _progressAt = DTime.Now + .65f;
+            return stalled;
+        }
+
+        void FailedMovement(Vector3 waypoint)
+        {
+            // Monster.Move resets acceleration when blocked. Never make a second
+            // attempted movement in the same frame and never retry the failed direct
+            // corridor each frame while inching sideways at startup speed.
+            _directRetryAt = DTime.Now + 1.0f;
+            _failedWaypoint = waypoint; _failedWaypointUntil = DTime.Now + 1.5f;
+            _route.Clear(); _routeIndex = 0; _sideUntil = 0f; _nextRouteAt = 0f;
+        }
+
+        void Pursue(Vector3 target, float dt)
+        {
+            Vector3 direct = Flat(target - transform.position);
+            if (direct.sqrMagnitude < .09f) { ClearRoute(); return; }
+            float speed = chaseSpeed * ChasePace;
+            if (ProgressStalled())
+            {
+                FailedMovement(transform.position + direct.normalized * .65f);
+                // A failed pursuit is not solved by repeatedly picking a nearly identical
+                // goal ahead. Back out once, on alternating sides, to recover clearance.
+                // Escape target depends on the local obstacle and remembered direction only.
+                if (ChooseSidestep(direct, true)) return;
+            }
+
+            // A committed sidestep or planned route takes priority over an intermittent
+            // line-of-sight change. Otherwise repeated failed direct steps reset velocity.
+            if (_sideUntil > DTime.Now && Flat(_sideGoal - transform.position).sqrMagnitude > .14f * .14f)
+            {
+                Vector3 d = Flat(_sideGoal - transform.position);
+                Face(d, dt, ChaseTurn);
+                if (!Move(d, speed * .8f, dt)) FailedMovement(_sideGoal);
+                return;
+            }
+            _sideUntil = 0f;
+            while (_routeIndex < _route.Count && Flat(_route[_routeIndex] - transform.position).sqrMagnitude < .18f * .18f) _routeIndex++;
+            if (_routeIndex < _route.Count && DTime.Now >= _nextRouteAt && Flat(target - _routeGoal).sqrMagnitude > 1.8f * 1.8f)
+            {
+                _route.Clear(); _routeIndex = 0;
+            }
+            if (_routeIndex < _route.Count)
+            {
+                Vector3 waypoint = _route[_routeIndex];
+                // Smoothing is conservative and does not abandon the detour on each tick.
+                for (int i = _routeIndex + 1; i < _route.Count; ++i)
+                {
+                    if (!RouteClear(transform.position, _route[i])) break;
+                    if (DTime.Now < _failedWaypointUntil && Flat(_route[i] - _failedWaypoint).sqrMagnitude < .40f * .40f) break;
+                    waypoint = _route[i]; _routeIndex = i;
+                }
+                var d = Flat(waypoint - transform.position); Face(d, dt, ChaseTurn);
+                if (!Move(d, speed, dt)) FailedMovement(waypoint);
+                return;
+            }
+            if (DTime.Now >= _directRetryAt && RouteClear(transform.position, target))
+            {
+                Face(direct, dt, ChaseTurn);
+                if (!Move(direct, speed, dt)) FailedMovement(transform.position + direct.normalized * .65f);
+                return;
+            }
+            if (DTime.Now >= _nextRouteAt)
+            {
+                BuildRoute(target);
+                if (_route.Count > 0) return; // follow on next tick, never call Move twice
+            }
+            if (ChooseSidestep(direct)) return;
+        }
+
+        bool ChooseSidestep(Vector3 toward, bool escape = false)
+        {
+            if (toward.sqrMagnitude < .001f) return false;
+            float sign = (Id + (escape ? _escapeAttempts++ : 0)) % 2 == 0 ? 1f : -1f;
+            // A stalled body may need a small backwards departure first; afterwards the
+            // next route search can choose the previously unavailable side of the pillar.
+            float[] distances = escape ? EscapeDistances : StepDistances;
+            float[] angles = escape ? EscapeAngles : StepAngles;
+            foreach (float distance in distances)
+            foreach (float angle in angles)
+            {
+                Vector3 d = Quaternion.AngleAxis(angle * sign, Vector3.up) * toward.normalized;
+                Vector3 goal = transform.position + d * distance;
+                if (DTime.Now < _failedWaypointUntil && Flat(goal - _failedWaypoint).sqrMagnitude < .22f * .22f) continue;
+                if (!RouteNodeClear(goal) || !RouteClear(transform.position, goal)) continue;
+                _sideGoal = goal; _sideUntil = DTime.Now + (escape ? 1.4f : 1.1f); _directRetryAt = Mathf.Max(_directRetryAt, _sideUntil);
+                // Let the recovery finish before treating its short startup as another stall.
+                if (escape) { _progressPosition = transform.position; _progressAt = _sideUntil; }
+                return true;
+            }
+            return false;
+        }
+
+        void CircleWhileWaiting(float dt)
+        {
+            // Stay facing the player (parallel stepping), don't offer a false tail swing.
+            if (_sideUntil > DTime.Now && Flat(_sideGoal - transform.position).sqrMagnitude > .14f * .14f)
+            {
+                if (!Move(Flat(_sideGoal - transform.position), patrolSpeed, dt)) FailedMovement(_sideGoal);
+            }
+            else { _sideUntil = 0f; ChooseSidestep(ToPlayerFlat); }
         }
 
         public override HuntStep Hunt()
@@ -341,7 +699,7 @@ namespace Podz
                 _peckCue.transform.position = new Vector3(_peckPoint.x, transform.position.y + .025f, _peckPoint.z);
                 _peckCue.enabled = true;
                 if (!TryPlayPrefabCue(peckCueSound, _head.position, .35f))
-                    Sfx.Play(SfxId.Warn, _head.position, .35f);
+                    MonsterSpatialCue.Play(Kind, MonsterSpatialCue.Event.Warning, _head.position);
             }
             else if (_peckCue != null) _peckCue.enabled = to == "Клевок";
             if (from == "Хвост: замах" && _tail != null) _tail.localRotation = _tailRest;

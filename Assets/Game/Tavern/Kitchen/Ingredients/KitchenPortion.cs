@@ -30,12 +30,14 @@ namespace Podz
             materials = new[] { surface.GetComponent<Renderer>().sharedMaterial, TavernFoodArt.CutMaterial(source.Id) };
         }
 
-        public static bool TryHit(Collider target, HitInfo hit, Plane worldPlane)
+        static bool Eligible(Collider target, HitInfo hit, bool feedback, out Ingredient food, out KitchenPiece piece)
         {
+            food = null;
+            piece = null;
             if (target == null || !Ingredient.VrKitchen || DTime.Paused) return false;
-            var piece = target.GetComponentInParent<KitchenPiece>();
+            piece = target.GetComponentInParent<KitchenPiece>();
             if (piece != null && (piece.IsHeld || piece.Spent || piece.Spoiled)) return false;
-            var food = piece != null ? piece.Source : target.GetComponentInParent<Ingredient>();
+            food = piece != null ? piece.Source : target.GetComponentInParent<Ingredient>();
             if (food == null || food.Despawning || food.Spoiled || food.IsHeld || (piece == null && food.Fragmented))
                 return false;
             var board = Kitchen.I.Board;
@@ -43,37 +45,51 @@ namespace Podz
             var info = Items.Get(food.Id);
             if (info.Prep == PrepKind.Hammer)
             {
-                if (food.Prepared || hit.Type != ToolType.Hammer || !hit.Down || hit.Speed < 1.5f) return false;
-                food.RegisterVrHit(hit);
-                return true;
+                return !food.Prepared && hit.Type == ToolType.Hammer && hit.Down && hit.Speed >= 1.5f;
             }
             bool cleaver = info.Prep == PrepKind.Cleaver;
             if (!cleaver && info.Prep != PrepKind.Knife && info.Prep != PrepKind.WashThenKnife) return false;
             if (hit.Type != (cleaver ? ToolType.Cleaver : ToolType.Knife))
             {
-                Hints.Show(info.PrepText, HintPri.Action);
+                if (feedback) Hints.Show(info.PrepText, HintPri.Action);
                 return false;
             }
             if (cleaver && (!hit.Down || hit.Speed < 1.5f))
             {
-                Hints.Show("Руби тесаком сверху вниз с замахом", HintPri.Action);
+                if (feedback) Hints.Show("Руби тесаком сверху вниз с замахом", HintPri.Action);
                 return false;
             }
             if (food.Id == ItemId.MushroomLegs && !food.Cleaned)
             {
-                Hints.Show("Сначала проведи ножом плашмя по ножкам гриба", HintPri.Action);
+                if (feedback) Hints.Show("Сначала проведи ножом плашмя по ножкам гриба", HintPri.Action);
                 return false;
             }
             if (info.Prep == PrepKind.WashThenKnife && !food.Washed)
             {
-                Hints.Show("Сначала промой корень под струёй воды", HintPri.Action);
+                if (feedback) Hints.Show("Сначала промой корень под струёй воды", HintPri.Action);
                 return false;
             }
 
             int slot = piece != null ? piece.Slot : 0;
             if (food.Fragmented && !food.Portion.Ledger.CanSplit(slot)) return false;
             var surface = piece != null ? piece.Surface : food.CutSurface;
-            if (surface == null || surface.sharedMesh == null) return false;
+            return surface != null && surface.sharedMesh != null;
+        }
+
+        internal static bool CanHit(Collider target, HitInfo hit) => Eligible(target, hit, false, out _, out _);
+
+        internal static void ExplainMiss(Collider target, HitInfo hit) => Eligible(target, hit, true, out _, out _);
+
+        public static bool TryHit(Collider target, HitInfo hit, Plane worldPlane)
+        {
+            if (!Eligible(target, hit, true, out var food, out var piece)) return false;
+            if (hit.Type == ToolType.Hammer)
+            {
+                food.RegisterVrHit(hit);
+                return true;
+            }
+            int slot = piece != null ? piece.Slot : 0;
+            var surface = piece != null ? piece.Surface : food.CutSurface;
             var t = surface.transform;
             Vector3 normal = t.InverseTransformDirection(worldPlane.normal).normalized;
             var plane = new Plane(normal, t.InverseTransformPoint(-worldPlane.distance * worldPlane.normal));

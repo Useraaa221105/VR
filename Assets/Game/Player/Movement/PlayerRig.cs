@@ -187,7 +187,24 @@ namespace Podz
                 !s.Holder.RuinsContactAllowed(s.transform.position, s.transform))
                 return false;
             var toSrc = (source - s.transform.position).normalized;
-            return Vector3.Dot(s.transform.forward, toSrc) > 0.55f;
+            if (Vector3.Dot(s.transform.forward, toSrc) <= 0.55f) return false;
+            // Keep the legacy/fallback shield's orientation rule. The authored compact
+            // bowl needs real line coverage; a root-center distance alone overprotects.
+            if (s.transform.Find("ApprovedToolArt") == null ||
+                !s.TryGetComponent<BoxCollider>(out var bowl) ||
+                bowl.size.x < .40f || bowl.size.x > .51f)
+                return true;
+            var a = s.transform.InverseTransformPoint(source);
+            var b = s.transform.InverseTransformPoint(HeadPos);
+            float dz = b.z - a.z;
+            if (Mathf.Abs(dz) < .0001f) return false;
+            float t = (bowl.center.z - a.z) / dz;
+            if (t < 0f || t > 1f) return false;
+            var crossing = Vector3.LerpUnclamped(a, b, t) - bowl.center;
+            float vrMargin = IsXR ? .025f : 0f;
+            float x = crossing.x / (bowl.size.x * .5f + vrMargin);
+            float y = crossing.y / (bowl.size.y * .5f + vrMargin);
+            return x*x + y*y <= 1f;
         }
 
         // ---------- цикл ----------
