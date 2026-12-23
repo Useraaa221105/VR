@@ -19,7 +19,9 @@ namespace Podz
                 b.SetAtlas(floor);
                 if (floor==1) b.PrepareGrotto();
                 b.PrepareAuthoredProps();
-                if (!b.TryMountSurface(view)) {
+                bool mountedSurface=b.TryMountSurface(view);
+                if(floor==1) b.PruneF1RepeatedBoulders(view);
+                if (!mountedSurface) {
                     if(floor==1) { FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
                     if(floor!=4 || !b.UsesAtlasKingdom) b.AtlasDistrict(floor);
                     if(floor==2) b.DressRuinsViaduct();
@@ -33,20 +35,21 @@ namespace Podz
                     if(floor==2) b.DressMandrakeHabitat();
                     if(floor==3) b.DressWholeAtlasFortress();
                     if(floor==4) b.DressWholeCity();
-                    b.BuildAtlasShafts(floor,view);
+                    if(floor>=2) b.BuildAtlasShafts(floor,view);
                     b.IntegrateTerrain(floor); b.BuildNear(floor,view);
                     if(floor==1 && b.OpenFirstFloor) b.DressCamp(view);
                     b.CaptureSurface(view);
                 }
                 if(floor>=2) b.AddAtlasAccentLights(floor);
-                b.AppendAuthoredProps();
-                if(floor==1) b.RepairCaveContinuity(view);
+                if(floor==1) b.InstallF1Exterior(view);
+                if(b.HasF1Exterior) b.AppendF1ProtectedProps(); else b.AppendAuthoredProps();
+                if(floor==1) { b.RepairCaveContinuity(view); b.RetireF1OldAprons(view); b.DressF1Architecture(view); b.DressFirstFloorInteriors(view,layout); b.BuildAtlasShafts(floor,view); }
                 if(floor==2) b.RepairRuinsContinuity(view);
                 if(floor==3) b.RepairFortressContinuity(view);
                 if(floor==4) b.DressDragonMasonry(view);
                 b.Flush(view);
                 view.Level=floor; view.ClearCaveAir=floor>=2 || b.OpenFirstFloor; view.Switch(true);
-                BlueVistas.Install(world,layout,floor);
+                if(!b.HasF1Exterior) BlueVistas.Install(world,layout,floor);
                 return view;
             }
             catch(Exception e) { Debug.LogError("[Redesign] reverting visuals: "+e); UnityEngine.Object.Destroy(host); return null; }
@@ -398,6 +401,8 @@ namespace Podz
         internal readonly List<Material> OwnedMaterials=new List<Material>();
         internal readonly List<Renderer> Hidden=new List<Renderer>();
         internal readonly List<BoxCollider> ArchPierColliders=new List<BoxCollider>();
+        // Original F1 passage shell replaced only while the matching art is active.
+        internal readonly List<MeshCollider> OpenPassageOriginalColliders=new List<MeshCollider>();
         internal readonly List<Vector3> EdgeProbePoints = new List<Vector3>();
         internal readonly List<Vector3> EdgeProbeNormals = new List<Vector3>();
         internal const int EdgeVisualRevision = 2;
@@ -424,7 +429,9 @@ namespace Podz
                 if(AuthoredSurfaceRoot == null || !r.transform.IsChildOf(AuthoredSurfaceRoot.transform)) r.enabled=on;
             foreach(var collider in ArchPierColliders)
                 if(collider!=null) collider.enabled=on;
-            if(ArchPierColliders.Count!=0) Physics.SyncTransforms();
+            if(Level==1) foreach(var original in OpenPassageOriginalColliders)
+                if(original!=null)original.enabled=!on;
+            if(ArchPierColliders.Count!=0||OpenPassageOriginalColliders.Count!=0) Physics.SyncTransforms();
             WorldLighting.SwitchLights(transform, on);
             if(on){
                 _camera=PlayerRig.I?.Cam; if(_camera==null)_camera=Camera.main;
@@ -446,7 +453,7 @@ namespace Podz
                 }
                 if(Level==2) RenderSettings.fogColor=new Color(.198f,.224f,.192f);
                 if(_camera!=null){_oldFar=Current!=null&&Current!=this&&Current._camera==_camera?Current._oldFar:_camera.farClipPlane;
-                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,255f);_camera.backgroundColor=ClearCaveAir?(Level switch {
+                    _oldBackground=_camera.backgroundColor;_camera.farClipPlane=Mathf.Max(_oldFar,Level==1?390f:255f);_camera.backgroundColor=ClearCaveAir?(Level switch {
                     1 => new Color(.055f,.16f,.215f),
                     2 => new Color(.072f,.111f,.081f),
                     3 => new Color(.053f,.082f,.145f),
@@ -464,6 +471,6 @@ namespace Podz
                 if(Current==this)Current=null;
             }
         }
-        void OnDestroy(){if(Current==this){if(_active&&_camera!=null){_camera.farClipPlane=_oldFar;_camera.backgroundColor=_oldBackground;}Current=null;}foreach(var m in Meshes)if(m!=null)Destroy(m);foreach(var m in OwnedMaterials)if(m!=null)Destroy(m);}
+        void OnDestroy(){if(Level==1&&_active)foreach(var original in OpenPassageOriginalColliders)if(original!=null)original.enabled=true;if(Current==this){if(_active&&_camera!=null){_camera.farClipPlane=_oldFar;_camera.backgroundColor=_oldBackground;}Current=null;}foreach(var m in Meshes)if(m!=null)Destroy(m);foreach(var m in OwnedMaterials)if(m!=null)Destroy(m);}
     }
 }

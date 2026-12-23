@@ -217,12 +217,6 @@ namespace Podz
         void OnMonsterDied(Monster m, DeathReason r)
         {
             _mine.Remove(m); _roomOf.Remove(m);
-            // пункт 5: пойманный монстр иногда оставляет эликсир (25 %)
-            if (r == DeathReason.Captured && InDungeon && _root != null && m != null && UnityEngine.Random.value < (ForceElixirDrop ? 1f : Elixirs.DropChance))
-            {
-                var pos = Level == 1 ? UpperCaves.SafeDrop(m.transform.position) : Level == 2 ? OvergrownRuins.SafeDrop(m.transform.position) : m.transform.position;
-                if (TrySpawnElixir(pos, out _)) ElixirDrops++;
-            }
         }
         /// <summary>Пункт 5: сколько эликсиров разложено на этаже при входе; сколько выпало из монстров; автотест — выпадение всегда.</summary>
         public int ElixirsOnFloor { get; private set; }
@@ -254,6 +248,7 @@ namespace Podz
             _spawnAccess.Clear();
             _authoredSpawns = null;
             ElixirDrops = 0;
+            ElixirsOnFloor = 0;
             InDungeon = true;
             var b = GetBiome(level);
             _root = new GameObject($"Dungeon_L{level}").transform;
@@ -325,19 +320,6 @@ namespace Podz
                 Decorate(level, b, c, i == _layout.Start, i == _layout.Stairs, type);
             }
 
-            // пункт 5: 2–3 целебных эликсира на этаж в случайных комнатах (не в стартовой)
-            var rooms = new List<int>();
-            for (int i = 0; i < _layout.Rooms.Count; i++) if (i != _layout.Start) rooms.Add(i);
-            ElixirsOnFloor = 0;
-            int want = UnityEngine.Random.Range(2, 4);
-            while (ElixirsOnFloor < want && rooms.Count > 0)
-            {
-                int pick = rooms[UnityEngine.Random.Range(0, rooms.Count)];
-                rooms.Remove(pick);
-                var rc = _layout.Rooms[pick].center;
-                var preferred = new Vector3(rc.x + UnityEngine.Random.Range(-2.5f, 2.5f), Origin.y, rc.z + UnityEngine.Random.Range(-2.5f, 2.5f));
-                if (TrySpawnElixir(preferred, out _)) ElixirsOnFloor++;
-            }
 
             // монстры (пункт 4): в каждой комнате, кроме стартовой, по 3; виды 60/40 между двумя монстрами этажа (+ «любимый» вид комнаты)
             for (int ri = 0; ri < _layout.Rooms.Count; ri++)
@@ -370,14 +352,6 @@ namespace Podz
             RuinsCollapseTrap.Create(_root, collapsePos, RoomCenter(5));
             var platePos=RoomCenter(2)+new Vector3(-6.4f,0,-1.8f);var darts=Hazard.Create(_root,platePos,"дротики",new Color(.62f,.51f,.30f),.8f,Dmg.TrapDarts);darts.RuinsVisual(0);
             if (!darts.UsesSavedVisual) OvergrownRuins.DartWallVisual(_root,RoomCenter(2)+new Vector3(-7.87f,0,-1.8f));
-            ElixirsOnFloor = 0;
-            int want = UnityEngine.Random.Range(2, 4);
-            for (int k = 0; k < want; k++)
-            {
-                var preferred = OvergrownRuins.Point(new[] { 1, 4, 6 }[k]);
-                if (TrySpawnElixir(preferred, out var placed)) { ElixirsOnFloor++; OvergrownRuins.Reserve(placed); }
-            }
-            FillUnplacedElixirs(want);
             Physics.SyncTransforms();for(int ri=1;ri<8;ri++)for(int k=0;k<PerRoom;k++)SpawnInRoom(b,ri,false);
             return _arrival;
         }
@@ -411,14 +385,6 @@ namespace Podz
             var trap=Hazard.Create(_root,hp,"сталактит",new Color(.48f,.62f,.65f),.9f,Dmg.TrapStalactite);
             if(Physics.Raycast(hp+Vector3.up,Vector3.up,out var roofHit,8,~0,QueryTriggerInteraction.Ignore))trap.UpperCaveStoneVisual(roofHit.point.y-hp.y);
             Hazard.Create(_root,RoomCenter(2)+new Vector3(-1.5f,0,2.4f),"споры",new Color(.5f,.58f,.3f),1,Dmg.TrapSpores,Status.Spores);
-            ElixirsOnFloor = 0;
-            int want = UnityEngine.Random.Range(2, 4);
-            for (int k = 0; k < want; k++)
-            {
-                var preferred = UpperCaves.Point(new[] { 1, 2, 4 }[k]);
-                if (TrySpawnElixir(preferred, out var placed)) { ElixirsOnFloor++; UpperCaves.Reserve(placed); }
-            }
-            FillUnplacedElixirs(want);
             Physics.SyncTransforms();
             for(int ri=1;ri<8;ri++)for(int k=0;k<PerRoom;k++)SpawnInRoom(b,ri,false);
             UpperCaveWaterAudio.Install(_root);
@@ -491,9 +457,9 @@ namespace Podz
             Arena = _root.GetComponentInChildren<DragonArenaLayout>();
             HealPickup.Create(_root, c + new Vector3(-13, 0, -13), 30f, HealKind.Well);
             _arrival = Arena != null && Arena.Entrance != null ? Arena.Entrance.position : c + new Vector3(0, 0, -14);
-            ElixirsOnFloor = 0;
-            if (TrySpawnElixir(c + new Vector3(-13, 0, -7), out _)) ElixirsOnFloor++;
-            if (TrySpawnElixir(c + new Vector3(13, 0, -7), out _)) ElixirsOnFloor++;
+            SpawnExpeditionElixir(0, c + new Vector3(-13, 0, -7));
+            SpawnExpeditionElixir(1, c + new Vector3(13, 0, -7));
+            SpawnExpeditionElixir(2, c + new Vector3(0, 0, 7));
             // Return portal is created by OnDragonDefeated, not available before victory.
             var room = Arena != null ? Arena.Room : new Bounds(c + Vector3.up * 6, new Vector3(DragonLair.InteriorSize, 12, DragonLair.InteriorSize));
             Spawn(MonsterKind.Dragon, Arena != null ? Arena.GroundAt(0) : c + DragonLair.GroundPoints[0], room, 180);
@@ -799,41 +765,32 @@ namespace Podz
             return false;
         }
 
-        bool TrySpawnElixir(Vector3 preferred, out Vector3 placed)
+        const int ExpeditionElixirLimit = 3;
+
+        internal bool CanClaimExpeditionElixir(int slot)
         {
-            Physics.SyncTransforms();
-            if (!TryFindElixirSite(preferred, out placed)) return false;
-            ElixirPickup.Create(_root, placed);
-            return true;
+            var save = GameFlow.I?.Save;
+            return InDungeon && Level == 4 && save != null && (uint)slot < ExpeditionElixirLimit &&
+                (save.expeditionElixirMask & (1 << slot)) == 0;
         }
 
-        // An initial bottle has no previous path; if its authored room had no valid point,
-        // choose a separate reachable placement. Never do this for a captured monster's drop.
-        void FillUnplacedElixirs(int want)
+        internal void ClaimExpeditionElixir(int slot)
         {
-            if (ElixirsOnFloor >= want) return;
-            Physics.SyncTransforms();
-            for (int ri = 0; ri < _layout.Rooms.Count && ElixirsOnFloor < want; ri++)
-            {
-                if (ri == _layout.Start || ri == _layout.Stairs) continue;
-                var room = _layout.Rooms[ri];
-                bool found = false;
-                for (float x = room.min.x + 1.4f; x < room.max.x - 1.3f && !found; x += .85f)
-                for (float z = room.min.z + 1.4f; z < room.max.z - 1.3f; z += .85f)
-                {
-                    var point = new Vector3(x, Origin.y, z);
-                    if (Level == 1 && !UpperCaves.Free(point, ri) ||
-                        Level == 2 && !OvergrownRuins.Free(point, ri) ||
-                        !IsElixirSite(point) || !CanReachRoom(point, room)) continue;
-                    ElixirPickup.Create(_root, point);
-                    if (Level == 1) UpperCaves.Reserve(point);
-                    if (Level == 2) OvergrownRuins.Reserve(point);
-                    ElixirsOnFloor++;
-                    found = true;
-                    break;
-                }
-            }
+            if (!CanClaimExpeditionElixir(slot)) return;
+            var game = GameFlow.I;
+            game.Save.expeditionElixirMask |= 1 << slot;
+            game.SaveNow();
         }
+
+        void SpawnExpeditionElixir(int slot, Vector3 preferred)
+        {
+            if (!CanClaimExpeditionElixir(slot)) return;
+            Physics.SyncTransforms();
+            if (!TryFindElixirSite(preferred, out var placed)) return;
+            ElixirPickup.Create(_root, placed).ExpeditionSlot = slot;
+            ElixirsOnFloor++;
+        }
+
 
         bool RoomRouteClear(Vector3 from, Vector3 to)
         {
@@ -1035,6 +992,7 @@ namespace Podz
             {
                 if (!died && PlayerRig.I.Health.IsDead) return;
                 Teardown();
+                if (GameFlow.I?.Save is SaveData save) save.expeditionElixirMask = 0;
                 // Единая атомарная операция переноса: из рюкзака убирается только принятое ледником.
                 int moved = 0;
                 var got = new List<ItemId>(); var parts = new List<string>();

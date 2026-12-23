@@ -249,7 +249,26 @@ namespace Podz
                     node.layer=source.gameObject.layer;
                     node.AddComponent<MeshFilter>().sharedMesh=mesh;
                     var rr = node.AddComponent<MeshRenderer>();
-                    rr.sharedMaterial = source.sharedMaterial;
+                    // Render the preserved continuous arch in the same local limestone as
+                    // the new tunnel shell, without changing its mesh envelope or pier colliders.
+                    if(_mountedSurface!=null)
+                    {
+                        rr.sharedMaterial=_mountedSurface.Atmosphere;
+                        var bounds=rr.bounds;
+                        var box=new Vector4(bounds.center.x,bounds.center.z,
+                            Mathf.Max(.65f,bounds.extents.x+.20f),Mathf.Max(.65f,bounds.extents.z+.20f));
+                        _mountedSurface.ApplyShaderState(rr,Vector4.zero,box,null,0,-1);
+                    }
+                    else
+                    {
+                        rr.sharedMaterial=source.sharedMaterial;
+                        if(rr.sharedMaterial!=null&&rr.sharedMaterial.HasProperty("_BaseColor"))
+                        {
+                            var tint=new MaterialPropertyBlock();
+                            tint.SetColor("_BaseColor",new Color(.83f,.74f,.60f,1f));
+                            rr.SetPropertyBlock(tint);
+                        }
+                    }
                     rr.shadowCastingMode = source.shadowCastingMode;
                     rr.receiveShadows = source.receiveShadows;
                     rr.lightProbeUsage = source.lightProbeUsage;
@@ -296,6 +315,7 @@ namespace Podz
                 Add(1.40f,-.21f,1.96f,-.21f,.347f);
                 var v=new List<Vector3>(640);
                 var uv=new List<Vector2>(640);
+                var colors=new List<Color>(640);
                 var t=new List<int>(960);
                 Vector3 Pt(Vector2 p,int i,int side) => new Vector3(p.x,p.y,depth[i]*side);
                 void QuadFace(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 desired)
@@ -303,6 +323,9 @@ namespace Podz
                     bool flip=Vector3.Dot(Vector3.Cross(b-a,c-a),desired)<0;
                     int n=v.Count;
                     v.Add(a);v.Add(b);v.Add(c);v.Add(d);
+                    float shade=.86f+.075f*Mathf.Sin((a.y+b.y+c.y+d.y)*2.1f+(a.x+b.x+c.x+d.x)*1.3f);
+                    var ink=new Color(shade,shade*.94f,shade*.80f,.1305f);
+                    for(int i=0;i<4;i++) colors.Add(ink);
                     bool alongDepth=Mathf.Abs(desired.z)<.5f;
                     Vector2 Tex(Vector3 p) => alongDepth ? new Vector2((p.x+p.y)*.52f,p.z*.54f)
                         : new Vector2(p.x*.51f,p.y*.53f);
@@ -323,7 +346,7 @@ namespace Podz
                 foreach(int i in new[]{0,inner.Count-1})
                     QuadFace(Pt(inner[i],i,-1),Pt(outer[i],i,-1),Pt(outer[i],i,1),Pt(inner[i],i,1),Vector3.down);
                 var m=new Mesh {name="Cave continuous stone arch - one visual mesh"};
-                m.SetVertices(v);m.SetUVs(0,uv);m.SetTriangles(t,0);
+                m.SetVertices(v);m.SetUVs(0,uv);m.SetColors(colors);m.SetTriangles(t,0);
                 m.RecalculateNormals();m.RecalculateTangents();m.RecalculateBounds();
                 return m;
             }

@@ -16,12 +16,13 @@ namespace Podz
             internal readonly string Key, Title, Details;
             internal readonly int Price;
             internal readonly ToolType? Tool;
+            internal readonly bool Elixir;
             internal readonly ItemId[] Goods;
             internal readonly Dictionary<ItemId, int> UnitsPerPack = new Dictionary<ItemId, int>();
 
-            internal Offer(string key, string title, string details, int price, ToolType? tool = null, ItemId[] goods = null)
+            internal Offer(string key, string title, string details, int price, ToolType? tool = null, ItemId[] goods = null, bool elixir = false)
             {
-                Key = key; Title = title; Details = details; Price = Mathf.Max(1, price); Tool = tool; Goods = goods;
+                Key = key; Title = title; Details = details; Price = Mathf.Max(1, price); Tool = tool; Goods = goods; Elixir = elixir;
                 if (goods == null) return;
                 foreach (var id in goods)
                     UnitsPerPack[id] = UnitsPerPack.TryGetValue(id, out int units) ? units + 1 : 1;
@@ -53,6 +54,7 @@ namespace Podz
             shop.Equipment(-1.36f, ToolType.Cleaver, prices?.CleaverPrice ?? 150, "Инструмент для разделки и охоты");
             shop.Equipment(-2.095f, ToolType.Hammer, prices?.HammerPrice ?? 300, "Открывается после покупки тесака");
             shop.Equipment(-2.83f, ToolType.Shield, prices?.ShieldPrice ?? 400, "Открывается после покупки молотка");
+            shop.ElixirDisplay(.37f);
             return shop;
         }
 
@@ -98,7 +100,7 @@ namespace Podz
             int affordable = Wallet.Coins / offer.Price;
             if (offer.Tool is ToolType tool)
                 return affordable > 0 && ToolBlocker(tool).Length == 0 ? 1 : 0;
-            return Mathf.Min(affordable, FridgeRoom(offer));
+            return Mathf.Min(affordable, offer.Elixir ? Elixirs.Max - Elixirs.Count : FridgeRoom(offer));
         }
 
         internal string BuyBlocker(int index, int count)
@@ -116,6 +118,7 @@ namespace Podz
             }
             if (count > Wallet.Coins / offer.Price)
                 return $"Не хватает монет: {Wallet.Coins}/{(long)offer.Price * count}";
+            if (offer.Elixir) return count <= Elixirs.Max - Elixirs.Count ? "" : "Недостаточно места для зелий";
             if (!offer.Tool.HasValue && count > FridgeRoom(offer)) return "В леднике не хватает места";
             return "";
         }
@@ -135,6 +138,15 @@ namespace Podz
                 GameFlow.I.Buy(type, offer.Price);
                 done = PlayerRig.I.Has(type);
                 return done ? $"Куплено: {offer.Title}. Инструмент на поясе" : Hints.Last;
+            }
+
+            if (offer.Elixir)
+            {
+                if (!Wallet.Spend(offer.Price * count)) return "Не хватает монет";
+                Elixirs.Count += count;
+                GameFlow.I.SaveNow();
+                done = true;
+                return $"Куплено: {offer.Title} ×{count}";
             }
 
             // BuyBlocker bounded both products by their actual capacity before multiplying.
@@ -240,6 +252,23 @@ namespace Podz
             display.SetParent(transform, false);
             display.localPosition = new Vector3(x, ShelfY, ShelfZ);
             return display;
+        }
+
+        void ElixirDisplay(float x)
+        {
+            _offers.Add(new Offer("Elixir", "Лечебное зелье", $"+{Elixirs.Heal:0} HP", 30, elixir: true));
+            var stand = ShelfObject("Sample_Elixir", x);
+            // Top display board of HallMerchantShelf reaches 1.686 m in the existing model.
+            stand.localPosition = new Vector3(x, 1.686f, ShelfZ + .20f);
+            Prim.Cube("Plinth", stand, new Vector3(0, .017f, 0), new Vector3(.35f, .034f, .24f), Oak, false);
+            var bottle = new GameObject("Vial").transform;
+            bottle.SetParent(stand, false);
+            bottle.localPosition = new Vector3(0, .122f, -.012f);
+            ElixirPickup.BuildBottle(bottle, 1f);
+            foreach (var col in bottle.GetComponentsInChildren<Collider>()) col.enabled = false;
+            var tag = Prim.Text(stand, new Vector3(0, .022f, .192f), $"Лечебное зелье | 30 монет | +{Elixirs.Heal:0} HP", .026f,
+                new Color(1f, .85f, .70f));
+            tag.transform.localRotation = Quaternion.Euler(0, 180f, 0);
         }
 
         void Equipment(float x, ToolType type, int price, string details)

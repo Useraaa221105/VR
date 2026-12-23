@@ -13,6 +13,8 @@ namespace Podz
         public int coins = 0;
         public int day = 1;
         public int elixirs;
+        // Missing in older saves: all three lair slots start unclaimed.
+        public int expeditionElixirMask;
         public bool hasCleaver, hasHammer, hasShield;
         public bool dragonDefeated, finished, dragonScaleCollected;
         public List<string> seenMonsters = new List<string>();

@@ -66,9 +66,7 @@ namespace Podz
             if (ring != null) Destroy(ring.gameObject); // добыча забрана — кольцо гаснет
             int coins = Random.Range(10, 21);
             Wallet.Add(coins);
-            bool elixir = Elixirs.Count < Elixirs.Max;
-            if (elixir) { Elixirs.Count++; Elixirs.Picked++; }
-            Hints.Show(elixir ? $"Сундук: +{coins} монет и {Elixirs.Name} ({Elixirs.Count}/{Elixirs.Max})" : $"Сундук: +{coins} монет ({Elixirs.FullText.ToLower()})", HintPri.Window);
+            Hints.Show($"Сундук: +{coins} монет", HintPri.Window);
             OpenedTotal++;
             _lid.localPosition += new Vector3(0, 0.15f, -0.2f);
             _lid.localRotation = Quaternion.Euler(-60, 0, 0);

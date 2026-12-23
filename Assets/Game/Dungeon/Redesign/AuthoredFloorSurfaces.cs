@@ -30,12 +30,21 @@ namespace Podz
             replacedRenderers = hidden;
         }
 
-        internal void ApplyShaderState(MeshRenderer renderer, Vector4 starterFloorMossBounds = default)
+        internal void ApplyShaderState(MeshRenderer renderer, Vector4 starterFloorMossBounds = default,
+            Vector4 interiorBounds = default, Vector4[] corridorBounds = null, int corridorCount = 0, float interiorMood = -1f)
         {
             if (renderer.sharedMaterial != atmosphere || lanterns == null || lanterns.Length == 0) return;
             var block = new MaterialPropertyBlock();
             block.SetVectorArray("_WholeCaveLanterns", lanterns);
             if (starterFloorMossBounds.w > 0f) block.SetVector("_StarterFloorMossBounds", starterFloorMossBounds);
+            if (interiorBounds.w > 0f || corridorCount > 0)
+            {
+                block.SetFloat("_F1InteriorRemaster", 1f);
+                block.SetVector("_F1RemasterBounds", interiorBounds);
+                block.SetFloat("_F1RemasterCorridorCount", corridorCount);
+                block.SetFloat("_F1InteriorMood", interiorMood);
+                if (corridorBounds != null) block.SetVectorArray("_F1RemasterCorridors", corridorBounds);
+            }
             renderer.SetPropertyBlock(block);
         }
 
@@ -98,16 +107,116 @@ namespace Podz
                     var center = _world.TransformPoint(room.center);
                     mossBounds = new Vector4(center.x, center.z, room.extents.x, room.extents.z);
                 }
+                // The authored F1 terrain stores the walkable rooms and the short connectors in
+                // spatial cells. Only their original, bounded footprints receive the new shader art.
+                Vector4[] passages = _level == 1 && Rooms.Length == 8 ? F1InteriorPassages() : null;
+                int remasterRooms = 0, remasterConnectors = 0;
                 foreach (var filter in _mountedSurface.GetComponentsInChildren<MeshFilter>(false))
                 {
                     if (filter.sharedMesh == null || !filter.TryGetComponent<MeshRenderer>(out var r) || !r.enabled) continue;
-                    _mountedSurface.ApplyShaderState(r, filter.transform == mossTarget ? mossBounds : Vector4.zero);
+                    Vector4 roomBox = Vector4.zero;
+                    Vector4[] corridorBoxes = null;
+                    int corridorCount = 0;
+                    float interiorMood = -1f;
+                    if (passages != null && filter.transform.parent != null &&
+                        filter.transform.parent.parent == _mountedSurface.transform)
+                    {
+                        string group = filter.transform.parent.name;
+                        bool room = group.StartsWith("Room_", StringComparison.Ordinal) && (filter.name == "Rock and masonry" || filter.name == "Water") &&
+                            int.TryParse(group.Substring(5), out int roomIndex) && roomIndex >= 0 && roomIndex < Rooms.Length;
+                        bool connector = group == "Background" && filter.name.StartsWith("Rock and masonry_", StringComparison.Ordinal);
+                        if (room || connector)
+                        {
+                            // A small wall allowance includes the thickness of the existing irregular room shell.
+                            if (room)
+                            {
+                                int localRoomIndex = int.Parse(group.Substring(5));
+                                interiorMood = localRoomIndex;
+                                var original = Rooms[localRoomIndex];
+                                var c = _world.TransformPoint(original.center);
+                                roomBox = new Vector4(c.x, c.z, original.extents.x + .32f, original.extents.z + .32f);
+                                if (filter.name == "Rock and masonry") remasterRooms++;
+                            }
+                            corridorBoxes = new Vector4[4];
+                              int connectorMask=filter.name == "Water" ? 0 : F1ConnectorMask(filter,passages,connector);
+                            for (int i = 0; i < passages.Length; i++)
+                            {
+                                var p = passages[i];
+                                if ((connectorMask & (1<<i)) == 0) continue;
+                                if (corridorCount >= corridorBoxes.Length)
+                                {
+                                    Debug.LogWarning("[F1 interior] More than four connectors in " + filter.name + "; retaining original extra connector surfaces.");
+                                    break;
+                                }
+                                corridorBoxes[corridorCount++] = p;
+                            }
+                            if (connector && corridorCount > 0) remasterConnectors++;
+                        }
+                    }
+                    _mountedSurface.ApplyShaderState(r, filter.transform == mossTarget ? mossBounds : Vector4.zero,
+                        roomBox, corridorBoxes, corridorCount, interiorMood);
                     if (filter.name != "Atlas - anchored light shafts") view.Triangles += (int)filter.sharedMesh.GetIndexCount(0) / 3;
                 }
+                if (passages != null) Debug.Log($"[F1 interior] {remasterRooms} room rock surfaces and {remasterConnectors} connector-containing cells; original geometry, distant material regions and collisions unchanged.");
                 Debug.Log($"[Authored surfaces] {id}: {hidden.Count} legacy renderers masked; no procedural surface emitted.");
                 return true;
             }
 
+            // Fixed UpperCaves graph, also used by existing RepairCaveContinuity. Coordinates
+            // come from the actual layout; each box ends at the original door openings.
+            Vector4[] F1InteriorPassages()
+            {
+                int[,] edges = {{0,1},{1,2},{2,3},{1,4},{4,5},{5,6},{6,7}};
+                var result = new Vector4[edges.GetLength(0)];
+                for (int i = 0; i < result.Length; i++)
+                {
+                    var a = Rooms[edges[i,0]]; var b = Rooms[edges[i,1]];
+                    var f = (b.center-a.center).normalized;
+                    bool x = Mathf.Abs(f.x) > .5f;
+                    var start = a.center + f*(x ? a.extents.x : a.extents.z);
+                    var end = b.center - f*(x ? b.extents.x : b.extents.z);
+                    var at = _world.TransformPoint((start+end)*.5f);
+                    float length = Vector3.Distance(start,end)*.5f + .30f;
+                    // Existing PassageFloor is 2.86m wide, tunnel has 1.4m half width.
+                    result[i] = new Vector4(at.x, at.z, x ? length : 1.57f, x ? 1.57f : length);
+                }
+                return result;
+            }
+
+            // Fetch each baked geometry buffer once, not once per candidate connector.
+            // The bounds, role and height criteria are identical to the former per-box scan.
+            int F1ConnectorMask(MeshFilter f, Vector4[] boxes, bool mixedBackground)
+            {
+                var bounds=f.GetComponent<MeshRenderer>().bounds;
+                int candidates=0;
+                for(int k=0;k<boxes.Length;k++)
+                {
+                    var b=boxes[k];
+                    if(bounds.max.x>=b.x-b.z && bounds.min.x<=b.x+b.z &&
+                       bounds.max.z>=b.y-b.w && bounds.min.z<=b.y+b.w) candidates|=1<<k;
+                }
+                if(!mixedBackground || candidates==0) return candidates;
+                var mesh=f.sharedMesh;
+                if(!mesh.isReadable) return 0;
+                var v=mesh.vertices;var color=mesh.colors;
+                if(v.Length!=color.Length) return 0;
+                var matrix=f.transform.localToWorldMatrix;
+                int found=0;
+                for(int i=0;i+2<v.Length && found!=candidates;i+=3)
+                {
+                    float role=color[i].a;
+                    if(!(Mathf.Abs(role-.105f)<.002f || role>=.116f && role<=.131f))continue;
+                    var p=matrix.MultiplyPoint3x4((v[i]+v[i+1]+v[i+2])/3f);
+                    if(p.y<_world.position.y-.25f || p.y>_world.position.y+4.75f) continue;
+                    for(int k=0;k<boxes.Length;k++)
+                    {
+                        int bit=1<<k;if((candidates&bit)==0||(found&bit)!=0)continue;
+                        var b=boxes[k];
+                        if(Mathf.Abs(p.x-b.x)<=b.z&&Mathf.Abs(p.z-b.y)<=b.w)found|=bit;
+                    }
+                }
+                return found;
+            }
             static Transform FindSurfacePath(Transform root, string path)
             {
                 foreach (var part in path.Split('/'))

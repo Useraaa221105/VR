@@ -13,6 +13,7 @@ namespace Podz
         [SerializeField] Transform _bottle;
         [SerializeField] float _phase; float _fullHintAt;
         public const float Radius = 1f;
+        internal int ExpeditionSlot { get; set; } = -1;
 
         public static ElixirPickup Create(Transform parent, Vector3 worldPos)
         {
@@ -82,7 +83,12 @@ namespace Podz
                 if (Time.time > _fullHintAt) { _fullHintAt = Time.time + 3f; Elixirs.Add(); }
                 return;
             }
-            if (Elixirs.Add()) { FX.Sparkle(transform.position + Vector3.up * 0.6f, Elixirs.Col); Destroy(gameObject); }
+            if (ExpeditionSlot >= 0 && (DungeonManager.I == null || !DungeonManager.I.CanClaimExpeditionElixir(ExpeditionSlot))) return;
+            if (!Elixirs.Add()) return;
+            if (ExpeditionSlot >= 0) DungeonManager.I.ClaimExpeditionElixir(ExpeditionSlot);
+            FX.Sparkle(transform.position + Vector3.up * .6f, Elixirs.Col);
+            enabled = false;
+            Destroy(gameObject);
         }
     }
 }

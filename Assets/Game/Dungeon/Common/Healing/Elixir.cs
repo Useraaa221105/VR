@@ -45,6 +45,8 @@ namespace Podz
             float before = h.HP;
             h.Heal(Heal, PlayerHealth.HealSource.Elixir);
             h.HealFlash();
+            // Persist the consumed purchased or expedition elixir, not only the wallet on purchase.
+            if (GameFlow.I != null) GameFlow.I.SaveNow();
             Sfx.Play(SfxId.Bubble);
             Sfx.Play(SfxId.Success, null, 0.5f);
             Say($"+{h.HP - before:0} HP — {Name} (осталось {Count})", HintPri.Action);

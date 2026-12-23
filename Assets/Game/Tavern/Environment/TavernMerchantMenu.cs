@@ -307,8 +307,8 @@ namespace Podz
             return b;
         }
 
-        int PageCount => (Fridge.Order.Length + PageSize - 1) / PageSize;
-        int SelectedIndex => _sell ? _page * PageSize + _selected : _selected;
+        int PageCount => Mathf.Max(1, ((_sell ? Fridge.Order.Length : _shop.Offers.Count) + PageSize - 1) / PageSize);
+        int SelectedIndex => _page * PageSize + _selected;
         int MaxQuantity => _sell ? _shop.MaxSell(Fridge.Order[SelectedIndex]) : _shop.MaxBuy(SelectedIndex);
 
         void ResetSelection()
@@ -382,7 +382,7 @@ namespace Podz
             SetText(_wallet, Wallet.Coins.ToString(), .055f, .235f);
             _buyRule.enabled = !_sell;
             _sellRule.enabled = _sell;
-            _pager.gameObject.SetActive(_sell);
+            _pager.gameObject.SetActive(PageCount > 1);
             _prev.SetInteractable(_page > 0);
             _next.SetInteractable(_page < PageCount - 1);
             SetText(_pageText, $"{_page + 1}/{PageCount}", .045f, .141f);
@@ -392,7 +392,7 @@ namespace Podz
             for (int i = 0; i < _cards.Length; i++)
             {
                 var card = _cards[i];
-                int index = _sell ? _page * PageSize + i : i;
+                int index = _page * PageSize + i;
                 bool visible = _sell ? index < Fridge.Order.Length : index < _shop.Offers.Count;
                 card.Root.gameObject.SetActive(visible);
                 if (!visible) continue;
@@ -409,7 +409,7 @@ namespace Podz
                 else
                 {
                     var offer = _shop.Offers[index];
-                    title = offer.Title; key = offer.Key; price = offer.Price;
+                    title = offer.Elixir ? $"{offer.Title} (+{Elixirs.Heal:0} HP)" : offer.Title; key = offer.Key; price = offer.Price;
                     owned = offer.Tool is ToolType type && _rig.Has(type);
                     badge = owned ? "✓" : "";
                     card.Target.name = "Buy_" + key;
