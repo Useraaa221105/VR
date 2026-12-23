@@ -369,7 +369,7 @@ namespace Podz
 
             void TrimBakedPassageMouths(RedesignView view,List<MeshCollider> tunnels)
             {
-                if(_level!=1||_mountedSurface==null||tunnels.Count!=7)return;
+                if(_level!=1||_mountedSurface==null||tunnels.Count!=7||HasCompactF1Surface)return;
                 int changedMeshes=0,changedTris=0;
                 // Baked CaveRim colour role = .105. The floor is at y=0 and
                 // cannot intersect the removal boxes (strict y>=.725).

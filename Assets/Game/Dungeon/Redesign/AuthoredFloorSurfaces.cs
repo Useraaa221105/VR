@@ -15,6 +15,44 @@ namespace Podz
         [SerializeField] bool starterFloorMossPilot;
         [SerializeField] Vector4[] lanterns;
         [SerializeField] string[] replacedRenderers;
+        // Exact canonical F1 visual bake. Hashes refer only to the 37 previously
+        // retired decorative boulders; the corresponding physical obstacles are
+        // removed only when every expected source mesh still matches.
+        [SerializeField] string[] f1CompactedPaths;
+        [SerializeField] int[] f1CompactedMasks;
+        [SerializeField] string[] f1RemovedRockSignatures;
+        internal bool HasCompactF1Marker => (f1CompactedPaths?.Length ?? 0) > 0 ||
+            (f1CompactedMasks?.Length ?? 0) > 0 || (f1RemovedRockSignatures?.Length ?? 0) > 0;
+        internal bool IsCompactF1 => f1CompactedPaths != null && f1CompactedMasks != null &&
+            f1CompactedPaths.Length == 13 && f1CompactedMasks.Length == 13 &&
+            f1RemovedRockSignatures != null && f1RemovedRockSignatures.Length == 37;
+        internal string[] F1RemovedRockSignatures => f1RemovedRockSignatures;
+        internal bool ValidateCompactF1MeshReferences()
+        {
+            if (!IsCompactF1 || GetComponentsInChildren<MeshFilter>(true).Length != 13) return false;
+            var paths = new HashSet<string>(StringComparer.Ordinal);
+            var hashes = new HashSet<string>(f1RemovedRockSignatures, StringComparer.Ordinal);
+            if (hashes.Count != 37 || hashes.Contains(null) || hashes.Contains("")) return false;
+            for (int i = 0; i < f1CompactedPaths.Length; i++)
+            {
+                var path = f1CompactedPaths[i];
+                if (string.IsNullOrEmpty(path) || !paths.Add(path) || f1CompactedMasks[i] < 0 || f1CompactedMasks[i] > 127)
+                    return false;
+                var t = transform.Find(path);
+                if (t == null || !t.TryGetComponent<MeshFilter>(out var f) || f.sharedMesh == null ||
+                    !f.sharedMesh.isReadable || f.sharedMesh.subMeshCount != 1 || f.sharedMesh.GetTopology(0) != MeshTopology.Triangles ||
+                    !t.TryGetComponent<MeshRenderer>(out var r) || !r.enabled)
+                    return false;
+            }
+            return true;
+        }
+        internal int F1BakedConnectorMask(Transform filter, int fallback)
+        {
+            if (!IsCompactF1) return fallback;
+            string path = filter.parent.name + "/" + filter.name;
+            int index = Array.IndexOf(f1CompactedPaths, path);
+            return index < 0 ? fallback : f1CompactedMasks[index];
+        }
         public string LayoutKey => layoutKey;
         public Material Atmosphere => atmosphere;
         public Vector4[] Lanterns => lanterns;
@@ -138,7 +176,8 @@ namespace Podz
                                 if (filter.name == "Rock and masonry") remasterRooms++;
                             }
                             corridorBoxes = new Vector4[4];
-                              int connectorMask=filter.name == "Water" ? 0 : F1ConnectorMask(filter,passages,connector);
+                            int connectorMask=filter.name == "Water" ? 0 :
+                                _mountedSurface.F1BakedConnectorMask(filter.transform, _mountedSurface.IsCompactF1 ? 0 : F1ConnectorMask(filter,passages,connector));
                             for (int i = 0; i < passages.Length; i++)
                             {
                                 var p = passages[i];
@@ -160,6 +199,28 @@ namespace Podz
                 if (passages != null) Debug.Log($"[F1 interior] {remasterRooms} room rock surfaces and {remasterConnectors} connector-containing cells; original geometry, distant material regions and collisions unchanged.");
                 Debug.Log($"[Authored surfaces] {id}: {hidden.Count} legacy renderers masked; no procedural surface emitted.");
                 return true;
+            }
+
+            internal bool HasCompactF1Surface => _level == 1 && _mountedSurface != null && _mountedSurface.HasCompactF1Marker;
+
+            // The compact assets do not contain the obsolete panorama. If they
+            // cannot be mounted, use the existing complete procedural branch,
+            // not a partially mounted, empty background.
+            internal void DiscardF1CompactMount(RedesignView view)
+            {
+                if (_level != 1) return;
+#if UNITY_EDITOR
+                if (_mountedSurface == null && UnityEditor.SessionState.GetBool(SurfaceCaptureState, false))
+                    return; // Explicit editor capture must retain its authored prop source.
+#endif
+                _authoredProps = null;
+                if (_mountedSurface == null) return;
+                _mountedSurface.gameObject.SetActive(false);
+                Object.Destroy(_mountedSurface.gameObject);
+                _mountedSurface = null;
+                view.AuthoredSurfaceRoot = null;
+                view.Hidden.Clear(); // Nothing has been hidden until view.Switch(true).
+                view.Triangles = 0;
             }
 
             // Fixed UpperCaves graph, also used by existing RepairCaveContinuity. Coordinates

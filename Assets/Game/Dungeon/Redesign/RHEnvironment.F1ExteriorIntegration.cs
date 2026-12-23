@@ -23,7 +23,7 @@ namespace Podz
                     }
                 _f1Exterior=F1ExteriorWorld.Install(_host,C,Rooms,view,_mountedSurface.Atmosphere);
                 if(_f1Exterior==null)return;
-                TrimF1OldExterior(view);
+                if (!HasCompactF1Surface) TrimF1OldExterior(view);
             }
 
             // The authored F1 surfaces are mixed triangle batches, not separate gameplay/nonplay folders.

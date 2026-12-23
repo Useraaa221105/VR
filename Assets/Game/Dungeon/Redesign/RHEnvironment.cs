@@ -13,13 +13,28 @@ namespace Podz
             var host=new GameObject("Redesign — walkable foreground and cavern skyline");
             host.transform.SetParent(world,false);
             var view=host.AddComponent<RedesignView>();
+            Backdrop b=null;
             try {
-                var b=new Backdrop(world,host.transform,layout,floor,eye);
+                b=new Backdrop(world,host.transform,layout,floor,eye);
                 if (!b.Ready) { UnityEngine.Object.Destroy(host); return null; }
                 b.SetAtlas(floor);
                 if (floor==1) b.PrepareGrotto();
                 b.PrepareAuthoredProps();
                 bool mountedSurface=b.TryMountSurface(view);
+                if (floor == 1 && b.HasCompactF1Surface)
+                {
+                    // The new exterior must be ready before retiring old physical
+                    // decor or committing the compact mask. On any failure, use
+                    // the original procedural generation and the original obstacles.
+                    if (b.ValidateCompactF1Rocks()) b.InstallF1Exterior(view);
+                    if (!b.HasF1Exterior)
+                    {
+                        Debug.LogWarning("[F1 compact] validation or exterior unavailable; using procedural scenery.");
+                        b.DiscardF1CompactMount(view);
+                        mountedSurface=false;
+                    }
+                }
+                if(floor==1 && !mountedSurface) b.DiscardF1CompactMount(view);
                 if(floor==1) b.PruneF1RepeatedBoulders(view);
                 if (!mountedSurface) {
                     if(floor==1) { FloodedCave(b,view); b.DressOpenFirstFloor(); } else if(floor==2) Ruins(b); else if(floor==3) Fort(b); else City(b);
@@ -41,7 +56,7 @@ namespace Podz
                     b.CaptureSurface(view);
                 }
                 if(floor>=2) b.AddAtlasAccentLights(floor);
-                if(floor==1) b.InstallF1Exterior(view);
+                if(floor==1 && !b.HasF1Exterior) b.InstallF1Exterior(view);
                 if(b.HasF1Exterior) b.AppendF1ProtectedProps(); else b.AppendAuthoredProps();
                 if(floor==1) { b.RepairCaveContinuity(view); b.DressF1Architecture(view); b.DressFirstFloorInteriors(view,layout); b.BuildAtlasShafts(floor,view); }
                 if(floor==2) b.RepairRuinsContinuity(view);
@@ -52,7 +67,15 @@ namespace Podz
                 if(!b.HasF1Exterior) BlueVistas.Install(world,layout,floor);
                 return view;
             }
-            catch(Exception e) { Debug.LogError("[Redesign] reverting visuals: "+e); UnityEngine.Object.Destroy(host); return null; }
+            catch(Exception e) {
+                Debug.LogError("[Redesign] reverting visuals: "+e);
+                if (floor==1 && b!=null && b.HasCompactF1Surface)
+                {
+                    view.Switch(false);
+                    b.RestoreCompactF1Rocks();
+                }
+                UnityEngine.Object.Destroy(host); return null;
+            }
         }
 
         internal sealed partial class Backdrop

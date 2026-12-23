@@ -12,8 +12,67 @@ namespace Podz
             // colliders, never a region of the floor or supporting architecture.
             // Keep the two root-span footings in the root hall and the bank stone
             // supporting the fallen column in the flooded gallery.
+            List<SphereCollider> _validatedCompactF1Rocks;
+            readonly List<(SphereCollider rock, Renderer renderer, bool rendered)> _compactF1Disabled = new();
+            internal void RestoreCompactF1Rocks()
+            {
+                foreach (var item in _compactF1Disabled)
+                {
+                    if (item.rock == null) continue;
+                    item.rock.gameObject.SetActive(true); item.rock.enabled = true;
+                    if (item.renderer != null) item.renderer.enabled = item.rendered;
+                }
+                _compactF1Disabled.Clear();
+                Physics.SyncTransforms();
+            }
+            // Validate every exact original boulder mesh (local-space quantized
+            // vertices and ordered triangles) before mounting the compact bake.
+            // A changed layout never silently leaves invisible collision.
+            internal bool ValidateCompactF1Rocks()
+            {
+                if (!HasCompactF1Surface) return true;
+                if (!_mountedSurface.ValidateCompactF1MeshReferences()) return false;
+                var wanted = new HashSet<string>(_mountedSurface.F1RemovedRockSignatures, System.StringComparer.Ordinal);
+                var matched = new List<SphereCollider>();
+                foreach (var rock in _world.GetComponentsInChildren<SphereCollider>(false))
+                {
+                    if (rock.name != "NaturalFracturedRock" || !rock.enabled || rock.isTrigger ||
+                        !rock.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null || !filter.sharedMesh.isReadable)
+                        continue;
+                    var m = filter.sharedMesh;
+                    var transform = _world.worldToLocalMatrix * rock.transform.localToWorldMatrix;
+                    ulong hash = 14695981039346656037UL;
+                    void Add(int x) { unchecked { hash ^= (uint)x; hash *= 1099511628211UL; } }
+                    foreach (var v in m.vertices)
+                    {
+                        var q = transform.MultiplyPoint3x4(v);
+                        Add(Mathf.RoundToInt(q.x * 500)); Add(Mathf.RoundToInt(q.y * 500)); Add(Mathf.RoundToInt(q.z * 500));
+                    }
+                    foreach (var i in m.triangles) Add(i);
+                    if (wanted.Remove(hash.ToString("X16"))) matched.Add(rock);
+                }
+                if (wanted.Count != 0 || matched.Count != 37) return false;
+                _validatedCompactF1Rocks = matched;
+                return true;
+            }
+
             internal void PruneF1RepeatedBoulders(RedesignView view)
             {
+                if (HasCompactF1Surface)
+                {
+                    if (_validatedCompactF1Rocks == null || _validatedCompactF1Rocks.Count != 37)
+                        throw new System.InvalidOperationException("Compact F1 boulder proof missing.");
+                    foreach (var rock in _validatedCompactF1Rocks)
+                    {
+                        rock.TryGetComponent<Renderer>(out var renderer);
+                        _compactF1Disabled.Add((rock, renderer, renderer != null && renderer.enabled));
+                        if (renderer != null) renderer.enabled = false;
+                        rock.enabled = false; rock.gameObject.SetActive(false);
+                    }
+                    Physics.SyncTransforms();
+                    Debug.Log("[F1 compact] 37 verified decorative obstacles disabled; triangle removal already baked.");
+                    return;
+                }
                 if (_level != 1 || Rooms.Length != 8 || !OpenFirstFloor) return;
                 Vector3Int Key(Vector3 v) => new Vector3Int(Mathf.RoundToInt(v.x*500),Mathf.RoundToInt(v.y*500),Mathf.RoundToInt(v.z*500));
                 int total=0,triangles=0;
