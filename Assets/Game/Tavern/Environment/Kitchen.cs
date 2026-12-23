@@ -144,6 +144,7 @@ namespace Podz
             KitchenArt.Ground(prepArt, "CuttingBoard", new Vector3(KitchenPreparation.BoardX, .9f, 2.55f), "Board");
             Board = KitchenBoard.Install(prepArt);
             KitchenArt.Facing(prepArt, "KitchenGrill", new Vector3(KitchenPreparation.GrillX, .9f, 2.55f), 180f, "Grill");
+            SpiceShaker.Install(t);
             BuildTaps(t);
             StationLabel(t, _board.center, "ДОСКА");
             StationLabel(t, _grill.center, "ГРИЛЬ");

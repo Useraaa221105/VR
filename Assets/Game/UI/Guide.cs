@@ -182,19 +182,20 @@ namespace Podz
             bool dragon = GameFlow.I != null && GameFlow.I.Save.dragonDefeated;
             var list = Recipes.ForStage(stage, dragon);
             // сначала — заказ ждущего гостя (самого нетерпеливого), если на него хватает продуктов
-            var order = OrderFor(list);
+            list.RemoveAll(r => !Recipes.Fits(r, c));
+            var order = OrderFor(list, c);
             if (order != null) return order;
-            foreach (var r in list) if (Recipes.HasIngredients(r)) return r;
+            foreach (var r in list) if (Recipes.HasIngredients(r, c)) return r;
             return list.Count > 0 ? list[0] : Recipes.All[0];
         }
 
-        static Recipe OrderFor(List<Recipe> list)
+        static Recipe OrderFor(List<Recipe> list, Cauldron c)
         {
             var gm = GuestManager.I;
             if (gm == null) return null;
             Recipe best = null; float bp = 2f;
             foreach (var g in gm.Guests)
-                if (g != null && g.Waiting && !g.Assigned && g.Order != null && list.Contains(g.Order) && Recipes.HasIngredients(g.Order) && g.PatienceFrac < bp)
+                if (g != null && g.Waiting && !g.Assigned && g.Order != null && list.Contains(g.Order) && Recipes.HasIngredients(g.Order, c) && g.PatienceFrac < bp)
                 { bp = g.PatienceFrac; best = g.Order; }
             return best;
         }
@@ -292,11 +293,23 @@ namespace Podz
             "Курок на настенном рычаге опорожнит оба котла.");
 
         internal static bool NeedsHeatChange(Cauldron c) =>
-            c != null && !c.Draining && c.State == SoupState.Cooking && !c.StirNow && c.Recipe != null &&
+            c != null && !c.Draining && c.State == SoupState.Cooking && !c.StirNow && !c.WaitingForSpices && c.Recipe != null &&
             (c.CurrentHeat == 0 || (c.DraftUnlocked && c.CurrentHeat != c.Recipe.Heat));
 
         internal static bool HoldingFirewood =>
             PlayerRig.I != null && (PlayerRig.I.Right?.Held is Firewood || PlayerRig.I.Left?.Held is Firewood);
+
+        internal static string SpiceHint(Cauldron c)
+        {
+            if (!(c.NextSpice is Spice kind)) return "";
+            var jar = SpiceShaker.Find(kind);
+            string name = Recipes.SpiceName(kind);
+            if (jar && jar.Holder)
+                return ControlHints.ForMode($"{name} — E по котлу, Q вернуть",
+                    $"{name} — выпрями баночку и наклони крышкой вниз над котлом");
+            return ControlHints.ForMode($"Нужна специя: {name}. E на баночке справа от гриля, затем E по котлу",
+                $"Нужна специя: {name}. Возьми баночку (Grip) и наклони над котлом");
+        }
 
         internal static string HeatHint(Cauldron c)
         {
@@ -326,7 +339,7 @@ namespace Podz
                 string prep = id == ItemId.MushroomLegs ? " (очистить плашмя15см, потом2реза)" : info.Prep == PrepKind.None ? "" : $" ({info.PrepText})";
                 steps.Add(($"{Items.Name(id)}{prep} → в котёл", inPot));
             }
-            steps.Add(($"Варить {r.CookTime:0} с, мешать половником ({Tools.KitchenKey(ToolType.Ladle)}) по сигналу", c != null && c.State == SoupState.Ready));
+            steps.Add((c != null && c.NextSpice.HasValue ? SpiceHint(c) : $"Варить {r.CookTime:0} с · {r.SpiceText}", c != null && c.State == SoupState.Ready));
             steps.Add((c != null && c.ReadyToScoop ? BowlHint() : "Зачерпни суп миской → окно → колокольчик", Bowl.All.Count > 0 && c != null && c.State != SoupState.Cooking && c.State != SoupState.Ready));
             return steps;
         }
@@ -438,7 +451,7 @@ namespace Podz
                 if (c != null && c.gameObject.activeInHierarchy && NeedsHeatChange(c)) return HeatHint(c);
             foreach (var c in Cauldron.All)
                 if (c != null && c.gameObject.activeInHierarchy && (c.State == SoupState.Cooking || c.State == SoupState.Water))
-                    return c.State == SoupState.Cooking ? $"Варится «{c.Recipe?.Name}» — мешай половником{ControlHints.ForMode(" (" + Tools.KitchenKey(ToolType.Ladle) + ")", "")}, когда котёл просит" : "Клади продукты в котёл по карточке рецепта";
+                    return c.NextSpice.HasValue && !c.StirNow ? SpiceHint(c) : c.State == SoupState.Cooking ? $"Варится «{c.Recipe?.Name}» — мешай половником{ControlHints.ForMode(" (" + Tools.KitchenKey(ToolType.Ladle) + ")", "")}, когда котёл просит" : "Клади продукты в котёл по карточке рецепта";
             foreach (var c in Cauldron.All)
                 if (c != null && c.gameObject.activeInHierarchy && (c.State == SoupState.Ruined || c.State == SoupState.Burnt))
                     return DrainHint();
@@ -589,7 +602,7 @@ namespace Podz
             "Добудь слайма: оглуши плашмя сверху (ЛКМ), затем разрежь ребром (ПКМ)",
             "Вернись в таверну через портал «В таверну»",
             "Кувшин (E) → левый кран «Вода» (E) → котёл (E)",
-            "Свари «Желейную похлёбку» по карточке рецепта справа",
+            "Свари похлёбку. Соль справа от гриля: E взять, E над котлом, Q вернуть",
             "Поставь миску на окно раздачи и позвони в колокольчик",
         };
         public int Step { get; private set; }
@@ -604,7 +617,7 @@ namespace Podz
             "Ударь сверху плашмя. Пока слайм оглушён, разрежь ребром сверху",
             "Вернись в таверну через портал",
             "Возьми кувшин (Grip), наполни под краном «Вода» и наклони над котлом",
-            "Свари похлёбку по карточке над котлом",
+            "Свари похлёбку. Возьми соль справа от гриля (Grip) и наклони над котлом",
             "Поставь миску на окно и позвони в колокольчик",
         };
         public string Current => !Active ? "" : Step == 6 ? Guide.WaterHint() :

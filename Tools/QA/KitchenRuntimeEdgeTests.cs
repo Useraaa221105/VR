@@ -78,8 +78,64 @@ internal static class KitchenRuntimeEdge
             contents.Add(ids[0]); Check(Recipes.Match(contents,stage,false)==null,"excess item invalid");
         }
     }
+    static void Spices()
+    {
+        var tilt = new TiltGate();
+        Check(!tilt.Tip(1f) && !tilt.Tip(0f), "upright or sideways");
+        Check(tilt.Tip(-.35f), "tilt dispenses");
+        for (int frame=0; frame<150; ++frame)
+            Check(!tilt.Tip(frame%2==0 ? -.7f : -.1f), "held and jittering");
+        Check(!tilt.Tip(.8f) && tilt.Tip(-1), "upright resets the tilt");
+
+        var first = new Seasoning();
+        var second = new Seasoning();
+        var icons = new List<RecipePortion>();
+        var items = new List<ItemId>();
+        foreach (var recipe in Recipes.All)
+        {
+            first.Clear();
+            items.Clear();
+            int count = recipe.Items.Length;
+            foreach (var kv in recipe.Spices) count += kv.Value;
+            RecipePortion.Collect(icons,recipe,items,first);
+            Check(icons.Count==count,"all ingredients and doses");
+            foreach (var id in recipe.Items)
+            {
+                items.Add(id);
+                RecipePortion.Collect(icons,recipe,items,first);
+                Check(icons.Count==--count,"one food removes one icon");
+            }
+            foreach (var kv in recipe.Spices)
+            {
+                for (int i=0;i<kv.Value;++i)
+                {
+                    Check(first.Next(recipe).HasValue && first.Missing(recipe,kv.Key)==kv.Value-i,"required dose");
+                    first.Add(kv.Key);
+                    RecipePortion.Collect(icons,recipe,items,first);
+                    Check(icons.Count==--count,"one dose removes one icon");
+                }
+            }
+            Check(icons.Count==0 && !first.Next(recipe).HasValue, "fully seasoned");
+            Check(second.Next(recipe).HasValue, "independent pot");
+            foreach (Spice kind in Enum.GetValues(typeof(Spice))) first.Add(kind);
+            Check(!first.Oversalted(recipe),"one extra per type");
+            foreach (Spice kind in Enum.GetValues(typeof(Spice)))
+            {
+                second.Clear();
+                recipe.Spices.TryGetValue(kind,out int needed);
+                for(int n=0;n<needed+2;n++) second.Add(kind);
+                Check(second.Oversalted(recipe),"two excess including unlisted");
+                if(needed==0) Check(second.Next(recipe).HasValue,"wrong kind cannot substitute");
+                second.Clear();
+                Check(!second.Oversalted(recipe) && second.Next(recipe).HasValue,"drain resets");
+            }
+        }
+        Console.WriteLine("PASS seasoning, tilt latch, excess and icon counts for "+Recipes.All.Count+" recipes");
+    }
+
     static void Main()
     {
+        Spices();
         for(int n=1;n<=15;n++) for(int a=0;a<=n;a++) for(int b=0;b<=n-a;b++)
             for(int waste=0;waste<=n-a-b;waste++) foreach(bool rev in new[]{false,true})
                 Pattern(n,a,b,waste,rev);

@@ -1,40 +1,22 @@
 using System.Collections.Generic;
-using System.Text;
 using UnityEngine;
 
 namespace Podz
 {
-    /// <summary>
-    /// Большой экран рецепта на стене над котлом: название, цена, огонь, заказ; слева ингредиенты с иконками и ✅/❌
-    /// (где лежит или где добыть), справа шаги: выполненные — зелёной галочкой, текущий — жёлтой полосой со стрелкой.
-    /// Внизу — подсказка Сенши к текущему шагу.
-    /// </summary>
+    /// <summary>Настенная подсказка использует те же порции, что и ближайший котёл.</summary>
     public class RecipeScreen : MonoBehaviour
     {
         public static readonly List<RecipeScreen> All = new List<RecipeScreen>();
-        public const int MaxIng = 4, MaxSteps = 8;
         public const float W = 1.6f, H = 1.22f;
 
         public Cauldron Cauldron { get; private set; }
-        public Recipe Recipe { get; private set; }
-        public int CurrentStep { get; private set; } = -1;
-        public int DoneCount { get; private set; }
-        public int StepCount { get; private set; }
-        public int OkCount { get; private set; }
-        public int MissingCount { get; private set; }
-        public string Senshi { get; private set; } = "";
-        public string Text { get; private set; } = "";
+        public Recipe Recipe => Cauldron ? Cauldron.DisplayRecipe : null;
+        public int MissingCount => _icons?.Count ?? 0;
         public bool Visible => _root != null && _root.gameObject.activeSelf;
         public Vector3 Center => _root.position;
 
         [SerializeField] Transform _root;
-        Transform _grid, _dish;
-        [SerializeField] TextMesh _title, _order, _senshi;
-        float _next;
-        string _last = "";
-        public int Tiles { get; private set; }
-
-        static readonly Color Ink = new Color(1f, 0.93f, 0.78f), Yellow = new Color(1f, 0.82f, 0.25f);
+        RecipeIcons _icons;
 
         public static RecipeScreen Create(Transform parent, Cauldron c, Vector3 localPos, float yaw)
         {
@@ -50,7 +32,6 @@ namespace Podz
                 s._root.SetParent(s.transform, false);
                 s.Build();
             }
-            else SavedDungeonAssets.RestoreText(s.gameObject);
             s._root.localPosition = localPos;
             s._root.localRotation = Quaternion.Euler(0, yaw, 0);
             if (Application.isPlaying) All.Add(s);
@@ -64,143 +45,24 @@ namespace Podz
             Prim.Cube("Frame", t, new Vector3(0, 0, 0.02f), new Vector3(W + 0.08f, H + 0.08f, 0.02f), new Color(0.42f, 0.27f, 0.14f), false);
             var bg = Prim.Cube("Bg", t, new Vector3(0, 0, 0.005f), new Vector3(W, H, 0.01f), new Color(0.09f, 0.08f, 0.07f), false);
             Prim.SetEmission(bg.GetComponent<Renderer>(), new Color(0.03f, 0.025f, 0.02f));
-            const float z = -0.012f;
-            _title = Prim.Text(t, new Vector3(-0.6f, 0.52f, z), "", 0.085f, Yellow, TextAnchor.MiddleLeft); _title.fontStyle = FontStyle.Bold;
-            _order = Prim.Text(t, new Vector3(0.76f, 0.52f, z), "", 0.06f, Yellow, TextAnchor.MiddleRight); _order.fontStyle = FontStyle.Bold;
-            _senshi = Prim.Text(t, new Vector3(0, -0.545f, z), "", 0.045f, new Color(0.75f, 1f, 0.75f), TextAnchor.MiddleCenter);
             _root.gameObject.SetActive(false);
         }
-
-        static string Wrap2(string s, int max)
-        {
-            if (s.Length <= max) return s;
-            int cut = s.LastIndexOf(' ', max);
-            if (cut < 4) return Clip(s, max);
-            var rest = s.Substring(cut + 1);
-            return s.Substring(0, cut) + "\n" + Clip(rest, max);
-        }
-        static string Clip(string s, int max) => s.Length <= max ? s : s.Substring(0, max - 1) + "…";
-        static void Act(Transform t, bool on) { if (t.gameObject.activeSelf != on) t.gameObject.SetActive(on); }
 
         /// <summary>Шаг рецепта → продукт (для шагов-ингредиентов), иначе null.</summary>
         public static ItemId? StepItem(Recipe r, int step) => step >= 1 && step <= r.Items.Length ? r.Items[step - 1] : (ItemId?)null;
 
-        static int OnKitchen(ItemId id)
+        void LateUpdate()
         {
-            int n = 0;
-            foreach (var i in Ingredient.All) if (i != null && i.Id == id && i.Available) n++;
-            return n;
-        }
-
-        void Update()
-        {
-            if (Time.unscaledTime < _next) return;
-            _next = Time.unscaledTime + 0.2f;
-            bool show = Cauldron != null && Cauldron.gameObject.activeInHierarchy && !(DungeonManager.I != null && DungeonManager.I.InDungeon);
-            Act(_root, show);
-            if (!show) return;
-            Refresh();
+            bool show = Cauldron && Cauldron.isActiveAndEnabled && !Cauldron.Draining &&
+                !(DungeonManager.I != null && DungeonManager.I.InDungeon);
+            if (show != Visible) _root.gameObject.SetActive(show);
+            if (show) Refresh();
         }
 
         public void Refresh()
         {
-            var c = Cauldron;
-            var r = Guide.CookableRecipe(c);
-            var steps = Guide.RecipeSteps(c, r);
-            int cur = Guide.CurrentStep(c, r, steps);
-            var who = Guide.WaitingFor(r);
-            // ингредиенты: в котле / на кухне / в леднике ×N / кладовая ∞ / нет — где добыть
-            var left = new List<ItemId>(c.Contents);
-            bool cooking = c.State == SoupState.Cooking || c.State == SoupState.Ready;
-            var need = new Dictionary<ItemId, int>();
-            var rows = new List<(ItemId id, bool ok, string where)>();
-            foreach (var id in r.Items)
-            {
-                if (left.Remove(id) || cooking) { rows.Add((id, true, "в котле")); continue; }
-                need.TryGetValue(id, out var k); need[id] = k + 1;
-                int kitchen = OnKitchen(id);
-                if (k < kitchen) rows.Add((id, true, "взят, лежит на кухне"));
-                else if (Fridge.Infinite(id)) rows.Add((id, true, "кладовая ∞"));
-                else if (k - kitchen < Fridge.Count(id)) rows.Add((id, true, $"в леднике ×{Fridge.Count(id)}"));
-                else rows.Add((id, false, "нет — добудь: " + FoodModels.SourceText(id)));
-            }
-            var sb = new StringBuilder();
-            sb.Append(GameFlow.I != null ? GameFlow.I.TavernStage : 1).Append('|').Append(r.Index).Append('|').Append(cur).Append('|').Append(who != null ? who.Table : -1).Append('|').Append((int)(c.Progress01 * 20)).Append('|').Append(c.State);
-            sb.Append('|').Append(c.Draining).Append('|').Append(c.CurrentHeat).Append('|').Append(c.StirNow).Append('|').Append(Guide.HoldingFirewood)
-                .Append('|').Append(Guide.HeldBowl?.IsEmpty);
-            foreach (var x in rows) sb.Append('|').Append(x.ok).Append(x.where);
-            if (cur == 0) sb.Append('|').Append(steps[0].text);
-            var key = sb.ToString();
-            if (key == _last && Recipe == r) return;
-            _last = key;
-            Recipe = r;
-
-            int stage = GameFlow.I != null ? GameFlow.I.TavernStage : 1;
-            string sub = $"цена {r.Price}  ·  жар: {Recipes.HeatName(r.Heat)}";
-            if (stage >= 3 && r.Spices.Count > 0) sub += "  ·  " + r.SpiceText;
-            if (c.State == SoupState.Cooking) sub += $"  ·  готово {c.Progress01 * 100f:0}%";
-            _title.text = r.Name;
-            Prim.FitWidth(_title, W - 0.62f);
-            _order.text = who != null ? $"стол {who.Table + 1}" : "";
-            OkCount = 0; MissingCount = 0;
-            var all = new StringBuilder();
-            all.Append("РЕЦЕПТ: ").Append(r.Name).Append('\n').Append(sub).Append('\n').Append(who != null ? $"Заказ: стол {who.Table + 1}" : "").Append('\n');
-            foreach (var x in rows)
-            {
-                if (x.ok) OkCount++; else MissingCount++;
-                all.Append(x.ok ? "[+] " : "[-] ").Append(Items.Name(x.id)).Append(" — ").Append(x.where).Append('\n');
-            }
-            StepCount = steps.Count; DoneCount = 0; CurrentStep = cur;
-            for (int i = 0; i < steps.Count; i++)
-            {
-                var st = steps[i];
-                if (st.done) DoneCount++;
-                all.Append(st.done ? "[x] " : i == cur ? "[>] " : "[ ] ").Append(i + 1).Append(". ").Append(st.text).Append('\n');
-            }
-            Senshi = SenshiLine(c, r, cur, rows);
-            _senshi.text = Clip(Senshi, 70);
-            all.Append("Сенши: «").Append(Senshi).Append('»');
-            Text = all.ToString();
-            // картинки: блюдо + плитки шагов (перестраиваются только при изменении)
-            if (_dish == null || _dish.name != "Dish_" + r.Index)
-            {
-                if (_dish != null) { _dish.SetParent(null); Destroy(_dish.gameObject); }
-                _dish = KIcons.Dish(_root, r, new Vector3(-0.7f, 0.5f, -0.05f), 0.13f);
-            }
-            if (_grid != null) { _grid.SetParent(null); Destroy(_grid.gameObject); }
-            _grid = new GameObject("Grid").transform; _grid.SetParent(_root, false);
-            Tiles = RecipePicture.Grid(_grid, RecipePicture.Steps(c, r, stage), r, 0.42f, 1f);
-        }
-
-        static string SenshiLine(Cauldron c, Recipe r, int cur, List<(ItemId id, bool ok, string where)> rows)
-        {
-            if (c.Draining) return Guide.DrainingHint;
-            if (c.State == SoupState.Ruined || c.State == SoupState.Burnt) return Guide.DrainHint();
-            if (Guide.NeedsHeatChange(c)) return Guide.HeatHint(c);
-            if (cur < 0) return "Всё сделано! Гость будет доволен.";
-            if (cur == 0) return Guide.WaterHint();
-            var item = StepItem(r, cur);
-            if (item.HasValue)
-            {
-                var id = item.Value; var info = Items.Get(id); string n = info.Name;
-                if (cur - 1 < rows.Count && !rows[cur - 1].ok) return Clip($"Нет «{n}»! Добудь: {FoodModels.SourceText(id)}", 64);
-                string knife = Tools.KitchenKey(ToolType.Knife), cleaver = Tools.KitchenKey(ToolType.Cleaver), hammer = Tools.KitchenKey(ToolType.Hammer);
-                if (ControlHints.XR)
-                    return id == ItemId.MushroomLegs ? "Проведи ножом плашмя 15 см, затем два реза сверху." : $"{n}: {info.PrepText}.";
-                if (id == ItemId.MushroomLegs) return "Ножки: плашмя15см (ПКМ), затем2реза сверху (ЛКМ).";
-                switch (info.Prep)
-                {
-                    case PrepKind.Knife: return $"{n}: на доску и режь ножом ({knife}), ЛКМ ×{info.Hits}.";
-                    case PrepKind.WashThenKnife: return $"{n}: E на кране «Вода», затем нож ({knife}) на доске.";
-                    case PrepKind.Cleaver: return $"{n}: на доску и руби тесаком ({cleaver}), ЛКМ ×{info.Hits}.";
-                    case PrepKind.Hammer: return $"{n}: отбей молотком ({hammer}) на доске, ЛКМ ×{info.Hits}.";
-                    case PrepKind.WashOnly: return $"{n}: E на кране «Вода», промывай 1 с.";
-                    case PrepKind.Grill: return $"{n}: обжарь на гриле 4 секунды, не дольше!";
-                    default: return $"{n}: просто брось в котёл.";
-                }
-            }
-            if (cur == r.Items.Length + 1) return $"Пусть кипит. Котёл позовёт — мешай половником {ControlHints.ForMode(" (" + Tools.KitchenKey(ToolType.Ladle) + ")", "")}.";
-            return Guide.BowlHint();
+            _icons ??= new RecipeIcons(_root, true);
+            _icons.Draw(Cauldron, Recipe);
         }
     }
 
@@ -328,7 +190,13 @@ namespace Podz
                 name = held ? "зачерпнуть суп" : "взять миску";
                 return true;
             }
-            var r = Guide.CookableRecipe(c);
+            if (!c.StirNow && c.NextSpice is Spice kind && SpiceShaker.Find(kind) is SpiceShaker jar)
+            {
+                pos = jar.Holder ? c.MouthPosition : jar.transform.position + Vector3.up * .23f;
+                name = jar.Holder ? "котёл" : Recipes.SpiceName(kind);
+                return true;
+            }
+            var r = c.DisplayRecipe;
             var steps = Guide.RecipeSteps(c, r);
             int cur = Guide.CurrentStep(c, r, steps);
             if (cur < 0) return false;

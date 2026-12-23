@@ -15,21 +15,27 @@ if (!$csc) { throw 'Unity Roslyn compiler not found; provide -UnityData.' }
 $run = Join-Path (Resolve-Path $ScratchRoot).Path ('KitchenBoardQA-' + [Guid]::NewGuid().ToString('N'))
 if ($run -match '[^\x00-\x7F]') { throw 'Select a writable ASCII-only -ScratchRoot.' }
 New-Item -ItemType Directory -Path $run | Out-Null
-$out = Join-Path $run 'KitchenBoardChecks.exe'
 $argsFile = Join-Path $run 'compile.rsp'
 $opts = @((Get-Content -LiteralPath $rsp.FullName -Encoding UTF8) | Where-Object { $_ -match '^(-define:|-r:|-langversion:|/nowarn:|/nologo|/utf8output)' })
 $files = @(Get-ChildItem (Join-Path $root 'Assets/Game') -Recurse -Filter '*.cs' | Where-Object { $_.FullName -notmatch '[\\/]Editor[\\/]' } | ForEach-Object { '"' + $_.FullName + '"' })
-$opts += @('/target:exe', '/main:BoardMotionCheck', ('/out:"' + $out + '"'), ('"' + (Join-Path $PSScriptRoot 'KitchenBoardMotionTests.cs') + '"'))
-[IO.File]::WriteAllLines($argsFile, [string[]]($opts + $files), [Text.UTF8Encoding]::new($true))
 $oldMono = $env:MONO_PATH
 Push-Location $root
 try {
-    & (Join-Path $UnityData 'DotNetSdk/dotnet.exe') $csc.FullName "@$argsFile"
-    if ($LASTEXITCODE) { throw "Compilation failed ($LASTEXITCODE)." }
-    Set-Location -LiteralPath $run
     $env:MONO_PATH = (Join-Path $UnityData 'Managed/UnityEngine') + ';' + (Join-Path $UnityData 'Managed')
-    & (Join-Path $UnityData 'MonoBleedingEdge/bin/mono.exe') $out
-    if ($LASTEXITCODE) { throw "Gesture tests failed ($LASTEXITCODE)." }
+    foreach ($test in @('KitchenBoardMotionTests', 'KitchenRuntimeEdgeTests')) {
+        $out = Join-Path $run "$test.exe"
+        $testSource = Join-Path $PSScriptRoot "$test.cs"
+        $entry = if ($test -eq 'KitchenBoardMotionTests') { 'BoardMotionCheck' } else { 'KitchenRuntimeEdge' }
+        $arguments = $opts + @('/target:exe', "/main:$entry", ('/out:"' + $out + '"'), ('"' + $testSource + '"')) + $files
+        [IO.File]::WriteAllLines($argsFile, [string[]]$arguments, [Text.UTF8Encoding]::new($true))
+        & (Join-Path $UnityData 'DotNetSdk/dotnet.exe') $csc.FullName "@$argsFile"
+        if ($LASTEXITCODE) { throw "$test compilation failed ($LASTEXITCODE)." }
+        Push-Location -LiteralPath $run
+        try {
+            & (Join-Path $UnityData 'MonoBleedingEdge/bin/mono.exe') $out
+            if ($LASTEXITCODE) { throw "$test failed ($LASTEXITCODE)." }
+        } finally { Pop-Location }
+    }
 } finally {
     $env:MONO_PATH = $oldMono
     Pop-Location

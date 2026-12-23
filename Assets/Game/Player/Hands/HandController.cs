@@ -76,6 +76,7 @@ namespace Podz
 
         public void SetMode(bool xr)
         {
+            if (_xr != xr && Held is SpiceShaker) ForceRelease();
             if (_xr != xr && Held != null) KitchenBoard.ReleaseForModeChange(this);
             CancelHuntSwing();
             _desktopShieldRaised = false;
@@ -551,6 +552,7 @@ namespace Podz
             if (g == null || (g as Object) == null) { RefreshDesktopShieldPose(); return; }
             VrMotionDiagnostics.Item(_rig, "force-release", this, g);
             if (g is Tool tool) tool.ReturnHome();
+            else if (g is SpiceShaker jar) jar.Home();
             else if (g is Firewood log) log.ReturnHome(); // смена инструмента — не закладка в топку
             else g.Release(this, Vector3.zero);
             RefreshDesktopShieldPose();
@@ -599,7 +601,7 @@ namespace Podz
             if (ElixirOut && !InDungeonNow) ShowElixir(false);
             for (int n = 1; n <= 7; n++)
                 if (DIn.Down(Key.Digit1 + (n - 1))) PcKey(n);
-            if (DIn.Down(Key.Digit0) || DIn.Down(Key.Backquote)) { if (HeldTool != null || Held is LiquidVessel || Held is Firewood || Held is Bowl { IsEmpty: true }) ForceRelease(); if (ElixirOut) ShowElixir(false); }
+            if (DIn.Down(Key.Digit0) || DIn.Down(Key.Backquote)) { if (HeldTool != null || Held is LiquidVessel || Held is SpiceShaker || Held is Firewood || Held is Bowl { IsEmpty: true }) ForceRelease(); if (ElixirOut) ShowElixir(false); }
             if (ElixirOut && mouse && DIn.LMB) { PcDrinkElixir(); return; }
 
             if (DIn.Down(Key.E)) DesktopInteract(left);
@@ -738,11 +740,16 @@ namespace Podz
             }
             const float reach = 2.6f;
             bool found = Rays.First(cam.position, cam.forward, reach, _rig.transform, out var hit);
+            if (Held is SpiceShaker jar && found && hit.collider.GetComponentInParent<Cauldron>() is Cauldron cauldron)
+            {
+                jar.Sprinkle(cauldron);
+                return;
+            }
             // Только с поленом любая часть своей печи, включая панель, означает «подбросить».
             if (Held is Firewood wood && Firebox.AimedStove(new Ray(cam.position, cam.forward), reach, hit) is Cauldron stove)
             {
                 wood.TryFeed(stove);
-                return; // даже полная топка не должна случайно переключать тягу или специи
+                return; // даже полная топка не должна случайно переключать тягу
             }
             if (found)
             {
@@ -787,7 +794,7 @@ namespace Podz
                 {
                     if (!FloorOneReach.SegmentClear(FloorOneReach.World, cam.position, hit.point, g.transform)) return;
                     if (g is MonsterGrabPoint) { left.Grab(g); return; }
-                    if ((g is LiquidVessel || g is Firewood || g is Bowl { IsEmpty: true }) && (Held is Ingredient || Held is Bowl))
+                    if ((g is LiquidVessel || g is SpiceShaker || g is Firewood || g is Bowl { IsEmpty: true }) && (Held is Ingredient || Held is Bowl))
                     {
                         Hints.Show("Сначала положи предмет на стол (E)", HintPri.Action);
                         return;
@@ -864,7 +871,7 @@ namespace Podz
         void DesktopThrow(HandController left)
         {
             if (left.Held is MonsterGrabPoint) { left.Release(Vector3.up * 2.5f); return; } // «потянуть вверх»
-            if (Held is LiquidVessel || Held is Firewood || Held is Bowl { IsEmpty: true }) { ForceRelease(); return; }
+            if (Held is LiquidVessel || Held is SpiceShaker || Held is Firewood || Held is Bowl { IsEmpty: true }) { ForceRelease(); return; }
             if (Held is GrabItem) { Release(_rig.Cam.transform.forward * 3.5f + Vector3.up * 1f); return; }
             if (HeldTool != null) ForceRelease();
         }
