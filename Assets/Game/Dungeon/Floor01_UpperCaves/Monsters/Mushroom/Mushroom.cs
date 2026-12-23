@@ -478,8 +478,6 @@ namespace Podz
             Hints.Show("Гриб убегает! Загони в угол или дай устать", HintPri.Action);
         }
 
-        internal bool DomeFitsHoop(Vector3 opening, Vector3 normal, float radius)
-            => DomeFitsOpening(opening, normal, radius, null, default);
 
         internal bool DomeFitsOval(Vector3 opening, Transform net, Vector2 radii)
             => net != null && radii.x > 0f && radii.y > 0f &&

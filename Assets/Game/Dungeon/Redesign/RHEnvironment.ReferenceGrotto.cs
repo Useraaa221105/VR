@@ -1906,6 +1906,42 @@ namespace Podz
                     props.SetFloat("_F1InteriorMood",mood);
                     props.SetVector("_F1RemasterBounds",new Vector4(center.x,center.z,bounds.extents.x,bounds.extents.z));
                     render.SetPropertyBlock(props);
+
+                    // Preserve every triangle and its pigment/normal while tightening
+                    // frustum culling. Four room quadrants share the exact same
+                    // material and shader state; no LOD or art is sacrificed.
+                    if(mood<0||!render.TryGetComponent<MeshFilter>(out var filter)||filter.sharedMesh==null)return;
+                    var source=filter.sharedMesh;var vertices=source.vertices;var normals=source.normals;var colors=source.colors;
+                    var indices=source.GetTriangles(0);
+                    if(indices.Length<45000||normals.Length!=vertices.Length||colors.Length!=vertices.Length)return;
+                    var cells=new Chunk[]{new Chunk(),new Chunk(),new Chunk(),new Chunk()};
+                    for(int i=0;i<indices.Length;i+=3)
+                    {
+                        var mid=(vertices[indices[i]]+vertices[indices[i+1]]+vertices[indices[i+2]])/3f;
+                        int quadrant=(mid.x>=bounds.center.x?1:0)+(mid.z>=bounds.center.z?2:0);
+                        var cell=cells[quadrant];
+                        for(int j=0;j<3;j++){int k=indices[i+j];cell.V.Add(vertices[k]);cell.N.Add(normals[k]);cell.C.Add(colors[k]);}
+                    }
+                    int total=0,made=0;
+                    foreach(var cell in cells)
+                    {
+                        if(cell.V.Count==0)continue;
+                        var m=CreateVisualMesh(cell,label+" / quadrant "+made);
+                        MeshRenderer r;
+                        if(made==0){filter.sharedMesh=m;r=render;}
+                        else
+                        {
+                            var node=new GameObject(label+" / quadrant "+made);
+                            node.transform.SetParent(_host,false);
+                            node.AddComponent<MeshFilter>().sharedMesh=m;r=node.AddComponent<MeshRenderer>();
+                            r.sharedMaterial=render.sharedMaterial;r.shadowCastingMode=render.shadowCastingMode;r.receiveShadows=render.receiveShadows;
+                        }
+                        r.SetPropertyBlock(props);view.Meshes.Add(m);
+                        total+=cell.V.Count/3;made++;
+                    }
+                    ReleaseF1SupersededRuntimeMesh(view,source);
+                    Debug.Log($"[F1 decor culling] {label}: {made} spatial quadrants, {total} original triangles preserved.");
+
                 }
 
 

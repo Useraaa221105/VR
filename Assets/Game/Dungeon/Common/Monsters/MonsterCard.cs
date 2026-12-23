@@ -96,7 +96,6 @@ namespace Podz
             return false;
         }
 
-        public static bool HasPortrait(MonsterKind k) => TryGetPortrait(k, out _);
 
         public static void Remember(Monster m)
         {

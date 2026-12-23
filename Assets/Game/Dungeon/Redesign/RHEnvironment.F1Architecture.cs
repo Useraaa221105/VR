@@ -468,7 +468,7 @@ namespace Podz
                     if(hasUV)mesh.SetUVs(0,uvs);if(hasT)mesh.SetTangents(tangents);
                     mesh.SetIndices(newIds,MeshTopology.Triangles,0,true);
                     f.sharedMesh=mesh;
-                    view.Meshes.Add(mesh);view.Triangles+=(newIds.Count-ids.Length)/3;
+                    view.Meshes.Add(mesh);view.Triangles+=(newIds.Count-ids.Length)/3;ReleaseF1SupersededRuntimeMesh(view,source);
                     changedTris+=cut;changedMeshes++;
                     Debug.Log($"[F1 passage joins] clipped {cut} old CaveRim triangles from {source.name}, role=.105; bounds limited to mouth strips x=±1.415..3.15 y=.725..1.70; source asset retained.");
                 }

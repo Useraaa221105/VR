@@ -43,7 +43,7 @@ namespace Podz
                 if(floor>=2) b.AddAtlasAccentLights(floor);
                 if(floor==1) b.InstallF1Exterior(view);
                 if(b.HasF1Exterior) b.AppendF1ProtectedProps(); else b.AppendAuthoredProps();
-                if(floor==1) { b.RepairCaveContinuity(view); b.RetireF1OldAprons(view); b.DressF1Architecture(view); b.DressFirstFloorInteriors(view,layout); b.BuildAtlasShafts(floor,view); }
+                if(floor==1) { b.RepairCaveContinuity(view); b.DressF1Architecture(view); b.DressFirstFloorInteriors(view,layout); b.BuildAtlasShafts(floor,view); }
                 if(floor==2) b.RepairRuinsContinuity(view);
                 if(floor==3) b.RepairFortressContinuity(view);
                 if(floor==4) b.DressDragonMasonry(view);

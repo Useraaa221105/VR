@@ -116,25 +116,22 @@ namespace Podz
             if(prefab==null||prefab.name!=LayoutName||prefab.GetComponentsInChildren<Collider>(true).Length!=0)return false;
             var test= prefab.GetComponentsInChildren<MeshFilter>(true);
             if(test.Length<10||Array.Exists(test,f=>f.sharedMesh==null||!f.sharedMesh.isReadable||f.sharedMesh.subMeshCount!=1))return false;
-            GameObject source=null;
             try
             {
-                source=UnityEngine.Object.Instantiate(prefab,_root,false);
-                source.name="F1 editable prefab instances (rendered by sectors)";
-                // Prefabs keep their own root pivots and editability in the Project.
-                // The runtime view combines exactly the current instance transforms.
-                source.SetActive(false);
-                var a=source.transform.Find("Sky aperture A");
-                var b=source.transform.Find("Sky aperture B");
-                var c=source.transform.Find("Sky aperture C");
+                // All model assets remain editable. Read their saved hierarchy matrices
+                // directly; there is no need to instantiate 926 inactive objects.
+                var a=prefab.transform.Find("Sky aperture A");
+                var b=prefab.transform.Find("Sky aperture B");
+                var c=prefab.transform.Find("Sky aperture C");
                 if(a==null||b==null||c==null)throw new InvalidOperationException("missing sky anchors");
+                var rootLocal=Matrix4x4.TRS(prefab.transform.localPosition,prefab.transform.localRotation,prefab.transform.localScale);
                 GeoSkylightPins=new[]{a.localPosition,b.localPosition,c.localPosition};
-                foreach(var f in source.GetComponentsInChildren<MeshFilter>(true))
+                foreach(var f in test)
                 {
                     var m=f.sharedMesh;
                     string modelName=m.name; int stage=modelName.Contains("Fungi_")?4:modelName.Contains("Lake_")||modelName.Contains("Cascade_")||modelName.Contains("Aqueduct_Upper_Stream")?3:modelName.Contains("City-")||modelName.Contains("City_")?1:modelName.Contains("Bridge-")||modelName.Contains("Bridge_")||modelName.Contains("Aqueduct-span")||modelName.Contains("Aqueduct_span")?2:0;
                     _stage=stage;
-                    var transform=_root.worldToLocalMatrix*f.transform.localToWorldMatrix;
+                    var transform=rootLocal*prefab.transform.worldToLocalMatrix*f.transform.localToWorldMatrix;
                     var inverseTranspose=transform.inverse.transpose;
                     var verts=m.vertices;var norms=m.normals;var colors=m.colors;var idx=m.GetTriangles(0);
                     if(norms.Length!=verts.Length||colors.Length!=verts.Length)throw new InvalidOperationException("incomplete model vertex attributes");
@@ -144,14 +141,14 @@ namespace Podz
                             inverseTranspose.MultiplyVector(norms[ia]),inverseTranspose.MultiplyVector(norms[ib]),inverseTranspose.MultiplyVector(norms[ic]),
                             colors[ia],colors[ib],colors[ic]);
                     }
-                    var renderer=f.GetComponent<MeshRenderer>();if(renderer!=null)renderer.enabled=false;
+
                 }
-                // RedesignView.Switch toggles child renderers globally; the source layout must remain inactive.
-                source.SetActive(false);
+                // Render only the constructed sectors.
+
                 Debug.Log($"[F1 exterior catalog] loaded {test.Length} saved model meshes; {_triangles} tris, {_protectedSkipped} rejected protected triangles.");
                 if(_triangles<1000)throw new InvalidOperationException("catalog geometry unexpectedly small"); return true;
             }catch(Exception e){
-                if(source!=null)UnityEngine.Object.Destroy(source);
+
                 _sectors.Clear();_triangles=0;_protectedSkipped=0;
                 Debug.LogWarning("[F1 exterior catalog] invalid saved layout; procedural fallback. "+e.Message);
                 return false;

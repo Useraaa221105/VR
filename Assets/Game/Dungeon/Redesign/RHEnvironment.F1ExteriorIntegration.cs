@@ -77,7 +77,7 @@ namespace Podz
                     int keep=outIndices.Count/3;kept+=keep;
                     if(keep==count)continue;
                     view.Triangles-=count-keep;
-                    if(keep==0){filter.sharedMesh=null;empty++;continue;}
+                    if(keep==0){filter.sharedMesh=null;ReleaseF1SupersededRuntimeMesh(view,src);empty++;continue;}
                     var v=new List<Vector3>(outIndices.Count);var normals=new List<Vector3>(outIndices.Count);var colors=new List<Color>(outIndices.Count);
                     var tex=new List<Vector2>(outIndices.Count);var tangents=new List<Vector4>(outIndices.Count);
                     foreach(var j in outIndices){v.Add(vertices[j]);if(normal.Length==vertices.Length)normals.Add(normal[j]);if(color.Length==vertices.Length)colors.Add(color[j]);if(uv.Length==vertices.Length)tex.Add(uv[j]);if(tangent.Length==vertices.Length)tangents.Add(tangent[j]);}
@@ -87,31 +87,23 @@ namespace Podz
                     if(tex.Count==v.Count)mesh.SetUVs(0,tex);if(tangents.Count==v.Count)mesh.SetTangents(tangents);
                     var t=new int[v.Count];for(int i=0;i<t.Length;i++)t[i]=i;
                     mesh.SetTriangles(t,0,true);if(normals.Count!=v.Count)mesh.RecalculateNormals();
-                    filter.sharedMesh=mesh;view.Meshes.Add(mesh);replaced++;
+                    filter.sharedMesh=mesh;view.Meshes.Add(mesh);ReleaseF1SupersededRuntimeMesh(view,src);replaced++;
                 }
                 Debug.Log($"[F1 exterior] authored surface filter: {old} previous tris, {kept} preserved local tris, {old-kept} old exterior retired, {replaced} compact runtime cells, {empty} old exterior-only cells empty. Roles: "+string.Join(",",preservedRoles));
             }
 
-            // The old under-room decorative skirt was made for a shallow lake at y=-1.32.
-            // A/B on the actual side view confirmed its obsolete dark material obscures the new
-            // deeper geological foundations. Retire only these 15 render-only apron groups.
-            internal void RetireF1OldAprons(RedesignView view)
+            // Release only superseded runtime-owned meshes; source assets and
+            // all live render/physics references remain intact.
+            void ReleaseF1SupersededRuntimeMesh(RedesignView view,Mesh source)
             {
-                if(!HasF1Exterior)return;
-                int groups=0,triangles=0;
-                foreach(var r in _host.GetComponentsInChildren<MeshRenderer>(false))
-                {
-                    if(!r.name.StartsWith("Cave continuity - room ",StringComparison.Ordinal)&&
-                       !r.name.StartsWith("Cave continuity - passage ",StringComparison.Ordinal))continue;
-                    if(r.GetComponentsInChildren<Collider>(true).Length!=0||!r.TryGetComponent<MeshFilter>(out var f)||f.sharedMesh==null)continue;
-                    var mesh=f.sharedMesh;
-                    // Only temporary meshes created and owned by this exact view.
-                    if(!view.Meshes.Remove(mesh))continue;
-                    int count=(int)mesh.GetIndexCount(0)/3;view.Triangles-=count;triangles+=count;groups++;
-                    f.sharedMesh=null;Object.Destroy(mesh);Object.Destroy(r.gameObject);
-                }
-                Debug.Log($"[F1 exterior] retired {groups} old visual-only shallow aprons, {triangles} triangles; original continuous arches and collision remain.");
+                if(source==null||!view.Meshes.Contains(source))return;
+                foreach(var f in _world.GetComponentsInChildren<MeshFilter>(true))
+                    if(f.sharedMesh==source)return;
+                foreach(var c in _world.GetComponentsInChildren<MeshCollider>(true))
+                    if(c.sharedMesh==source)return;
+                if(view.Meshes.Remove(source))Object.Destroy(source);
             }
+
             internal void AppendF1ProtectedProps()
             {
                 if(_authoredProps==null)return;

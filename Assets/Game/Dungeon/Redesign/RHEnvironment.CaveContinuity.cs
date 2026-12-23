@@ -17,6 +17,8 @@ namespace Podz
                 if (_level != 1 || Rooms.Length != 8 || !OpenFirstFloor) return;
                 int[,] edges = {{0,1},{1,2},{2,3},{1,4},{4,5},{5,6},{6,7}};
                 ReplaceCavePassageArches(view);
+                // New exterior already supplies undercrofts: do not create old aprons just to retire them.
+                if(HasF1Exterior)return;
 
                 // Each room gets a single locally culled, irregular skirt below its existing walkable rim.
                 for (int i = 0; i < Rooms.Length; ++i)
