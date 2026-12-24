@@ -85,6 +85,75 @@ namespace Podz
             return map;
         }
 
+        static List<Rect> RuinsProtectedHardware(Transform world)
+        {
+            var hardware=new List<Rect>();
+            foreach(var c in world.GetComponentsInChildren<Collider>(false)){
+                if(!c.enabled)continue;
+                var b=c.bounds;
+                var a=world.InverseTransformPoint(b.min);var z=world.InverseTransformPoint(b.max);
+                hardware.Add(Rect.MinMaxRect(a.x-.9f,a.z-.9f,z.x+.9f,z.z+.9f));
+            }
+            return hardware;
+        }
+        static bool RuinsHardwareFree(List<Rect> hardware,Rect candidate)
+        {
+            foreach(var a in hardware)if(a.Overlaps(candidate))return false;
+            return true;
+        }
+
+        static bool MountPreparedRuins(Transform world,Transform host,FloorLayout layout,BlueVistaLifetime life,
+            Material original,byte[] mask,Func<Rect,bool> free)
+        {
+            // Keep both original vertical protection checks before touching old tiles.
+            foreach(var solid in world.GetComponentsInChildren<Collider>(false))
+                if(solid.enabled&&!solid.isTrigger&&
+                    (solid.bounds.min.y-world.position.y<=-3.45f+2.5f ||
+                     solid.bounds.min.y-world.position.y<=-1.82f+.60f))
+                    return false;
+            var prefab=Resources.Load<GameObject>(PreparedRuinsVista.ResourcePath);
+            var hardware=RuinsProtectedHardware(world);
+            string reason="missing asset";
+            if(prefab==null || !prefab.TryGetComponent<PreparedRuinsVista>(out var source) ||
+                !source.Matches(world,layout,mask,free,q=>RuinsHardwareFree(hardware,q),out reason))
+            {
+                Debug.LogError("[Prepared F2 exterior] Refusing stale or missing prefab: "+reason);
+                return false;
+            }
+            var palette=Resources.Load<Shader>("RuinVistaPalette");
+            var expected=palette!=null&&palette.isSupported?palette:original.shader;
+            if(source.Landscape.shader!=expected || !expected.isSupported ||
+                (source.HasAir&&(source.Air.shader==null||!source.Air.shader.isSupported)))
+                return false;
+            var mounted=UnityEngine.Object.Instantiate(prefab,host,false);
+            var data=mounted.GetComponent<PreparedRuinsVista>();
+            var terrain=new Material(source.Landscape){name=source.Landscape.name};
+            life.Material=terrain;
+            UnityEngine.Object.Destroy(original);
+            if(expected==palette){
+                host.gameObject.AddComponent<RuinVistaTextureLease>().Bind(terrain);
+                terrain.SetColor("_Haze",new Color(.075f,.146f,.169f));
+                terrain.SetVector("_RuinWarmAnchor",new Vector4(world.position.x-24,world.position.z-14,0,0));
+            }
+            Material air=null;
+            if(source.HasAir)
+            {
+                var node=mounted.transform.Find("Ruins background air");
+                if(node==null)throw new InvalidOperationException("Prepared F2 air group missing.");
+                air=new Material(source.Air){name=source.Air.name};
+                node.gameObject.AddComponent<BlueVistaLifetime>().Material=air;
+            }
+            data.BindMaterials(terrain,air);
+            // Never add baked Mesh assets to BlueVistaLifetime.Meshes; owner destroys that list.
+            var lease=host.gameObject.AddComponent<RuinRavineCutLease>();
+            if(!lease.Bind(world))throw new InvalidOperationException("Prepared F2 original ravine lease failed.");
+            var mantle=Resources.Load<Shader>("RuinRavineMasked");
+            if(mantle!=null&&mantle.isSupported)
+                host.gameObject.AddComponent<RuinVaultMatteLease>().Bind(world,mantle);
+            Debug.Log($"[Prepared F2 exterior] MOUNT_PASS meshes={data.MeshCount}, triangles={data.Triangles}; no runtime geometry generation.");
+            return true;
+        }
+
         static bool InstallSurveyedRuins(Transform world,Transform host,FloorLayout layout,BlueVistaLifetime life,Material material,Func<Rect,bool> free)
         {
             if(!SurveyedRuins(layout,world))return false;
@@ -92,11 +161,18 @@ namespace Podz
             if(art==null)return false;
             var mask=art.bytes;
             if(mask.Length!=(SurveyWidth*SurveyHeight+7)/8)return false;
-            var old=ReadOldRavine(world);
-            if(old.Count==0)return false;
-
             if(Quaternion.Angle(world.rotation,Quaternion.identity)>.01f ||
                 (world.lossyScale-Vector3.one).sqrMagnitude>.0001f)return false;
+            if(!PreparedRuinsVista.CaptureRequested)
+                return MountPreparedRuins(world,host,layout,life,material,mask,free);
+#if UNITY_EDITOR
+            var recorded=new List<PreparedRuinsVista.Query>(6000);
+            var recordedHardware=new List<PreparedRuinsVista.Query>(100);
+            var originalFree=free;
+            free=q=>{bool b=originalFree(q);recorded.Add(new PreparedRuinsVista.Query(q,b));return b;};
+#endif
+            var old=ReadOldRavine(world);
+            if(old.Count==0)return false;
             var ledges=new bool[RavineColumns,RavineRows];
             for(int j=0;j<RavineRows;j++)for(int i=0;i<RavineColumns;i++)
                 ledges[i,j]=free(new Rect(RavineX+i*Tile,RavineZ+j*Tile,Tile,Tile)) &&
@@ -392,12 +468,13 @@ namespace Podz
             // touching the western walkway or its existing near arch.
             // Landmark axes are fitted to the lookouts, not aligned with the
             // level grid. Both transformed meshes must clear the green envelope.
-            var hardware=new List<Rect>();
-            foreach(var c in world.GetComponentsInChildren<Collider>(false)){
-                if(!c.enabled)continue;
-                var b=c.bounds;
-                var a=world.InverseTransformPoint(b.min);var z=world.InverseTransformPoint(b.max);
-                hardware.Add(Rect.MinMaxRect(a.x-.9f,a.z-.9f,z.x+.9f,z.z+.9f));
+            var hardware=RuinsProtectedHardware(world);
+            bool HardwareFree(Rect candidate){
+                bool ok=RuinsHardwareFree(hardware,candidate);
+#if UNITY_EDITOR
+                recordedHardware.Add(new PreparedRuinsVista.Query(candidate,ok));
+#endif
+                return ok;
             }
             // The projected survey mask includes the decorative walls themselves.
             // New supports touch only their surveyed lower toes: require an empty
@@ -405,7 +482,7 @@ namespace Podz
             bool AtlasSupportClear(Rect candidate,float ceiling){
                 if(ceiling>-1.98f || candidate.xMin<SurveyLeft || candidate.xMax>SurveyRight ||
                    candidate.yMin<SurveyBottom || candidate.yMax>SurveyTop)return false;
-                foreach(var b in hardware)if(b.Overlaps(candidate))return false;
+                if(!HardwareFree(candidate))return false;
                 foreach(var room in layout.Rooms){
                     var lo=world.InverseTransformPoint(room.min);
                     var hi=world.InverseTransformPoint(room.max);
@@ -426,7 +503,7 @@ namespace Podz
                 // can meet the new land. All mechanics and colliders still veto.
                 if(!(b.xMax<SurveyLeft-1||b.xMin>SurveyRight+1||
                     b.yMax<SurveyBottom-1||b.yMin>SurveyTop+1))return false;
-                foreach(var a in hardware)if(a.Overlaps(b))return false;
+                if(!HardwareFree(b))return false;
                 return true;
             }
             EmitRuinsCityArt(Safe,RebuildFar,(x,z)=>Mathf.Max(RockHeight(x,z),BasinSurface(x,z)),(g,label)=>{
@@ -689,6 +766,9 @@ namespace Podz
                 var skin=host.gameObject.AddComponent<RuinVaultMatteLease>();
                 skin.Bind(world,mantle);
             }
+#if UNITY_EDITOR
+            PreparedRuinsVista.Capture(world,host,layout,mask,recorded,recordedHardware,material);
+#endif
             return true;
         }
 
@@ -1559,3 +1639,4 @@ namespace Podz
         void OnDisable(){foreach(var t in tiles)if(t.renderer!=null)t.renderer.forceRenderingOff=t.off;}
     }
 }
+

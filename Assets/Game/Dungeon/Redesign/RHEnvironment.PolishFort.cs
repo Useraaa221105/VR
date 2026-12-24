@@ -22,6 +22,14 @@ namespace Podz
                     _atlas.SetVector("_AtlasA",_world.TransformPoint(hall.center+new Vector3(3.2f,2.4f,2.56f)));
                 _atlas.SetVector("_AtlasB",_world.TransformPoint(new Vector3(C.x-2.8f,9.3f,Max.z+19.5f)));
 
+                // Prepared panorama is mounted before this final lighting adjustment.
+                // The old appended panorama received these final values only in Flush.
+                // Rebind the existing persistent renderers; no mesh/material generation.
+                var prepared=_host.Find("Prepared fortress panorama");
+                if(prepared!=null&&prepared.TryGetComponent<PreparedFortressPanorama>(out _))
+                    foreach(var renderer in prepared.GetComponentsInChildren<MeshRenderer>(false))
+                    {BindAtlas(renderer);BindReferenceGrotto(renderer);}
+
                 if (_panorama == null) FortressTerraces();
             }
 

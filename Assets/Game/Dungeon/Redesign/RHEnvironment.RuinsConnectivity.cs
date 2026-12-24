@@ -29,8 +29,33 @@ namespace Podz
                 var replacedArches = ReplaceRuinArches(view, arches);
                 int[,] links = { {0,1},{1,2},{2,3},{1,4},{4,5},{5,6},{3,6},{6,7} };
                 bool hasPilot = KeepRuinGardenPilotCorner(view);
+                bool captureContinuity=PreparedRuinsVista.CaptureRequested;
+                string continuityKey=RuinsContinuityKey(arches,replacedArches,hasPilot);
+                var preparedContinuity=captureContinuity?null:FindPreparedRuinsContinuity(continuityKey);
+                if(!captureContinuity&&preparedContinuity==null)
+                    Debug.LogError("[Prepared F2 room continuity] Missing/stale; retain original gameplay shell and arch physics.");
+#if UNITY_EDITOR
+                if(captureContinuity&&_mountedSurface==null)throw new InvalidOperationException("F2 room continuity capture needs authored surface");
+                var continuityCapture=captureContinuity?new Mesh[8]:null;
+                try
+                {
+#endif
                 for (int index = 0; index < Rooms.Length; index++)
                 {
+                    // Same retained-arch collider side effect in ordinary and capture modes.
+                    if(arches[index]!=null)
+                        foreach(var arch in arches[index])
+                            if(!replacedArches.Contains(arch)&&arch.GetComponent<Collider>()==null)
+                                AddArchPierPair(view, $"Ruins retained room {index:00}",
+                                    _host.worldToLocalMatrix*arch.transform.localToWorldMatrix,
+                                    1.468f,1.831f,0f,1.924f,.185f);
+                    if(!captureContinuity)
+                    {
+                        if(preparedContinuity!=null)MountPreparedRuinsContinuityRoom(view,preparedContinuity,index);
+                        continue;
+                    }
+#if UNITY_EDITOR
+                    int beforeRoom=_host.childCount;
                     var r = Rooms[index];
                     RuinRepairGroup(view, $"Ruins continuity - room {index:00}", () =>
                     {
@@ -67,18 +92,44 @@ namespace Podz
                         if (arches[index] != null)
                             foreach (var arch in arches[index])
                                 if (!replacedArches.Contains(arch))
-                                {
                                     RuinArchBacking(arch);
-                                    if (arch.GetComponent<Collider>() == null)
-                                        AddArchPierPair(view, $"Ruins retained room {index:00}",
-                                            _host.worldToLocalMatrix*arch.transform.localToWorldMatrix,
-                                            1.468f,1.831f,0f,1.924f,.185f);
-                                }
                         RuinTerraceFootings(index, hasPilot && index == 1);
                         if (index == 2) RuinMarketScree();
                         if (index == 6) RuinSealWellVault();
                     });
+                    if(_host.childCount!=beforeRoom+1)throw new InvalidOperationException("F2 continuity render root count "+index);
+                    var t=_host.GetChild(beforeRoom);
+                    if(t.name!=PreparedRuinsContinuity.Name(index)||t.localPosition!=Vector3.zero||t.localRotation!=Quaternion.identity||
+                        t.localScale!=Vector3.one||t.GetComponents<Component>().Length!=3||
+                        !t.TryGetComponent<MeshFilter>(out var capturedFilter)||capturedFilter.sharedMesh==null||
+                        !t.TryGetComponent<MeshRenderer>(out var capturedRenderer)||capturedRenderer.sharedMaterial!=_mountedSurface.Atmosphere)
+                        throw new InvalidOperationException("F2 continuity room not render-only "+index);
+                    var clone=UnityEngine.Object.Instantiate(capturedFilter.sharedMesh);
+                    PreparedMeshExactStorage.CompareStorage(PreparedMeshExactStorage.Read(capturedFilter.sharedMesh),PreparedMeshExactStorage.Read(clone));
+                    continuityCapture[index]=clone;
+#endif
                 }
+#if UNITY_EDITOR
+                if(captureContinuity)PreparedRuinsContinuity.Bake(continuityKey,_mountedSurface.Atmosphere,continuityCapture);
+                }
+                finally
+                {
+                    if(continuityCapture!=null)foreach(var mesh in continuityCapture)
+                        if(mesh!=null&&!UnityEditor.EditorUtility.IsPersistent(mesh))UnityEngine.Object.DestroyImmediate(mesh);
+                }
+#endif
+                if(!captureContinuity&&preparedContinuity!=null)Debug.Log("[Prepared F2 room continuity] MOUNT_PASS 8/8");
+                // Fixed four quadrants are mounted exactly as captured. The exterior hash depends on raw vertex order.
+                if(!PreparedRuinsVista.CaptureRequested)
+                {
+                    if(!TryMountRuinsRavine(view))Debug.LogError("[Prepared F2 ravine] Missing/stale; retain original gameplay shell.");
+                    return;
+                }
+#if UNITY_EDITOR
+                if(_mountedSurface==null)throw new InvalidOperationException("F2 ravine capture needs mounted authored surface");
+                var ravineCapture=new Mesh[4];
+                try
+                {
                 // Independent quadrants, with exactly shared vertices at their boundaries.
                 var lo = new Vector2(Min.x - 26f, Min.z - 29f);
                 var hi = new Vector2(Max.x + 30f, Max.z + 34f);
@@ -87,6 +138,7 @@ namespace Podz
                 for (int gz = 0; gz < 2; gz++)
                 {
                     int x0 = gx * cells, z0 = gz * cells;
+                    int before=_host.childCount;
                     RuinRepairGroup(view, $"Ruins ravine - {gx}{gz}", () =>
                     {
                         Vector3 Point(int x, int z)
@@ -108,7 +160,25 @@ namespace Podz
                         }
                         RuinRavineReturn(lo,hi,cells,x0,z0);
                     });
+                    if(_host.childCount!=before+1)throw new InvalidOperationException("F2 ravine quadrant count");
+                    var t=_host.GetChild(before);
+                    if(t.name!=PreparedRuinsRavine.Name(gx*2+gz)||t.localPosition!=Vector3.zero||t.localRotation!=Quaternion.identity||
+                        t.localScale!=Vector3.one||t.GetComponents<Component>().Length!=3||
+                        !t.TryGetComponent<MeshFilter>(out var f)||f.sharedMesh==null||
+                        !t.TryGetComponent<MeshRenderer>(out var mr)||mr.sharedMaterial!=_mountedSurface.Atmosphere)
+                        throw new InvalidOperationException("F2 ravine quadrant not render-only");
+                    var clone=UnityEngine.Object.Instantiate(f.sharedMesh);
+                    PreparedMeshExactStorage.CompareStorage(PreparedMeshExactStorage.Read(f.sharedMesh),PreparedMeshExactStorage.Read(clone));
+                    ravineCapture[gx*2+gz]=clone;
                 }
+                PreparedRuinsRavine.Bake(_propsKey,_mountedSurface.Atmosphere,ravineCapture);
+                }
+                finally
+                {
+                    foreach(var mesh in ravineCapture)
+                        if(mesh!=null&&!UnityEditor.EditorUtility.IsPersistent(mesh))UnityEngine.Object.DestroyImmediate(mesh);
+                }
+#endif
             }
 
             // The authored parapets are individual decorative open strips. Their

@@ -2290,8 +2290,19 @@ namespace Podz
                         Debug.LogError("[Prepared F1 glades] missing/stale fixed glade layout");
                 }
 
-                // Actual authored mouth pairs: no new level or independent grid.
-                if(layout.Mouths.Count%2!=0)return;
+                // Normal runtime mounts the exact editor-captured detail meshes only.
+                if(!captureRooms)
+                {
+                    if(!TryMountF1StaticPassageDecor(view,preparedKey))
+                        Debug.LogError("[Prepared F1 passage decor] Missing/stale; no live scatter fallback.");
+                    return;
+                }
+#if UNITY_EDITOR
+                if(layout.Mouths.Count!=14)throw new System.InvalidOperationException("Expected 7 authored passage pairs");
+                var stagedPassageMeshes=new Mesh[7];
+                var stagedPassageBoxes=new Bounds[7];
+                try
+                {
                 for(int i=0;i+1<layout.Mouths.Count;i+=2)
                 {
                     int index=i/2;
@@ -2299,11 +2310,13 @@ namespace Podz
                     var b=_world.InverseTransformPoint(layout.Mouths[i+1].Center);
                     var direction=(b-a).normalized;var side=Vector3.Cross(Vector3.up,direction);
                     var mid=(a+b)*.5f;float length=Vector3.Distance(a,b);
-                    if(length<.7f || direction.sqrMagnitude<.5f)continue;
+                    if(length<.7f || direction.sqrMagnitude<.5f)throw new System.InvalidOperationException("Invalid authored passage "+index);
                     var size=new Vector3(3.96f,0,length+.85f);
                     if(Mathf.Abs(direction.x)>.5f)size=new Vector3(length+.85f,0,3.96f);
                     int before=added,triangles=view.Triangles;
-                    Group($"UpperCaves interior details - passage {index:00}",new Bounds(mid,size),()=>
+                    int passageCaptureStart=_host.childCount;
+                    stagedPassageBoxes[index]=new Bounds(mid,size);
+                    Group($"UpperCaves interior details - passage {index:00}",stagedPassageBoxes[index],()=>
                     {
                         // Low organic edge mats on
                         // the existing side floor; preserve a 2.0 m unobstructed central visual path.
@@ -2318,9 +2331,18 @@ namespace Podz
                             ArchLantern(arch,mid,index);break;
                         }
                     });
+                    stagedPassageMeshes[index]=CaptureF1StaticPassageMesh(index,passageCaptureStart);
                     Debug.Log($"[F1 interior decor] passage={index:00} visual props={added-before} triangles={view.Triangles-triangles}");
                     if(index==6)Debug.Log($"[F1 vegetation optimization] removed redundant opposite leaf triangles={culledLeafBacks}; front silhouettes intact.");
                 }
+                F1PreparedPassageDecor.Bake(preparedKey,F1PreparedRoomDecor.SourceFingerprint(),_mountedSurface.Atmosphere,stagedPassageMeshes,stagedPassageBoxes);
+                }
+                finally
+                {
+                    foreach(var mesh in stagedPassageMeshes)
+                        if(mesh!=null&&!UnityEditor.EditorUtility.IsPersistent(mesh))UnityEngine.Object.DestroyImmediate(mesh);
+                }
+#endif
             }
 
 

@@ -108,7 +108,29 @@ namespace Podz
                 }
                 material.SetColor("_Haze",floor switch {1=>new Color(.06f,.15f,.17f),2=>new Color(.16f,.19f,.125f),
                     3=>new Color(.085f,.13f,.19f),_=>new Color(.18f,.095f,.07f)});
-                if(floor==2 && InstallSurveyedRuins(world,host.transform,layout,life,material,Free)) return;
+                if(floor==2)
+                {
+                    if(!InstallSurveyedRuins(world,host.transform,layout,life,material,Free))
+                    {
+                        // Fail closed to the untouched original ruin scenery. No seed-based
+                        // substitute exterior is generated during an ordinary player visit.
+                        host.SetActive(false);
+                        UnityEngine.Object.Destroy(host);
+                        Debug.LogError("[Prepared F2 exterior] Mount/capture refused; original ravine retained without cut.");
+                    }
+                    return;
+                }
+                // F4 is one fixed arena: replay the same 13 site queries and mount only the exact saved result.
+                bool[] lairFree=floor==4?Array.ConvertAll(sites,s=>Free(Area(s.X,s.Z,s.W,s.D))):null;
+                if(floor==4&&!PreparedLairVista.CaptureRequested)
+                {
+                    if(!PreparedLairVista.TryMount(host.transform,material,lairFree))
+                    {
+                        host.SetActive(false);UnityEngine.Object.Destroy(host);
+                        Debug.LogError("[Prepared F4 vista] Mount refused; original arena scenery retained without generated substitute.");
+                    }
+                    return;
+                }
                 int order=0, triangles=0;
                 foreach(var s in sites) {
                     var limit=Area(s.X,s.Z,s.W,s.D);
@@ -131,10 +153,13 @@ namespace Podz
                     r.reflectionProbeUsage=ReflectionProbeUsage.Off;
                     r.motionVectorGenerationMode=MotionVectorGenerationMode.ForceNoMotion;
                 }
+#if UNITY_EDITOR
+                if(floor==4) PreparedLairVista.Capture(host.transform,material,lairFree,triangles);
+#endif
             }
             catch(Exception e)
             {
-                if(host!=null) UnityEngine.Object.Destroy(host);
+                if(host!=null) { host.SetActive(false); UnityEngine.Object.Destroy(host); }
                 Debug.LogWarning("[Blue Vistas] Backdrop skipped, existing floor preserved: "+e.Message);
             }
         }
@@ -429,3 +454,4 @@ namespace Podz
         }
     }
 }
+

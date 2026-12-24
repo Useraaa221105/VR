@@ -62,6 +62,9 @@ namespace Podz
         {
             if (b.Level == 1) return UpperCaves.Build(root, origin);
             if (b.Level == 2) return OvergrownRuins.Build(root, origin);
+            // Every possible physical module is authored. Validate the complete catalogue
+            // before selecting a random plan or instantiating any partial floor.
+            ValidateFortressCatalogue(SavedDungeonAssets.Active);
             var L = PlanFortress(origin, b.Level, out var links);
             var cells = L.Cells; int best = L.Stairs;
 
@@ -73,18 +76,11 @@ namespace Podz
                 for (int side = 0; side < Dirs.Length; side++)
                     if (links.Contains((c, c + Dirs[side]))) openings |= 1 << side;
 
-                var prefab = SavedDungeonAssets.Active?.FindFortressRoom(new Vector2(size.x, size.z), openings);
-                if (prefab != null)
-                {
-                    var instance = Object.Instantiate(prefab, CellCenter(origin, c), Quaternion.identity, root);
-                    instance.name = $"Room_{c.x}_{c.y}";
-                    RemoveLegacyRoomPosts(instance.transform);
-                    continue;
-                }
-                var room = new GameObject($"Room_{c.x}_{c.y}").transform;
-                room.SetParent(root, false);
-                room.position = CellCenter(origin, c);
-                BuildRoom(room, b, links, c, L.Rooms[i].size.x, L.Rooms[i].size.z);
+                var prefab = SavedDungeonAssets.Active.FindFortressRoom(new Vector2(size.x, size.z), openings);
+                if(prefab==null)throw new System.InvalidOperationException($"Missing prepared fortress shell {size.x}x{size.z} mask {openings}");
+                var instance = Object.Instantiate(prefab, CellCenter(origin, c), Quaternion.identity, root);
+                instance.name = $"Room_{c.x}_{c.y}";
+                RemoveLegacyRoomPosts(instance.transform);
             }
             foreach (var l in links)
             {
@@ -99,6 +95,26 @@ namespace Podz
                 L.TransitionEntrance=CellCenter(origin,tc)-L.TransitionForward*(half+Thick*.5f);break;
             }
             return L;
+        }
+
+        internal static void ValidateFortressCatalogue(SavedDungeonAssets assets)
+        {
+            if(assets==null || assets.FortressRooms==null || assets.FortressRooms.Length!=45 ||
+               assets.FortressPassages==null || assets.FortressPassages.Length!=5 ||
+               assets.FortressDecor==null || assets.FortressDecor.Length!=24)
+                throw new System.InvalidOperationException("Incomplete authored fortress catalogue (45 shells, 5 passages, 24 decor variants required)");
+            foreach(var size in new[]{new Vector2(8,8),new Vector2(12,8),new Vector2(8,11)})
+            {
+                for(int mask=1;mask<16;mask++)
+                    if(assets.FindFortressRoom(size,mask)==null)
+                        throw new System.InvalidOperationException($"Missing fortress shell {size.x}x{size.y}, mask {mask}");
+                for(int type=0;type<8;type++)
+                    if(assets.FindFortressDecor(type,new Vector3(size.x,0,size.y))==null)
+                        throw new System.InvalidOperationException($"Missing fortress decor {size.x}x{size.y}, type {type}");
+            }
+            foreach(float length in new[]{1.4f,2.4f,3.4f,3.9f,5.4f})
+                if(assets.FindFortressPassage(length)==null)
+                    throw new System.InvalidOperationException($"Missing fortress passage length {length}");
         }
 
         static FloorLayout PlanFortress(Vector3 origin, int level, out HashSet<(Vector2Int, Vector2Int)> links, int requestedRooms = 0)
@@ -192,6 +208,7 @@ namespace Podz
 
         public static Vector3 CellCenter(Vector3 origin, Vector2Int c) => origin + new Vector3(c.x * Cell, 0, c.y * Cell);
 
+#if UNITY_EDITOR
         static void BuildRoom(Transform room, Biome b, HashSet<(Vector2Int, Vector2Int)> links, Vector2Int c, float width, float depthSize)
         {
             float height = FortressReference.HeightFor(b.Level);
@@ -239,6 +256,8 @@ namespace Podz
             Prim.Cube("Wall", parent, localCenter, Size(along, len, height), c);
         }
 
+#endif
+
         static void BuildCorridor(Transform root, Vector3 origin, Vector2Int a, Vector2Int b2, Biome b, FloorLayout layout, bool useSaved = true)
         {
             float height = FortressReference.HeightFor(b.Level);
@@ -252,12 +271,15 @@ namespace Podz
             var dir = (pb - pa).normalized;
             float len = Cell - ah - bh;
             string name = $"Corridor_{a.x}{a.y}_{b2.x}{b2.y}";
-            var prefab = useSaved ? SavedDungeonAssets.Active?.FindFortressPassage(len) : null;
-            if (prefab != null)
+            if(useSaved)
             {
+                var prefab=SavedDungeonAssets.Active?.FindFortressPassage(len);
+                if(prefab==null)throw new System.InvalidOperationException($"Missing prepared fortress passage length {len}");
                 Object.Instantiate(prefab, mid, Quaternion.LookRotation(dir, Vector3.up), root).name = name;
                 return;
             }
+#if UNITY_EDITOR
+            if(Application.isPlaying)throw new System.InvalidOperationException("Fortress passage source generation is editor-only");
             var t = new GameObject(name).transform;
             t.SetParent(root, false);
             t.position = mid;
@@ -268,6 +290,24 @@ namespace Podz
             DungeonArchitecture.Arch(t,Vector3.zero,Door,b.Level);
             Prim.Cube("WallL", t, new Vector3(-hw, height * 0.5f, 0), new Vector3(Thick, height, len + 0.1f), b.Wall);
             Prim.Cube("WallR", t, new Vector3(hw, height * 0.5f, 0), new Vector3(Thick, height, len + 0.1f), b.Wall);
+#else
+            throw new System.InvalidOperationException("Fortress passage source generation is editor-only");
+#endif
         }
     }
+
+#if UNITY_EDITOR
+    internal sealed class FortressPhysicalCatalogueBuildCheck : UnityEditor.Build.IPreprocessBuildWithReport
+    {
+        public int callbackOrder => -80;
+        const string RuntimePath="Assets/_Project/Configs/Original/RuntimeAssets.asset";
+        public void OnPreprocessBuild(UnityEditor.Build.Reporting.BuildReport report) => Validate();
+        [UnityEditor.MenuItem("Tools/Podz/Fortress/Validate physical catalogue")]
+        internal static void Validate()
+        {
+            FloorGenerator.ValidateFortressCatalogue(UnityEditor.AssetDatabase.LoadAssetAtPath<SavedDungeonAssets>(RuntimePath));
+            Debug.Log("[Fortress physical] catalogue complete: 45 shell masks, 5 passage lengths, 24 decor types; no runtime generation fallback");
+        }
+    }
+#endif
 }

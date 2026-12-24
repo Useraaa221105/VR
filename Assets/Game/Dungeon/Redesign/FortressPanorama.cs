@@ -128,16 +128,28 @@ namespace Podz
                 var asset = index < 0 ? null : Resources.Load<GameObject>(FortressPanorama.Path);
                 if (asset != null && asset.TryGetComponent<FortressPanorama>(out var source) && source.Preview != null)
                 {
-                    _panorama = source;
+                    _panorama = source; // retains independently authored shaft source and layout variant
                     var offsets = FortressPanorama.LayoutOffsets(Min, Max, C, Eye);
-                    int count = AppendPrefabMeshes(source.transform, source.Preview, Vector3.zero,
-                        t => source.Includes(t, index), t => source.Offset(t, offsets));
-                    Debug.Log($"[Fortress authored panorama] variant={index}; reach={reach}; objects={count}");
-                    return;
+                    if(TryMountPreparedFortressPanorama(index,offsets))return;
+#if UNITY_EDITOR
+                    // Explicit isolated A/B comparison; never a normal Play fallback.
+                    if(UnityEditor.SessionState.GetBool("Podz.UseLegacyFortressPanoramaAppend",false))
+                    {
+                        int count=AppendPrefabMeshes(source.transform,source.Preview,Vector3.zero,
+                            t=>source.Includes(t,index),t=>source.Offset(t,offsets));
+                        Debug.Log($"[Fortress authored panorama] legacy comparison variant={index}; reach={reach}; objects={count}");
+                        return;
+                    }
+#endif
+                    throw new InvalidOperationException($"Missing or stale prepared fortress panorama variant {index}");
                 }
-                // Old layouts or custom room sizes not covered by a baked bank.
-                FortressRim();
-                FortressFlanks(reach);
+#if UNITY_EDITOR
+                if(UnityEditor.SessionState.GetBool("Podz.SkipAuthoredFortressPanorama",false))
+                {
+                    FortressRim();FortressFlanks(reach);return;
+                }
+#endif
+                throw new InvalidOperationException($"Missing authored panorama source or unexpected fortress reach {reach}");
             }
 
             void FortressRim()

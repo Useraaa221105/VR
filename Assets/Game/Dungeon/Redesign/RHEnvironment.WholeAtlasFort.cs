@@ -17,6 +17,8 @@ namespace Podz
             internal void DressWholeAtlasFortress()
             {
                 if (_atlas==null || Rooms.Length<4) return;
+                var view=_host.GetComponent<RedesignView>();
+                if(view==null)throw new System.InvalidOperationException("Missing fortress render view");
                 ResolveFortressRooms();
                 int authored = 0, objects = 0;
                 for (int i = 0; i < Rooms.Length; i++)
@@ -26,22 +28,42 @@ namespace Podz
                     var module = _fortSources[i];
                     if (module != null)
                     {
-                        // No old wall, vault, carpet or inlay is emitted in this branch.
-                        int slot = i;
-                        objects += AppendPrefabMeshes(module.transform, module.Preview, room.center,
-                            part => module.Includes(part, openings, slot) && !module.IsLegacyFoundation(part));
-                        authored++;
-                        _authoredVaultCount++;
+                        // Pre-baked equivalent visibility groups; no vertices copied or generated at runtime.
+                        if(TryMountPreparedFortressRoom(view,module,room,openings))
+                        {
+                            authored++;
+                            _authoredVaultCount++;
+                            continue;
+                        }
+#if UNITY_EDITOR
+                        // Explicit, isolated A/B comparison only, not a regular Play fallback.
+                        if(UnityEditor.SessionState.GetBool("Podz.UseLegacyFortressRoomAppend",false))
+                        {
+                            int slot=i;
+                            objects+=AppendPrefabMeshes(module.transform,module.Preview,room.center,
+                                part=>module.Includes(part,openings,slot)&&!module.IsLegacyFoundation(part));
+                            authored++;
+                            _authoredVaultCount++;
+                            continue;
+                        }
+#endif
+                        throw new System.InvalidOperationException("Missing/stale prepared fortress visual room "+module.Key);
+                    }
+#if UNITY_EDITOR
+                    if(UnityEditor.SessionState.GetBool("Podz.SkipAuthoredFortressRooms",false))
+                    {
+                        if(type<0)continue;
+                        bool greatHall=type==3&&(room.center-_atlasHall).sqrMagnitude<1.25f;
+                        FortVault(room,greatHall);
+                        int showcase=FortressRoomVisual.Showcase(openings);
+                        for(int wall=0;wall<4;wall++)
+                            FortBay(room,type,wall,(openings&(1<<wall))!=0,showcase==wall);
+                        if(type==0||type==4)
+                            FortInlay(room.center+Vector3.forward*(type==0?.70f:-.70f),type==0?1.35f:.96f);
                         continue;
                     }
-                    if (type < 0) continue;
-                    bool greatHall = type == 3 && (room.center - _atlasHall).sqrMagnitude < 1.25f;
-                    FortVault(room, greatHall);
-                    int showcase = FortressRoomVisual.Showcase(openings);
-                    for (int wall = 0; wall < 4; wall++)
-                        FortBay(room, type, wall, (openings & (1 << wall)) != 0, showcase == wall);
-                    if (type == 0 || type == 4)
-                        FortInlay(room.center + Vector3.forward * (type == 0 ? .70f : -.70f), type == 0 ? 1.35f : .96f);
+#endif
+                    throw new System.InvalidOperationException($"No editable fortress visual source for room {i}, type {type}, mask {openings}");
                 }
                 Debug.Log($"[Fortress authored rooms] rooms={authored}; fallback={Rooms.Length - authored}; objects={objects}");
             }

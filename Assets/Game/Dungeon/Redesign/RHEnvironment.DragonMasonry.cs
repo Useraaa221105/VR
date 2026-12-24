@@ -22,6 +22,7 @@ namespace Podz
                     Vector3.Distance(_world.InverseTransformPoint(arena.Entrance.position), new Vector3(0, 0, -22.5f)) > .1f)
                     return;
 
+                if (TryMountPreparedDragonMasonry(arena, view)) return;
                 DragonMasonryGroup(view, "Lair modules - ancient entrance arch", DragonEntranceArch);
                 // Between the two dressed faces of the standing entrance piers.
                 // Keep the entire 7.60 m stock south-wall opening and all far arcade art clear.
@@ -52,6 +53,9 @@ namespace Podz
                     for (int i=0;i<arena.Perches.Length;i++)
                         if (arena.Perches[i]!=null) DragonPerchMasonry(arena.Perches[i], i);
                 });
+#if UNITY_EDITOR
+                CapturePreparedDragonMasonry(arena, view);
+#endif
             }
 
             // Batch within a single visual module, not a whole floor; no per-stone objects or material instances.

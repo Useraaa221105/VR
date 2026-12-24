@@ -53,7 +53,13 @@ namespace Podz
                     var template = SavedDungeonAssets.Active?.FindFortressDecor(type, roomSize);
                     if (template != null)
                         Object.Instantiate(template, t, false).name = "SavedDecor";
-                    else FortressReference.Build(t, type, roomSize);
+                    else
+                    {
+#if UNITY_EDITOR
+                        if(!Application.isPlaying) { FortressReference.Build(t,type,roomSize); break; }
+#endif
+                        throw new System.InvalidOperationException($"Missing prepared fortress decor {roomSize.x}x{roomSize.z}, type {type}");
+                    }
                     break;
             }
         }

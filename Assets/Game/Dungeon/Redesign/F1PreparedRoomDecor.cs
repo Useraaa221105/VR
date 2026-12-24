@@ -104,12 +104,12 @@ namespace Podz
                 Add(p);
                 foreach(var d in AssetDatabase.GetDependencies(p,true)) Add(d);
             }
-            foreach(var file in new[]{"F1PreparedRoomDecor.cs","RHEnvironment.ReferenceGrotto.cs",
+            foreach(var file in new[]{"F1PreparedRoomDecor.cs","F1PreparedPassageDecor.cs","RHEnvironment.ReferenceGrotto.cs",
                 "RHEnvironment.cs","RHEnvironment.CaveContinuity.cs","RHEnvironment.AuthoredProps.cs",
                 "RHEnvironment.F1Architecture.cs","RHEnvironment.F1DecorPrune.cs",
                 "RHEnvironment.F1ExteriorIntegration.cs","AuthoredFloorSurfaces.cs",
                 "PreparedMeshExactStorage.cs","RHEnvironment.OpenCave.cs","RHEnvironment.FloodedCave.cs","F1PreparedGlades.cs","F1AuthoredGladeMount.cs"}) Depends(R+file);
-            Depends("Assets/Game/Editor/F1AuthoredMushroomGlades.cs");
+            Depends(R+"F1PreparedRoomArchitecture.cs");
             foreach(var name in new[]{"Pathside","Split","Pocket","Ring","Thicket"}) Depends(R+"Resources/DungeonRedesign/F1PassageKit/Glades/F1Glade_"+name+".prefab");
             foreach(var model in new[]{"cave_limestone_scan","cave_limestone_distance"}) foreach(var id in AssetDatabase.FindAssets(model,new[]{R+"Resources/DungeonRedesign/Models"})){var path=AssetDatabase.GUIDToAssetPath(id);if(!AssetDatabase.IsValidFolder(path))Depends(path);}
             Depends("Assets/Game/Dungeon/Floor01_UpperCaves/Environment/UpperCaves.cs");

@@ -32,6 +32,18 @@ namespace Podz
                 // uses DEAD wall edges, not the actual corridor entrances or descent.
                 int[,] sides={{2,-1},{3,-1},{2,-1},{0,1},{1,-1},{3,-1},{3,-1},{2,1}};
                 var colors=new[]{new Color(.65f,.70f,.62f),new Color(.56f,.64f,.60f),new Color(.54f,.65f,.47f),new Color(.63f,.64f,.55f),new Color(.56f,.65f,.67f),new Color(.49f,.59f,.61f),new Color(.74f,.63f,.49f),new Color(.63f,.67f,.60f)};
+                bool captureArchitecture=F1PreparedRoomDecor.CaptureRequested;
+                if(!captureArchitecture)
+                {
+                    if(TryMountF1RoomArchitecture(view))builtRooms=8;
+                    else Debug.LogError("[Prepared F1 room architecture] Missing/stale; retain authored shell and bridge physics.");
+                }
+#if UNITY_EDITOR
+                if(captureArchitecture)
+                {
+                var capturedArchitecture=new F1PreparedRoomArchitecture.Row[8];
+                try
+                {
                 for(int roomIndex=0;roomIndex<Rooms.Length;roomIndex++)
                 {
                     var room=Rooms[roomIndex];MeshCollider wall=null;float best=.25f;
@@ -98,8 +110,21 @@ namespace Podz
                     var worldCenter=_world.TransformPoint(room.center);
                     var box=new Vector4(worldCenter.x,worldCenter.z,room.extents.x+1.25f,room.extents.z+1.25f);
                     F1ArchitectureMesh(view,batch,$"F1 necropolis architecture - room {roomIndex:00}",box,roomIndex);
+                    capturedArchitecture[roomIndex]=new F1PreparedRoomArchitecture.Row{
+                        mesh=PreparedMeshExactStorage.OptimizeCopy(view.Meshes[view.Meshes.Count-1]),
+                        lamps=batch.LocalLamps.ToArray()
+                    };
                     builtRooms++;
                 }
+                F1PreparedRoomArchitecture.Bake(_propsKey,F1PreparedRoomDecor.SourceFingerprint(),_mountedSurface.Atmosphere,capturedArchitecture);
+                }
+                finally
+                {
+                    foreach(var row in capturedArchitecture)
+                        if(row!=null&&row.mesh!=null&&!UnityEditor.EditorUtility.IsPersistent(row.mesh))UnityEngine.Object.DestroyImmediate(row.mesh);
+                }
+                }
+#endif
                 tunnels.Sort((a,b)=>string.CompareOrdinal(a.transform.parent?.name,b.transform.parent?.name));
                 // Only these seven F1 passage wall meshes are replaced. Their
                 // original floor and every room collider remain as authored.
@@ -619,19 +644,26 @@ namespace Podz
                 node.AddComponent<MeshFilter>().sharedMesh=mesh;
                 var renderer=node.AddComponent<MeshRenderer>();renderer.sharedMaterial=_mountedSurface.Atmosphere;
                 renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=false;
+                BindF1ArchitectureShader(renderer,box,mood,batch.LocalLamps);
+                view.Meshes.Add(mesh);view.Triangles+=batch.Count;
+            }
+
+            // Shared by transient authoring and persistent room architecture; preserves room surface lamp MPBs.
+            void BindF1ArchitectureShader(MeshRenderer renderer,Vector4 box,int mood,IReadOnlyList<Vector4> localLamps)
+            {
                 _mountedSurface.ApplyShaderState(renderer,Vector4.zero,box,null,0,mood);
                 if(mood>=0)
                 {
                     var lamps=new Vector4[4];
-                    for(int i=0;i<batch.LocalLamps.Count&&i<lamps.Length;i++)
+                    for(int i=0;i<localLamps.Count&&i<lamps.Length;i++)
                     {
-                        var v=batch.LocalLamps[i];var world=_world.TransformPoint(new Vector3(v.x,v.y,v.z));
+                        var v=localLamps[i];var world=_world.TransformPoint(new Vector3(v.x,v.y,v.z));
                         lamps[i]=new Vector4(world.x,world.y,world.z,v.w);
                     }
                     void Bind(MeshRenderer r,bool architecture)
                     {
                         if(r==null)return;var props=new MaterialPropertyBlock();r.GetPropertyBlock(props);
-                        props.SetFloat("_F1DetailLampCount",Mathf.Min(4,batch.LocalLamps.Count));props.SetVectorArray("_F1DetailLamps",lamps);
+                        props.SetFloat("_F1DetailLampCount",Mathf.Min(4,localLamps.Count));props.SetVectorArray("_F1DetailLamps",lamps);
                         if(architecture&&_pilotRock!=null){props.SetTexture("_GrottoRock",_pilotRock);props.SetFloat("_GrottoActive",1f);}
                         r.SetPropertyBlock(props);
                     }
@@ -641,21 +673,20 @@ namespace Podz
                         foreach(var r in roomRoot.GetComponentsInChildren<MeshRenderer>(true))
                             if(r.name=="Rock and masonry"||r.name=="Water")Bind(r,false);
                 }
-                else if(batch.LocalLamps.Count>0)
+                else if(localLamps.Count>0)
                 {
                     // Local emissive light, no extra realtime light sources.
                     var lamps=new Vector4[4];
-                    for(int i=0;i<batch.LocalLamps.Count&&i<lamps.Length;i++)
+                    for(int i=0;i<localLamps.Count&&i<lamps.Length;i++)
                     {
-                        var v=batch.LocalLamps[i];var w=_world.TransformPoint(new Vector3(v.x,v.y,v.z));
+                        var v=localLamps[i];var w=_world.TransformPoint(new Vector3(v.x,v.y,v.z));
                         lamps[i]=new Vector4(w.x,w.y,w.z,v.w);
                     }
                     var props=new MaterialPropertyBlock();renderer.GetPropertyBlock(props);
-                    props.SetFloat("_F1DetailLampCount",Mathf.Min(4,batch.LocalLamps.Count));
+                    props.SetFloat("_F1DetailLampCount",Mathf.Min(4,localLamps.Count));
                     props.SetVectorArray("_F1DetailLamps",lamps);
                     renderer.SetPropertyBlock(props);
                 }
-                view.Meshes.Add(mesh);view.Triangles+=batch.Count;
             }
 
             // All stonework is closed 3D geometry with continuous inner faces, and is

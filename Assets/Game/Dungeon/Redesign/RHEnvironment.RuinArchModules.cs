@@ -45,6 +45,13 @@ namespace Podz
                     foreach (var filter in groups[i]) { arches.Add(filter); room.Add(i); }
                 }
                 if (arches.Count == 0) return ready;
+                if(TryMountRuinsArchTrims(view,arches,room,ready))return ready;
+#if UNITY_EDITOR
+                bool capturePrepared=PreparedRuinsArchTrims.CaptureRequested;
+                var preparedInputs=capturePrepared?GetRuinsArchInputs(arches,room):null;
+                if(capturePrepared&&preparedInputs==null)
+                    Debug.LogWarning("[Prepared F2 arch trims] capture refused: nonempty live chunks or missing authored surface/props; original algorithm retained.");
+#endif
                 var cells = new Dictionary<Vector3Int, List<RuinArchTriangle>>();
                 var spans = new Bounds[arches.Count];
                 var expected = new List<RuinArchTriangle>[arches.Count];
@@ -282,6 +289,10 @@ namespace Podz
                     ready.Add(arches[n]);
                 }
                 Debug.Log($"[Ruins arch modules] {ready.Count}/{arches.Count} connected arch meshes; retained: {string.Join(", ",missing)}.");
+#if UNITY_EDITOR
+                if(capturePrepared&&preparedInputs!=null)
+                    CaptureRuinsArchTrimResult(preparedInputs,arches,ready);
+#endif
                 return ready;
             }
 
@@ -373,3 +384,4 @@ namespace Podz
         }
     }
 }
+
