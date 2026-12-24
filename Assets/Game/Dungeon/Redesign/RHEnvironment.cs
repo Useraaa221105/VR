@@ -57,7 +57,11 @@ namespace Podz
                 }
                 if(floor>=2) b.AddAtlasAccentLights(floor);
                 if(floor==1 && !b.HasF1Exterior) b.InstallF1Exterior(view);
-                if(b.HasF1Exterior) b.AppendF1ProtectedProps(); else b.AppendAuthoredProps();
+                if(!b.TryMountPreparedAtlasProps(view))
+                {
+                    if(b.HasF1Exterior) b.AppendF1ProtectedProps();
+                    else b.AppendAuthoredProps();
+                }
                 if(floor==1) { b.RepairCaveContinuity(view); b.DressF1Architecture(view); b.DressFirstFloorInteriors(view,layout); b.BuildAtlasShafts(floor,view); }
                 if(floor==2) b.RepairRuinsContinuity(view);
                 if(floor==3) b.RepairFortressContinuity(view);

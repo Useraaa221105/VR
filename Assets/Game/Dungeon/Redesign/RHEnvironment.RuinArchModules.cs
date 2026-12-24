@@ -127,38 +127,52 @@ namespace Podz
                         hits.Add((i,n));
                     }
                 }
-                var surfaceHits = new List<(MeshFilter filter, int[] indices, List<(int triangle,int arch)> hits)>();
+                var surfaceHits = new List<(MeshFilter filter, int[] indices, List<(int triangle,int arch)> hits, bool prepared)>();
                 if (_mountedSurface!=null)
                 {
-                    var filters=_mountedSurface.GetComponentsInChildren<MeshFilter>(false);
                     var local=_world.worldToLocalMatrix;
-                    foreach (var filter in filters)
+                    // Both the saved surface crowns and the prepared AtlasProps facings
+                    // use the same atlas material and floor-local triangle match. Scan
+                    // the actual mounted instance only: never edit the source prefab.
+                    void Scan(MeshFilter[] filters, bool prepared)
                     {
-                        var mesh=filter.sharedMesh;
-                        if (mesh==null || !mesh.isReadable || mesh.subMeshCount!=1 || mesh.GetTopology(0)!=MeshTopology.Triangles ||
-                            !filter.TryGetComponent<MeshRenderer>(out var r) || !r.enabled ||
-                            r.sharedMaterial!=_mountedSurface.Atmosphere) continue;
-                        var xf=local*filter.transform.localToWorldMatrix;
-                        var bound=mesh.bounds;
-                        var world=new Bounds(xf.MultiplyPoint3x4(bound.center),Vector3.zero);
-                        for (int i=0;i<8;i++)
-                            world.Encapsulate(xf.MultiplyPoint3x4(bound.center+Vector3.Scale(bound.extents,
-                                new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1))));
-                        bool relevant=false;
-                        foreach (var span in spans)
-                            if (span.Intersects(world)) { relevant=true; break; }
-                        if (!relevant) continue;
-                        var v=mesh.vertices;
-                        for (int i=0;i<v.Length;i++) v[i]=xf.MultiplyPoint3x4(v[i]);
-                        var ids=mesh.GetIndices(0);
-                        List<(int triangle,int arch)> hits=null;
-                        for (int i=0;i+2<ids.Length;i+=3)
+                        foreach (var filter in filters)
                         {
-                            int n=Find(v[ids[i]],v[ids[i+1]],v[ids[i+2]]);
-                            if (n<0) continue;
-                            (hits??=new List<(int,int)>()).Add((i,n));
+                            var mesh=filter.sharedMesh;
+                            if (mesh==null || !mesh.isReadable || mesh.subMeshCount!=1 || mesh.GetTopology(0)!=MeshTopology.Triangles ||
+                                !filter.TryGetComponent<MeshRenderer>(out var r) || !r.enabled ||
+                                r.sharedMaterial!=_mountedSurface.Atmosphere) continue;
+                            var xf=local*filter.transform.localToWorldMatrix;
+                            var bound=mesh.bounds;
+                            var world=new Bounds(xf.MultiplyPoint3x4(bound.center),Vector3.zero);
+                            for (int i=0;i<8;i++)
+                                world.Encapsulate(xf.MultiplyPoint3x4(bound.center+Vector3.Scale(bound.extents,
+                                    new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1))));
+                            bool relevant=false;
+                            foreach (var span in spans)
+                                if (span.Intersects(world)) { relevant=true; break; }
+                            if (!relevant) continue;
+                            var v=mesh.vertices;
+                            for (int i=0;i<v.Length;i++) v[i]=xf.MultiplyPoint3x4(v[i]);
+                            var ids=mesh.GetIndices(0);
+                            List<(int triangle,int arch)> hits=null;
+                            for (int i=0;i+2<ids.Length;i+=3)
+                            {
+                                int n=Find(v[ids[i]],v[ids[i+1]],v[ids[i+2]]);
+                                if (n<0) continue;
+                                (hits??=new List<(int,int)>()).Add((i,n));
+                            }
+                            if (hits!=null) surfaceHits.Add((filter,ids,hits,prepared));
                         }
-                        if (hits!=null) surfaceHits.Add((filter,ids,hits));
+                    }
+                    Scan(_mountedSurface.GetComponentsInChildren<MeshFilter>(false), false);
+                    if (_level==2)
+                    {
+                        string preparedName="Prepared atlas props "+PreparedAtlasProps.Id(2,false);
+                        foreach (Transform child in _host)
+                            if (child.name==preparedName && child.gameObject.activeSelf &&
+                                child.TryGetComponent<PreparedAtlasProps>(out _))
+                                Scan(child.GetComponentsInChildren<MeshFilter>(false),true);
                     }
                 }
 
@@ -192,6 +206,7 @@ namespace Podz
                     ch.C.RemoveRange(j,ch.C.Count-j);
                     if(ch.U!=null) ch.U.RemoveRange(j,ch.U.Count-j);
                 }
+                int preparedRemoved=0, preparedCompactedVertices=0, preparedRetainedUnusedVertices=0;
                 foreach(var item in surfaceHits)
                 {
                     var remove=new HashSet<int>();
@@ -204,13 +219,60 @@ namespace Podz
                         if(remove.Contains(i)) continue;
                         ids[j++]=item.indices[i]; ids[j++]=item.indices[i+1]; ids[j++]=item.indices[i+2];
                     }
-                    var mesh=Object.Instantiate(item.filter.sharedMesh);
-                    mesh.name=item.filter.sharedMesh.name+" (arch geometry separated)";
-                    mesh.SetIndices(ids,MeshTopology.Triangles,0,false);
+                    var original=item.filter.sharedMesh;
+                    var label=original.name+" (arch geometry separated)";
+                    Mesh mesh=null;
+                    if(item.prepared)
+                    {
+                        preparedRemoved+=remove.Count;
+                        // The prepared atlas stage uses the existing CreateVisualMesh:
+                        // one POSITION/NORMAL/COLOR float32 vertex for each index.
+                        // Compact only this proven unindexed payload, exactly like
+                        // original _chunks. Any changed/additional channels use the
+                        // identical safe clone+trim operation already used below.
+                        bool sequential=ids.Length>0 && original.vertexCount==item.indices.Length;
+                        for(int i=0;sequential && i<item.indices.Length;i++)
+                            sequential=item.indices[i]==i;
+                        var attrs=original.GetVertexAttributes();
+                        bool plain=attrs.Length==3;
+                        foreach(var attr in attrs)
+                            if(attr.format!=VertexAttributeFormat.Float32 ||
+                               !(attr.attribute==VertexAttribute.Position && attr.dimension==3 ||
+                                 attr.attribute==VertexAttribute.Normal && attr.dimension==3 ||
+                                 attr.attribute==VertexAttribute.Color && attr.dimension==4))
+                                plain=false;
+                        if(sequential && plain)
+                        {
+                            var vertices=original.vertices;
+                            var normals=original.normals;
+                            var colors=original.colors;
+                            if(vertices.Length==original.vertexCount &&
+                               normals.Length==vertices.Length && colors.Length==vertices.Length)
+                            {
+                                var compact=new Chunk();
+                                foreach(int i in ids)
+                                {
+                                    compact.V.Add(vertices[i]); compact.N.Add(normals[i]); compact.C.Add(colors[i]);
+                                }
+                                mesh=CreateVisualMesh(compact,label);
+                                preparedCompactedVertices+=original.vertexCount-mesh.vertexCount;
+                            }
+                        }
+                        if(mesh==null && sequential) preparedRetainedUnusedVertices+=original.vertexCount-ids.Length;
+                    }
+                    if(mesh==null)
+                    {
+                        mesh=Object.Instantiate(original);
+                        mesh.name=label;
+                        mesh.SetIndices(ids,MeshTopology.Triangles,0,false);
+                    }
                     item.filter.sharedMesh=mesh;
-                    view.Meshes.Add(mesh);
+                    view.Meshes.Add(mesh); // only this newly allocated runtime mesh is owned
                     view.Triangles-=remove.Count;
                 }
+                if(preparedRemoved>0)
+                    Debug.Log($"[Prepared atlas ruin arches] removed {preparedRemoved} facing triangles; compacted {preparedCompactedVertices} vertices; retained unused sequential vertices {preparedRetainedUnusedVertices}.");
+
                 for(int n=0;n<arches.Count;n++)
                 {
                     if (!use[n]) continue;

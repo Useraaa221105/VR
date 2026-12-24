@@ -32,11 +32,13 @@ namespace Podz
                     var frame = _world.worldToLocalMatrix * source.localToWorldMatrix;
                     var floor = source.Find("Floor");
                     float half = floor == null ? 0f : Mathf.Abs(floor.localScale.z) * .5f;
-                    if (!FortressVisualModule(view, "Fortress masonry passage - " + source.name, () =>
-                    {
-                        EmitFortressArc(frame);
-                        if (half >= .6f && half < 5f) EmitFortressBridgeBed(frame, half);
-                    })) continue;
+                    string label = "Fortress masonry passage - " + source.name;
+                    if (!TryMountPreparedFortressPassage(view, source, floor, frame, half, label) &&
+                        !FortressVisualModule(view, label, () =>
+                        {
+                            EmitFortressArc(frame);
+                            if (half >= .6f && half < 5f) EmitFortressBridgeBed(frame, half);
+                        })) continue;
                     AddArchPierPair(view, "Fortress " + source.name,
                         _host.worldToLocalMatrix*source.localToWorldMatrix,1.226f,1.581f,0f,2.18f,.198f);
                     foreach (var r in arch) if (!view.Hidden.Contains(r)) view.Hidden.Add(r);

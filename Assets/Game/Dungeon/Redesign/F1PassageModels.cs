@@ -12,9 +12,14 @@ internal static class F1PassageModels {
  internal static GameObject PlaceBridge(Transform parent,int passage,Vector3 pos,Quaternion rot)=>Place(parent,"Bridges/Bridge_"+passage,pos,rot);
  internal static GameObject PlaceArch(Transform parent,int variant,Vector3 pos,Quaternion rot)=>Place(parent,"Arches/Arch_"+variant,pos,rot);
  static GameObject Place(Transform parent,string key,Vector3 pos,Quaternion rot){
-  var asset=Resources.Load<GameObject>(Resource+"/"+key);if(asset==null)return null;
-  var go=UnityEngine.Object.Instantiate(asset,parent,false);go.name=asset.name;go.transform.SetLocalPositionAndRotation(pos,rot);go.transform.localScale=Vector3.one;
-  CombinePassageArt(go);
+  var go=F1PassagePreparedLayout.TryInstantiate(parent,key);
+  bool prepared=go!=null;
+  if(!prepared){
+   var asset=Resources.Load<GameObject>(Resource+"/"+key);if(asset==null)return null;
+   go=UnityEngine.Object.Instantiate(asset,parent,false);go.name=asset.name;
+  }
+  go.transform.SetLocalPositionAndRotation(pos,rot);go.transform.localScale=Vector3.one;
+  if(!prepared)CombinePassageArt(go);
   var a=new Vector4[4];int k=0;
   foreach(var t in go.GetComponentsInChildren<Transform>(true)){
    if(k==4)break;if(!t.name.StartsWith("Lantern_")||!int.TryParse(t.name.Substring(8),out int v))continue;

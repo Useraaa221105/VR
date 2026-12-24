@@ -10,6 +10,17 @@ namespace Podz
         public static Material Surface(string kind)
         {
             if (Materials.TryGetValue(kind, out var old) && old != null) return old;
+            // The heraldic appliques in FortressReference are closed cuboids.
+            // Their fabric texture/properties are identical to cloth, but a rear face
+            // inside the opaque solid must not be drawn. Keep actual banners two-sided.
+            if (kind == "cloth-solid")
+            {
+                var solid = new Material(Surface("cloth")) { name = "Reference_cloth-solid" };
+                solid.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Back);
+                solid.doubleSidedGI = false;
+                Materials[kind] = solid;
+                return solid;
+            }
             var m = new Material(Shader.Find("Universal Render Pipeline/Lit"));
             m.name = "Reference_" + kind;
             m.enableInstancing = true;

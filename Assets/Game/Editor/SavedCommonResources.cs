@@ -59,6 +59,17 @@ namespace Podz.EditorTools
         {
             DungeonPrefabCatalogEditor.Folder(Root);
             var key=MaterialKey(candidate);
+            // Keep the existing F3 heraldic solid material shared when rebaking
+            // variants. Never reuse it just by name: all shader properties and flags must match.
+            if (candidate.name.StartsWith("Reference_cloth-solid",StringComparison.Ordinal))
+            {
+                var heraldic=AssetDatabase.LoadAssetAtPath<Material>(Root+"/HeraldicSolidCloth.mat");
+                if(heraldic!=null && MaterialKey(heraldic)==key)
+                {
+                    if(heraldic!=candidate)Object.DestroyImmediate(candidate);
+                    return heraldic;
+                }
+            }
             var stem="Material_"+Hash(key);
             var path=Root+"/"+stem+".mat";
             var existing=AssetDatabase.LoadAssetAtPath<Material>(path);

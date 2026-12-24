@@ -42,14 +42,17 @@ namespace Podz
             var art=new F1ExteriorWorld(go.transform,center,rooms,view,mat);
             int beforeMeshes=view.Meshes.Count,beforeMaterials=view.OwnedMaterials.Count,beforeTriangles=view.Triangles;
             try {
-                bool fromCatalog=art.TryUseCatalog();
-                if(!fromCatalog)art.BuildGeometry();
-                art.BindSky();
-                art.Commit();
+                if(!art.TryMountBakedSectors())
+                {
+                    bool fromCatalog=art.TryUseCatalog();
+                    if(!fromCatalog)art.BuildGeometry();
+                    art.BindSky();
+                    art.Commit();
+                }
                 // Visible apertures and local reflected light are retained in the exterior shader.
                 // No artificial white cones or extra transparent overdraw in the final world.
                 view.OwnedMaterials.Add(mat);
-                Debug.Log($"[F1 exterior] world sectors={art._sectors.Count} triangles={art._triangles} protected rejected={art._protectedSkipped}, shared origin={center}, gameplay meshes unchanged.");
+                Debug.Log($"[F1 exterior] world sectors={(art._bakedSectorCount>0?art._bakedSectorCount:art._sectors.Count)} triangles={art._triangles} protected rejected={art._protectedSkipped}, shared origin={center}, gameplay meshes unchanged.");
                 return art;
             } catch(Exception ex) {
                 Debug.LogError("[F1 exterior] build failed; retaining previous scenery. "+ex);
@@ -149,35 +152,18 @@ namespace Podz
             Material fungiMaterial=null;
             foreach(var pair in _sectors){
                 var s=pair.Value;if(s.V.Count==0)continue;
-                int role=pair.Key.y/4; string category=role==1?"Lake":role==2?"Cascade":role==3?"Foam":role==4?"Bioluminescent":"StoneOrganic"; var mesh=new Mesh{name=$"F1 exterior sector {category} {pair.Key}"};
-                // Weld only EXACT vertex position/normal/color matches. Hard edges,
-                // unique paint and every triangle are unchanged, avoiding redundant vertex work.
-                var v=new List<Vector3>(s.V.Count);var normals=new List<Vector3>(s.V.Count);
-                var colors=new List<Color>(s.V.Count);var unique=new Dictionary<(Vector3,Vector3,Color),int>();
-                var t=new int[s.V.Count];
-                for(int i=0;i<t.Length;i++){
-                    var k=(s.V[i],s.N[i],s.C[i]);
-                    if(!unique.TryGetValue(k,out int n)){n=v.Count;unique.Add(k,n);v.Add(k.Item1);normals.Add(k.Item2);colors.Add(k.Item3);}
-                    t[i]=n;
-                }
-                if(v.Count>65535)mesh.indexFormat=IndexFormat.UInt32;
-                mesh.SetVertices(v);mesh.SetNormals(normals);mesh.SetColors(colors);
-                mesh.SetTriangles(t,0,true);mesh.RecalculateBounds();
+                int role=pair.Key.y/4;
+                var mesh=MakeSectorMesh(pair.Key,s);
                 var go=new GameObject(mesh.name);go.transform.SetParent((pair.Key.y&1)==1?roof.transform:landscape.transform,false);
                 go.AddComponent<MeshFilter>().sharedMesh=mesh;
                 var render=go.AddComponent<MeshRenderer>();
                 if(role==4&&fungiMaterial==null){
-                    var template=Resources.Load<Material>("DungeonRedesign/F1ExteriorKit/F1Bioluminescent");
-                    fungiMaterial=template!=null?new Material(template):new Material(_material);
-                    fungiMaterial.name="F1 exterior - bioluminescent mushrooms";
-                    fungiMaterial.SetVector("_WorldCenter",_material.GetVector("_WorldCenter"));
-                    foreach(var name in new[]{"_SkyA","_SkyB","_SkyC"})fungiMaterial.SetVector(name,_material.GetVector(name));
-                    fungiMaterial.SetFloat("_LightingStage",_material.GetFloat("_LightingStage"));
+                    fungiMaterial=CreateSectorFungiMaterial();
                     _view.OwnedMaterials.Add(fungiMaterial);
                 }
                 render.sharedMaterial=role==4?fungiMaterial:_material;
                 render.shadowCastingMode=ShadowCastingMode.Off;render.receiveShadows=false;render.lightProbeUsage=LightProbeUsage.Off;render.reflectionProbeUsage=ReflectionProbeUsage.Off;
-                _view.Meshes.Add(mesh);_view.Triangles+=t.Length/3;
+                _view.Meshes.Add(mesh);_view.Triangles+=s.V.Count/3;
                 // New decorative mesh is not used by any collider or runtime query.
                 mesh.UploadMeshData(true);
                 s.V.Clear();s.N.Clear();s.C.Clear();

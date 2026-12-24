@@ -105,8 +105,8 @@ namespace Podz
                 int i = y * 9 + x; tr.AddRange(new[] { i, i + 9, i + 1, i + 1, i + 9, i + 10 });
             }
             ReferenceMesh.Draw("WornFabric", t, ReferenceMesh.Make("FoldedBanner", v, tr), Cloth, "cloth");
-            ReferenceMesh.Box("HeraldicStripe", t, new Vector3(0, -.1f, -.06f), new Vector3(.13f, 1.3f, .01f), Gold * .8f, "cloth");
-            ReferenceMesh.Box("HeraldicCrossbar", t, new Vector3(0, .15f, -.065f), new Vector3(.5f, .12f, .01f), Gold * .8f, "cloth");
+            ReferenceMesh.Box("HeraldicStripe", t, new Vector3(0, -.1f, -.06f), new Vector3(.13f, 1.3f, .01f), Gold * .8f, "cloth-solid");
+            ReferenceMesh.Box("HeraldicCrossbar", t, new Vector3(0, .15f, -.065f), new Vector3(.5f, .12f, .01f), Gold * .8f, "cloth-solid");
         }
         static void Torch(Transform p, Vector3 at, float yaw)
         {

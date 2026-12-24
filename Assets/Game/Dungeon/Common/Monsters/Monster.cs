@@ -50,6 +50,7 @@ namespace Podz
         Color _glow;
         bool _registered;
         TextMesh _stateLabel;
+        string _lastDisplayedState;
         Vector3 _wanderTarget;
         float _wanderUntil;
 
@@ -74,6 +75,7 @@ namespace Podz
             }
             global::ModelPlaytestLink.TryInstall(this);
             _stateLabel = Prim.Text(transform, new Vector3(0, Height + 0.25f, 0), "", 0.06f, new Color(1, 1, 1, 0.8f));
+            _lastDisplayedState = ""; // The TextMesh above is initialized to the same empty text.
             Id = MonsterRegistry.Register(this);
             _cache = MonsterCache.Build(this, Id);
             BindBodyContacts();
@@ -210,7 +212,7 @@ namespace Podz
             {
                 bool near = !Disguised && HintsToggle.On && DistToPlayer < 9f && !BestiaryCard.Open; // над карточкой бестиария подписи не видны
                 if (_stateLabel.gameObject.activeSelf != near) _stateLabel.gameObject.SetActive(near);
-                if (_stateLabel.text != State) _stateLabel.text = State;
+                if (_lastDisplayedState != State) { _stateLabel.text = State; _lastDisplayedState = State; }
                 Prim.FaceTo(_stateLabel.transform, P.HeadPos);
             }
             if (dt <= 0f || P.Health.IsDead) return;
@@ -654,7 +656,7 @@ namespace Podz
             _cache = null;
             Dungeon = null;
             Body = null;
-            _stateLabel = null;
+            _stateLabel = null; _lastDisplayedState = null;
         }
 
         protected virtual void OnCleanup() { }
