@@ -337,6 +337,7 @@ namespace Podz
                 }
 
                 int added=0;
+                bool NewGladeRoom(int index)=>index==1||index==2||index==3||index==5;
                 void Prop(string id,Vector3 p,Vector3 size,float yaw,Color c,float role)
                 {
                     if(GrottoModel(id,p,size,yaw,c,role,interiorExtra:true))added++;
@@ -983,7 +984,7 @@ namespace Podz
                         if(Mathf.Abs(at.x-room.center.x)>room.extents.x-.55f ||
                             Mathf.Abs(at.z-room.center.z)>room.extents.z-.55f || NearMouth(at,.50f))
                             at=p+side*.77f;
-                        if(families<(roomIndex==2?3:2) && !NearMouth(at,.50f) &&
+                        if(!NewGladeRoom(roomIndex) && families<(roomIndex==2?3:2) && !NearMouth(at,.50f) &&
                            Mathf.Abs(at.x-room.center.x)<room.extents.x-.42f &&
                            Mathf.Abs(at.z-room.center.z)<room.extents.z-.42f)
                         {
@@ -1123,6 +1124,8 @@ namespace Podz
                         var top=Color.Lerp(C(.105f,.055f,.031f),C(.37f,.082f,.042f),R(0,1f));top.a=RuinGarden;
                         var rim=C(top.r*.73f,top.g*.64f,top.b*.66f);
                         bool mimicColor=roomIndex==2 && R(0,1)<.42f;
+                        // Preserve the deterministic grass sequence; replace sparse decorative caps only in glade rooms.
+                        if(NewGladeRoom(roomIndex)){for(int k=0;k<8;k++){R(.28f,1.27f);R(.065f,.145f);R(.65f,1.1f);}return;}
                         if(mimicColor)
                         {
                             top=C(.070f,.045f,.023f);rim=C(.046f,.030f,.017f);
@@ -1413,8 +1416,8 @@ namespace Podz
                                 if(j==2&&index!=5&&index!=3)continue;
                                 float height=index==5?R(2.55f,3.55f):index==3?R(1.90f,3.05f):R(1.65f,2.55f);
                                 var size=Mathf.Abs(f.x)>.5f?new Vector3(1.03f,height,w):new Vector3(w,height,1.03f);
-                                CaveScan(p-Vector3.up*.08f,size,R(-8,8),new Color(.25f,.28f,.30f));
-                                cliff++;
+                                float auditedYaw=R(-8,8);
+                                CaveScan(p-Vector3.up*.08f,size,auditedYaw,new Color(.25f,.28f,.30f)); cliff++;
                             }
                         }
                     }
@@ -2073,7 +2076,11 @@ namespace Podz
                     }
 
                     int ferns=0,roots=0,beds=0,packs=0,embers=0,skippedDuplicate=0,skippedOut=0,unsupportedRoots=0,coverTrim=0;
-                    foreach(var raw in maskedSources)
+                    // HashSet insertion/iteration order is not an authoring contract.
+                    // Canonical sibling-index paths preserve stable generation ordering.
+                    var orderedMaskedSources = new System.Collections.Generic.List<Renderer>(maskedSources);
+                    orderedMaskedSources.Sort((a,b)=>string.CompareOrdinal(F1RoomDecorHierarchyKey(a), F1RoomDecorHierarchyKey(b)));
+                    foreach(var raw in orderedMaskedSources)
                     {
                         if(raw is not MeshRenderer render || render==null || render.transform.IsChildOf(_host) ||
                            !render.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh==null ||
@@ -2177,9 +2184,37 @@ namespace Podz
                 }
 
 
+                // A room decor prefab is the only normal runtime source. Live generation is
+                // allowed solely in the explicitly armed, isolated Editor authoring capture.
+                bool captureRooms = F1PreparedRoomDecor.CaptureRequested;
+                var preparedKey = F1RoomDecorLayoutKey(layout);
+                if (captureRooms) BeginCaptureF1RoomDecor(preparedKey);
+                bool mountedRooms = !captureRooms && TryMountF1RoomDecor(view, preparedKey);
+                if (!captureRooms && !mountedRooms)
+                    Debug.LogError("[Prepared F1 room decor] Missing or stale assets; no random runtime decor fallback. Preserve gameplay/architecture.");
                 for(int i=0;i<Rooms.Length;i++)
                 {
                     var room=Rooms[i];int n=i;
+                    // These are original renderer-only side effects on the real game objects,
+                    // not part of an exported room decor prefab and never duplicated.
+                    if(n==3) DressHealingWell(room);
+                    if(n==7)
+                    {
+                                foreach(var r in _world.GetComponentsInChildren<MeshRenderer>(false))
+                                {
+                                    if(r.name!="Step_1"&&r.name!="Step_2"&&r.name!="Step_3"&&r.name!="FlatUpperPlatform")continue;
+                                    if(r.transform.parent==null||r.transform.parent.name!="SavedStairVisuals")continue;
+                                    // The portal platform is owned by the existing saved stair visual root, not a DungeonBlock.
+                                    var lp=_world.InverseTransformPoint(r.bounds.center);
+                                    if(!room.Contains(new Vector3(lp.x,room.center.y,lp.z)))continue;
+                                    var mp=new MaterialPropertyBlock();r.GetPropertyBlock(mp);
+                                    if(_pilotFloor!=null)mp.SetTexture("_BaseMap",_pilotFloor);
+                                    mp.SetColor("_BaseColor",new Color(.72f,.68f,.59f));mp.SetFloat("_Smoothness",.17f);
+                                    r.SetPropertyBlock(mp);
+                                }
+                    }
+                    if(!captureRooms) continue;
+                    int captureStart = _host.childCount;
                     Vector3 P(float x,float z)=>room.center+new Vector3(room.extents.x*x,0,room.extents.z*z);
                     var label=$"UpperCaves interior details - room {n:00}";
                     int before=added, triangles=view.Triangles;
@@ -2196,7 +2231,7 @@ namespace Podz
                         {
                             var p=P(x,z);
                             Leaves(p,scale,seed);
-                            if(fungal)
+                            if(fungal && !NewGladeRoom(n))
                             {
                                 var off=Quaternion.Euler(0,seed*29,0)*new Vector3(.24f,0,.12f);
                                 Colony(p+off,Mathf.Clamp(scale*1.9f,.65f,1.10f),seed,cyan);
@@ -2217,13 +2252,12 @@ namespace Podz
                             case 2: // mushroom grove: fauna-scaled, low ordinary fungal colonies
                                 Patch(-.75f,-.65f,.53f,25); Patch(.73f,-.61f,.48f,32);
                                 Patch(.78f,.68f,.44f,46); Patch(-.76f,.74f,.41f,53,false,false);
-                                Colony(P(.77f,.40f),1.11f,18); Colony(P(-.78f,.36f),1.13f,63);
+                                // Sparse colonies in the grove are replaced by authored mushroom glades.
                                 RootPatch(P(.84f,-.45f),Vector3.forward,15);
                                 break;
                             case 3: // root gallery/necropolis: old masonry reused against physical cover
                                 Patch(-.80f,-.67f,.42f,14); Patch(.77f,.71f,.38f,31);
                                 BurialPanels(room);
-                                DressHealingWell(room);
                                 RootPatch(P(-.84f,-.39f),Vector3.back,17);
                                 RootPatch(P(.83f,.42f),Vector3.forward,43);
                                 break;
@@ -2247,22 +2281,19 @@ namespace Podz
                             case 7: // descent, avoid the actual transition keepout and maintain its clear axis
                                 Patch(-.80f,-.64f,.29f,36); Patch(.81f,-.63f,.32f,45,false);
                                 Rubble(P(.82f,.65f),29); RootPatch(P(-.84f,-.47f),Vector3.back,41);
-                                foreach(var r in _world.GetComponentsInChildren<MeshRenderer>(false))
-                                {
-                                    if(r.name!="Step_1"&&r.name!="Step_2"&&r.name!="Step_3"&&r.name!="FlatUpperPlatform")continue;
-                                    if(r.transform.parent==null||r.transform.parent.name!="SavedStairVisuals")continue;
-                                    // The portal platform is owned by the existing saved stair visual root, not a DungeonBlock.
-                                    var lp=_world.InverseTransformPoint(r.bounds.center);
-                                    if(!room.Contains(new Vector3(lp.x,room.center.y,lp.z)))continue;
-                                    var mp=new MaterialPropertyBlock();r.GetPropertyBlock(mp);
-                                    if(_pilotFloor!=null)mp.SetTexture("_BaseMap",_pilotFloor);
-                                    mp.SetColor("_BaseColor",new Color(.72f,.68f,.59f));mp.SetFloat("_Smoothness",.17f);
-                                    r.SetPropertyBlock(mp);
-                                }
                                 break;
                         }
                     },n);
+                    CaptureF1RoomDecorGroup(n, room, captureStart);
                     Debug.Log($"[F1 interior decor] room={n:00} visual props={added-before} triangles={view.Triangles-triangles}");
+                }
+                if(captureRooms) FinishCaptureF1RoomDecor();
+                if(mountedRooms)
+                {
+                    var gladeSource=Resources.Load<GameObject>(F1PreparedRoomDecor.ResourcePath(0));
+                    var marker=gladeSource!=null?gladeSource.GetComponent<F1PreparedRoomDecor>():null;
+                    if(marker==null || !F1PreparedGlades.Mount(_world,layout,Mushroom.RegisterHidePoint,marker.Fingerprint))
+                        Debug.LogError("[Prepared F1 glades] missing/stale fixed glade layout");
                 }
 
                 // Actual authored mouth pairs: no new level or independent grid.

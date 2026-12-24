@@ -125,13 +125,13 @@ namespace Podz
 
         static readonly Dictionary<MonsterKind, string> HowShort = new Dictionary<MonsterKind, string>
         {
-            { MonsterKind.Slime, "оглуши лопаткой плашмя сверху, затем разрежь ребром сверху (на ПК — ЛКМ, затем ПКМ)" },
-            { MonsterKind.Mushroom, $"присядь ({Tools.CrouchKey}), подкрадись или загони в угол — ЛКМ сачком сверху" },
-            { MonsterKind.Mandrake, "E — схватить листья, ПКМ тесаком — срезать, E — вытянуть корень" },
+            { MonsterKind.Slime, "оглуши лопаткой плашмя, разрежь ребром сверху (ЛКМ, затем ПКМ)" },
+            { MonsterKind.Mushroom, $"присядь ({Tools.CrouchKey}), подкрадись или загони в угол, накрой сачком сверху (ЛКМ)" },
+            { MonsterKind.Mandrake, "E: схватить листья, ПКМ: срезать, E: схватить корень, Q: вытянуть" },
             { MonsterKind.Basilisk, "не смотри в глаза; жди клевка, шагни вбок, ЛКМ по шее ×2, затем E" },
-            { MonsterKind.Armor, "зайди со спины: ЛКМ молотком ×3, затем E — сорвать шлем" },
-            { MonsterKind.Mimic, "F — простучать сундук, ЛКМ молотком ×3, E — за ногу" },
-            { MonsterKind.Dragon, $"{Tools.DungeonKey(ToolType.Shield)} — щит против огня; при перегреве ЛКМ тесаком по горлу ×3 в каждой фазе; {Tools.CrouchKey} — присесть под хвостом" },
+            { MonsterKind.Armor, "зайди со спины: ЛКМ молотком ×3, затем E: снять шлем" },
+            { MonsterKind.Mimic, "F: простучать сундук, ЛКМ трижды молотком, E: за ногу" },
+            { MonsterKind.Dragon, $"{Tools.DungeonKey(ToolType.Shield)}: щит от огня, тесак по открытой чешуе; {Tools.CrouchKey}: присесть" },
         };
         public static string How(MonsterKind k)
         {
@@ -417,13 +417,13 @@ namespace Podz
         string InfoText()
         {
             var dm = DungeonManager.I;
-            string place = dm != null && dm.InDungeon ? $"{DungeonManager.GetBiome(dm.Level).Name}\n{dm.RoomNameAt(P.Feet)}" : "Таверна «Подземелье вкусностей»";
+            string place = dm != null && dm.InDungeon ? $"{DungeonManager.FloorDisplayName(dm.Level)}\n{dm.RoomNameAt(P.Feet)}" : "Таверна «Подземелье вкусностей»";
             var vessel = (P.Right.Held as LiquidVessel) ?? (P.Left.Held as LiquidVessel);
             var bowl = HeldBowl;
             var held = bowl != null ? (bowl.IsEmpty ? "пустая миска" : "миска: " + bowl.Recipe.Name) :
                 vessel != null ? vessel.Description :
                 HoldingFirewood ? "полено" : P.Right.HeldTool != null ? Tools.Name(P.Right.HeldTool.Type) : "пустая рука";
-            return $"{place}\nHP {P.Health.HP:0}/{PlayerHealth.Max:0}   монеты {Wallet.Coins}\nВ руке: {held}   рюкзак {Inventory.Backpack.Total}" + (God ? "\n[F8] бессмертие" : "");
+            return $"{place}\nЖизнь {P.Health.HP:0}/{PlayerHealth.Max:0}   монеты {Wallet.Coins}\nВ руке: {held}   рюкзак {Inventory.Backpack.Total}" + (God ? "\n[F8] бессмертие" : "");
         }
 
         string ComputeObjective()
@@ -431,15 +431,15 @@ namespace Podz
             var dm = DungeonManager.I;
             if (dm != null && dm.InDungeon)
             {
-                if (P.Health.HP < 35) return "Мало HP — ищи колодец или эликсир или иди в портал «В таверну»";
+                if (P.Health.HP < 35) return "Мало здоровья. Ищи колодец, выпей эликсир или вернись в таверну.";
                 var m = NearestMonster(12f);
                 if (m != null)
                 {
                     var t = RequiredTool(m.Kind);
-                    return $"{Bestiary.Get(m.Kind).Name}: возьми {Tools.Name(t)} ({ControlHints.ForMode(ToolKey(t), Tools.VrSlot(t))}) — {How(m.Kind)}";
+                    return $"{Bestiary.Get(m.Kind).Name}: возьми {Tools.Name(t)} ({ControlHints.ForMode(ToolKey(t), Tools.VrSlot(t))}): {How(m.Kind)}";
                 }
-                if (Inventory.Backpack.Total >= 3) return "Рюкзак полон добычи — портал «В таверну» в стартовой комнате";
-                return "Исследуй комнаты (таблички на стенах) и найди монстров этого этажа";
+                if (Inventory.Backpack.Total >= 3) return "Рюкзак полон. Вернись в таверну через стартовую комнату.";
+                return "Исследуй комнаты и найди монстров.";
             }
             var gf = GameFlow.I;
             if (gf == null) return "";
@@ -531,15 +531,15 @@ namespace Podz
                 if (wrongTool)
                 {
                     _coachSeen[m.Kind] = Time.time;
-                    Say($"СЕЙЧАС! {Bestiary.Get(m.Kind).Name}: {s.ToLower()}, но нужен {Tools.Name(need)} — {ControlHints.ForMode("клавиша " + ToolKey(need), Tools.VrSlot(need))}", HintPri.Error);
+                    Say($"СЕЙЧАС! {Bestiary.Get(m.Kind).Name}: {s.ToLower()}, но нужен {Tools.Name(need)}: {ControlHints.ForMode("клавиша " + ToolKey(need), Tools.VrSlot(need))}", HintPri.Error);
                 }
-                else Say($"СЕЙЧАС! {Bestiary.Get(m.Kind).Name}: {s.ToLower()} — {How(m.Kind)}", HintPri.Window);
+                else Say($"СЕЙЧАС! {Bestiary.Get(m.Kind).Name}: {s.ToLower()}: {How(m.Kind)}", HintPri.Window);
                 return;
             }
             if (wrongTool && (!_coachSeen.TryGetValue(m.Kind, out var t) || Time.time - t > 8f))
             {
                 _coachSeen[m.Kind] = Time.time;
-                Say($"Для «{Bestiary.Get(m.Kind).Name}» нужен {Tools.Name(need)} — {ControlHints.ForMode("клавиша " + ToolKey(need), Tools.VrSlot(need))}", HintPri.Error);
+                Say($"Для «{Bestiary.Get(m.Kind).Name}» нужен {Tools.Name(need)}: {ControlHints.ForMode("клавиша " + ToolKey(need), Tools.VrSlot(need))}", HintPri.Error);
             }
         }
 
@@ -597,8 +597,8 @@ namespace Podz
         {
             "Ходи WASD, осматривайся мышью",
             "Иди к двери «Подвал» на юге и нажми «−1» (E)",
-            "Возьми лопатку — клавиша 1 (охотятся только в подземелье)",
-            "Найди слайма — открой бестиарий кнопкой B",
+            "Возьми лопатку (1). Охота в подземелье.",
+            "Найди слайма. B открывает бестиарий.",
             "Добудь слайма: оглуши плашмя сверху (ЛКМ), затем разрежь ребром (ПКМ)",
             "Вернись в таверну через портал «В таверну»",
             "Кувшин (E) → левый кран «Вода» (E) → котёл (E)",
@@ -612,7 +612,7 @@ namespace Podz
         {
             "Иди левым стиком, поворачивайся правым",
             "У двери «Подвал» нажми «−1» указательным курком",
-            "У левого бедра возьми лопатку кнопкой Grip",
+            "Возьми лопатку у левого бедра кнопкой хвата",
             "Найди слайма. Y открывает бестиарий",
             "Ударь сверху плашмя. Пока слайм оглушён, разрежь ребром сверху",
             "Вернись в таверну через портал",
@@ -635,7 +635,7 @@ namespace Podz
             _start = PlayerRig.I != null ? PlayerRig.I.Feet : Vector3.zero;
             _coins0 = Wallet.Coins;
             _earnedSlimeJelly = false;
-            if (Active) Hints.Show("Добро пожаловать в «Подземелье вкусностей»! Задача — внизу экрана.", HintPri.Tutorial, 5f);
+            if (Active) Hints.Show("Добро пожаловать в «Подземелье вкусностей»! Задача внизу экрана.", HintPri.Tutorial, 5f);
         }
 
         public void Restart() { PlayerPrefs.DeleteKey(Key); Begin(); Active = true; }
@@ -673,7 +673,7 @@ namespace Podz
             {
                 Active = false;
                 PlayerPrefs.SetInt(Key, 1);
-                Hints.Show("Обучение пройдено! Дальше — сам: копи на тесак и спускайся глубже.", HintPri.Window, 5f);
+                Hints.Show("Обучение пройдено! Копи на тесак и спускайся глубже.", HintPri.Window, 5f);
             }
             else Hints.Show("Готово! Дальше: " + Current, HintPri.Tutorial, 4f);
         }

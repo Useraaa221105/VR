@@ -188,10 +188,10 @@ namespace Podz
                 int n=Inventory.Backpack.Count(id); if(n<=0)continue;
                 float y=.28f-i*.09f;
                 var icon=FoodModels.Build(id,rows,.065f); icon.localPosition=new Vector3(-.47f,y-.02f,-.015f);
-                Prim.Text(rows,new Vector3(-.36f,y,0),Items.Name(id)+" ×"+n,.04f,Color.white,TextAnchor.MiddleLeft); i++;
+                Prim.Text(rows,new Vector3(-.36f,y,0),Items.Name(id)+": "+n+" шт.",.04f,Color.white,TextAnchor.MiddleLeft); i++;
             }
             if(i==0)Prim.Text(rows,Vector3.zero,"Пусто",.05f,Color.white);
-            Prim.Text(rows,new Vector3(0,-.4f,0),PlayerRig.I.IsXR ? "Положи добычу в горловину рюкзака" : "I — закрыть",.032f,Color.white);
+            Prim.Text(rows,new Vector3(0,-.4f,0),PlayerRig.I.IsXR ? "Положи добычу в горловину рюкзака" : "I: закрыть",.032f,Color.white);
             if (panel == _view && IsHeld && _rig.IsXR)
             {
                 Prim.Quad("BagContentsBg", rows, new Vector3(0,0,.048f), new Vector2(1.1f,.91f), new Color(.03f,.025f,.02f,.72f));

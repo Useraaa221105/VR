@@ -17,7 +17,7 @@ namespace Podz
 
         public void OnToolHit(HitInfo h)
         {
-            if (h.Speed > 0.5f) Hints.Show("Пустой доспех — в щелях шлема нет слизи", HintPri.Action);
+            if (h.Speed > 0.5f) Hints.Show("Доспех пуст: в щелях шлема нет слизи.", HintPri.Action);
         }
     }
 }

@@ -116,7 +116,7 @@ namespace Podz
             if (ToolStep)
             {
                 bool wrong = held.HasValue && held.Value != ToolType.Shield;
-                msg = wrong ? $"Шаг 1/{s.Total}: не тот инструмент! Нужно: {tool} — {(P.IsXR ? key : "жми " + key)} (в руке {Tools.Name(held.Value).ToLower()})"
+                msg = wrong ? $"Шаг 1/{s.Total}: не тот инструмент! Нужно: {tool} ({(P.IsXR ? key : "жми " + key)}) (в руке {Tools.Name(held.Value).ToLower()})"
                             : $"Шаг 1/{s.Total}: возьми {(tool.EndsWith("а") ? tool.Substring(0, tool.Length - 1) + "у" : tool)} ({key})";
                 col = wrong ? new Color(1f, 0.55f, 0.5f) : new Color(1f, 0.95f, 0.85f);
             }

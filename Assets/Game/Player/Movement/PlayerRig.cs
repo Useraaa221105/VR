@@ -270,7 +270,7 @@ namespace Podz
                 _yaw += d.x;
                 _pitch = Mathf.Clamp(_pitch - d.y, -85f, 85f);
             }
-            if (DIn.Down(Key.C) || DIn.Down(Key.LeftCtrl)) { _deskCrouch = !_deskCrouch; CrouchToggles++; Hints.Show(_deskCrouch ? $"Присел — тише и ниже ({Podz.Tools.CrouchKey} — встать)" : "Встал", HintPri.Action, 1.5f); } // пункт 6: присесть — переключатель на C (основная, без конфликта с Ctrl+S в редакторе) или левый Ctrl (запасная)
+            if (DIn.Down(Key.C) || DIn.Down(Key.LeftCtrl)) { _deskCrouch = !_deskCrouch; CrouchToggles++; Hints.Show(_deskCrouch ? $"Присел. {Podz.Tools.CrouchKey}: встать." : "Встал", HintPri.Action, 1.5f); } // пункт 6: присесть — переключатель на C (основная, без конфликта с Ctrl+S в редакторе) или левый Ctrl (запасная)
             transform.rotation = Quaternion.Euler(0, _yaw, 0);
             var rest = _desktopCameraRest;
             if (_deskCrouch) rest.y = _desktopCrouchHeight;

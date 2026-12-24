@@ -267,11 +267,11 @@ namespace Podz
             button("+200 монет", AddCoins);
             button("Инструменты и +1000", GiveKit);
             button("Бессмертие", ToggleGod);
-            button("Восстановить HP", RestoreHealth);
-            button("Этаж 1", () => VisitFloor(1));
-            button("Этаж 2", () => VisitFloor(2));
-            button("Этаж 3", () => VisitFloor(3));
-            button("Этаж 4", () => VisitFloor(4));
+            button("Восстановить здоровье", RestoreHealth);
+            button(DungeonManager.FloorDisplayName(1), () => VisitFloor(1));
+            button(DungeonManager.FloorDisplayName(2), () => VisitFloor(2));
+            button(DungeonManager.FloorDisplayName(3), () => VisitFloor(3));
+            button(DungeonManager.FloorDisplayName(4), () => VisitFloor(4));
             button("В таверну", ReturnToTavern);
             button("Вернуть инструменты", RecallTools);
         }
@@ -506,8 +506,8 @@ namespace Podz
                 case 0: return "+1000 монет";
                 case 1: return "Все инструменты";
                 case 2: return "Бессмертие: " + (Guide.God ? "ВКЛ" : "ВЫКЛ");
-                case 3: return "Восстановить HP";
-                case 4: case 5: case 6: case 7: return "Этаж −" + (i - 3);
+                case 3: return "Восстановить здоровье";
+                case 4: case 5: case 6: case 7: return DungeonManager.FloorDisplayName(i - 3);
                 case 8: return "В таверну";
                 case 9: return "Закрыть";
                 case 10: return "Проверка этапов кухни";
@@ -574,9 +574,9 @@ namespace Podz
                 GUI.Label(new Rect(p.x + 12, p.y + 7, p.width - 24, 24), "ТЕСТОВЫЙ ПРОФИЛЬ B · обычный прогресс не меняется");
                 var dm = DungeonManager.I;
                 var rig = PlayerRig.I;
-                var status = dm != null && dm.InDungeon ? "Этаж −" + dm.Level : "Таверна";
+                var status = dm != null && dm.InDungeon ? DungeonManager.FloorDisplayName(dm.Level) : "Таверна";
                 GUI.Label(new Rect(p.x + 12, p.y + 33, p.width - 24, 24),
-                    $"{status} · {Wallet.Coins} монет · HP {rig.Health.HP:0} · инструменты {rig.Tools.Count}/7");
+                    $"{status}. Монеты {Wallet.Coins}. Здоровье {rig.Health.HP:0}. Инструменты {rig.Tools.Count}/7");
                 for (int i = 0; i <= 10; i++)
                 {
                     var label = DesktopLabel(i);

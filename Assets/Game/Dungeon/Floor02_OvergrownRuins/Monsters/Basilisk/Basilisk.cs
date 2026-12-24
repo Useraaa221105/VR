@@ -161,7 +161,7 @@ namespace Podz
                 {
                     SetGaze(false);
                     _gaze = 0f;
-                    Hints.Show("Хвост-змея готовится — отойди в сторону", HintPri.Danger);
+                    Hints.Show("Хвост готовится ударить. Отойди в сторону.", HintPri.Danger);
                     return;
                 }
             }
@@ -254,7 +254,7 @@ namespace Podz
                     if (StateTime > 0.15f)
                     {
                         if (!_peckObstructed && PeckLaneOpen() && Flat(P.Feet - _peckPoint).magnitude < 0.8f && CanSeePlayer(10f)) { DamagePlayer(peckDamage, "клевок василиска"); RaiseHead(); SetState("Пауза"); }
-                        else { SetState("Клюв застрял"); Hints.Show("Сейчас! Клюв застрял — руби по шее!", HintPri.Window); }
+                        else { SetState("Клюв застрял"); Hints.Show("Клюв застрял! Руби по шее.", HintPri.Window); }
                     }
                     break;
                 case "Клюв застрял":
@@ -579,10 +579,10 @@ namespace Podz
         {
             switch (State)
             {
-                case "Клюв застрял": return HuntStep.Of(3, 4, $"Клюв застрял! Руби тесаком по шее — {Lmb} ({_neckHits}/2)", _weakNeck.transform, true);
-                case "Оглушён": return HuntStep.Of(4, 4, $"Оглушён! {GrabCmd} — хватай за голову!", _head, true, true);
+                case "Клюв застрял": return HuntStep.Of(3, 4, $"Клюв застрял! Руби тесаком по шее ({Lmb}) ({_neckHits}/2)", _weakNeck.transform, true);
+                case "Оглушён": return HuntStep.Of(4, 4, $"Оглушён! Схвати голову ({GrabCmd})!", _head, true, true);
                 case "Замах": case "Клевок": return HuntStep.Of(2, 4, IsXR ? "Клюёт! Шагни вбок!" : "Клюёт! Шагни вбок (A/D)!");
-                default: return HuntStep.Of(2, 4, IsXR ? "Не смотри в глаза. Подойди, жди клевка — и шагни вбок" : "Не смотри в глаза. Подойди, жди клевка — и шагни вбок (A/D)");
+                default: return HuntStep.Of(2, 4, IsXR ? "Не смотри в глаза. Подойди, жди клевка и шагни вбок" : "Не смотри в глаза. Подойди, жди клевка и шагни вбок (A/D)");
             }
         }
 
@@ -677,7 +677,7 @@ namespace Podz
                 if (_neckHits >= 2)
                 {
                     SetState("Оглушён");
-                    Hints.Show(IsXR ? "Схвати голову свободной рукой · Grip" : "Схвати голову · E", HintPri.Window);
+                    Hints.Show(IsXR ? "Схвати голову свободной рукой." : "Схвати голову (E)", HintPri.Window);
                 }
             }
             else if (h.IsHuntingTool && h.Speed >= 1f) RuinFromHit(h, "wrong-tool", "Мясо окаменело. Василиска рубят тесаком по шее");
@@ -707,7 +707,7 @@ namespace Podz
             if (_weakNeck != null) _weakNeck.enabled = to == "Клюв застрял";
             if (_grab != null) _grab.Active = to == "Оглушён";
             if (to == "Замах")
-                Hints.Show("Готовится клевок — дождись движения головы и шагни вбок", HintPri.Danger);
+                Hints.Show("Жди клевка. Когда двинет головой, шагни вбок.", HintPri.Danger);
             if (to == "Клюв застрял")
             {
                 _stuckLeft = stuckTime; _neckHits = 0;

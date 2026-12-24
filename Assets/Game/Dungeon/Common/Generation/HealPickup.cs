@@ -52,7 +52,7 @@ namespace Podz
             return CreateProcedural(parent, worldPos, amount, kind, floor);
         }
 
-        static string Label(float amount, HealKind kind) => $"+{amount:0} HP · {KindName(kind)}";
+        static string Label(float amount, HealKind kind) => $"+{amount:0} здоровья ({KindName(kind)})";
 
         // Original geometry is the editor recipe and fallback if the visual asset is unavailable.
         static HealPickup CreateProcedural(Transform parent, Vector3 worldPos, float amount, HealKind kind, int floor)
@@ -125,7 +125,7 @@ namespace Podz
                 float restored = P.Health.HP - before;
                 Used++; LastUsed = KindName(Kind);
                 _uses--;
-                Hints.Show($"+{restored:0.#} HP ({KindName(Kind)}){(_uses > 0 ? $" — осталось {_uses}" : "")}", HintPri.Error);
+                Hints.Show($"+{restored:0.#} здоровья ({KindName(Kind)}){(_uses > 0 ? $". Осталось {_uses}" : "")}", HintPri.Error);
                 if (_uses <= 0) Destroy(gameObject);
             }
         }

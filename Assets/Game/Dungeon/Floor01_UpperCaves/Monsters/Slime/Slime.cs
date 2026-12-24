@@ -159,11 +159,11 @@ namespace Podz
                     {
                         LogFace("slime-detach", _faceHand, travel);
                         SetState("В руке");
-                        Hints.Show("Слайм оторван. Отпусти Grip, чтобы уронить его", HintPri.Window);
+                        Hints.Show("Слайм оторван. Отпусти кнопку хвата, чтобы уронить его", HintPri.Window);
                         break;
                     }
 
-                    DamagePlayer(chokeDamagePerSecond * dt, IsXR ? "слайм душит" : "слайм душит (E ×3 — сорвать)");
+                    DamagePlayer(chokeDamagePerSecond * dt, IsXR ? "слайм душит" : "слайм душит (нажми E трижды)");
                     if (Dead || State != "На лице") return;
 
                     if (!IsXR)
@@ -194,7 +194,7 @@ namespace Podz
                     var p = transform.position;
                     p.y = Mathf.MoveTowards(p.y, _floorY, 4f * dt);
                     transform.position = p;
-                    if (Mathf.Abs(p.y - _floorY) < 0.01f) { SetState("Оглушён"); Hints.Show("Слайм оглушён — разрежь лопаткой ребром сверху!", HintPri.Window); }
+                    if (Mathf.Abs(p.y - _floorY) < 0.01f) { SetState("Оглушён"); Hints.Show("Слайм оглушён! Разрежь лопаткой ребром сверху.", HintPri.Window); }
                     break;
                 }
                 case "Оглушён":
@@ -211,11 +211,11 @@ namespace Podz
         {
             switch (State)
             {
-                case "На лице": return HuntStep.Of(2, 3, IsXR ? (_faceHand == null ? "Возьми метку перед лицом свободной рукой" : "Удерживай грип и потяни руку от лица") : $"Слайм на лице! ЖМИ E 3 раза — сорви! ({_shake}/3)", null, false, true);
+                case "На лице": return HuntStep.Of(2, 3, IsXR ? (_faceHand == null ? "Возьми метку перед лицом свободной рукой" : "Удерживай кнопку хвата и потяни руку от лица") : $"Слайм на лице! Нажми E трижды, чтобы сорвать! ({_shake}/3)", null, false, true);
                 case "В руке": return HuntStep.Of(2, 3, "Отпусти грип, чтобы уронить слайма", null, false, true);
-                case "Оглушён": return HuntStep.Of(3, 3, $"Оглушён! Разрежь ребром сверху — {(IsXR ? "поверни кисть" : "ПКМ")}!", _body, true);
-                case "Готовится": case "Прыжок": case "Падает": return HuntStep.Of(2, 3, $"Сейчас прыгнет — шагни вбок или бей лопаткой ({Lmb})", _body, DistToPlayer < 2.5f);
-                default: return HuntStep.Of(2, 3, $"Ударь слайма лопаткой — {Lmb} (оглушишь)", _body, DistToPlayer < 2.5f);
+                case "Оглушён": return HuntStep.Of(3, 3, $"Оглушён! Разрежь ребром сверху. {(IsXR ? "поверни кисть" : "ПКМ")}!", _body, true);
+                case "Готовится": case "Прыжок": case "Падает": return HuntStep.Of(2, 3, $"Сейчас прыгнет. Шагни вбок или бей лопаткой ({Lmb})", _body, DistToPlayer < 2.5f);
+                default: return HuntStep.Of(2, 3, $"Оглуши слайма лопаткой ({Lmb})", _body, DistToPlayer < 2.5f);
             }
         }
 
@@ -314,7 +314,7 @@ namespace Podz
             else if (State == "На лице")
             {
                 LogFace("slime-release-early", hand, _rebasePull ? 0f : PullTravel());
-                Hints.Show("Grip отпущен — схвати метку и потяни снова", HintPri.Danger);
+                Hints.Show("Хват отпущен. Схвати метку и потяни снова.", HintPri.Danger);
             }
             _faceHand = null;
             if (_faceGrip != null && _faceGrip.gameObject.activeSelf) UpdateGripCue(false);
@@ -324,7 +324,7 @@ namespace Podz
         {
             var color = held ? FaceHeld : FaceReady;
             foreach (var marker in _faceMarkers) Prim.SetOverlayColor(marker, color);
-            _faceInstruction.text = held ? "Grip · потяни" : "Grip";
+            _faceInstruction.text = held ? "Хват: потяни" : "Хват";
         }
 
 
@@ -423,7 +423,7 @@ namespace Podz
                     if (Time.time - _stunnedAt <= .35f) { ReportHuntHit(h, "repeat-too-soon"); return; }
                     if (!h.Edge || Mathf.Abs(Vector3.Dot(h.BladeNormal.normalized, Vector3.up)) > .45f)
                     {
-                        ReportHuntHit(h, "wrong-edge", IsXR ? "Поверни лопатку ребром и разрежь слизь сверху" : "Оглушён: ПКМ — разрез ребром сверху");
+                        ReportHuntHit(h, "wrong-edge", IsXR ? "Поверни лопатку ребром и разрежь слизь сверху" : "Оглушён. ПКМ: разрез ребром сверху");
                         return;
                     }
                     ReportHuntHit(h, "jelly-released", accepted: true);
@@ -490,7 +490,7 @@ namespace Podz
                     UpdateGripCue(false);
                     LogFace("slime-attached");
                 }
-                Hints.Show(IsXR ? "Слайм на лице · Grip свободной рукой" : "Слайм на лице! Нажми E три раза", HintPri.Danger);
+                Hints.Show(IsXR ? "Слайм на лице! Схвати метку свободной рукой." : "Слайм на лице! Нажми E три раза", HintPri.Danger);
             }
             else if (to == "В руке")
             {

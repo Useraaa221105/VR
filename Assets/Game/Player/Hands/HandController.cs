@@ -244,11 +244,11 @@ namespace Podz
         void ToggleElixir()
         {
             if (ElixirOut) { ShowElixir(false); return; }
-            if (!InDungeonNow) { Hints.Show("Эликсиры — только в подземелье", HintPri.Error); return; }
-            if (Elixirs.Count <= 0) { Elixirs.LastMessage = "Эликсиров нет — ищи светящиеся бутылочки в подземелье"; Hints.Show(Elixirs.LastMessage, HintPri.Error); return; }
+            if (!InDungeonNow) { Hints.Show("Эликсиры можно пить только в подземелье.", HintPri.Error); return; }
+            if (Elixirs.Count <= 0) { Elixirs.LastMessage = "Эликсиров нет. Купи у торговца или найди в логове."; Hints.Show(Elixirs.LastMessage, HintPri.Error); return; }
             if (Held != null) ForceRelease();
             ShowElixir(true);
-            Hints.Show($"Эликсир в руке ({Elixirs.Count}/{Elixirs.Max}) — ЛКМ, чтобы выпить (+20 HP)", HintPri.Action, 3f);
+            Hints.Show($"Эликсир в руке ({Elixirs.Count}/{Elixirs.Max}). ЛКМ: выпить (+20 здоровья).", HintPri.Action, 3f);
         }
 
         /// <summary>ПК: 6 в подземелье — достать/убрать эликсир (для автотеста — то же, что клавиша).</summary>
@@ -363,16 +363,16 @@ namespace Podz
                 Vector3.Distance(heldTool.transform.position, heldTool.Home.position) < Tool.HolsterReturnRadius)
             {
                 target = heldTool.Home.position;
-                label = "Вернуть · " + Tools.Name(heldTool.Type);
+                label = "Вернуть: " + Tools.Name(heldTool.Type);
             }
             else if (Held == null && !ElixirOut && !CanSupport(OtherHand.HeldTool))
             {
                 var equipment = NearbyEquipment(out target, out _);
-                if (equipment is Tool tool) label = "Взять · " + Tools.Name(tool.Type);
+                if (equipment is Tool tool) label = "Взять: " + Tools.Name(tool.Type);
                 else if (equipment is BackpackView)
                 {
                     target = transform.position + Vector3.up * .025f;
-                    label = "Grip · рюкзак";
+                    label = "Хват: рюкзак";
                 }
             }
 
@@ -654,7 +654,7 @@ namespace Podz
             if (t == null)
             {
                 LastKeyResult = "";
-                Hints.Show(dungeon ? "В подземелье: 1–5 — инструменты, 6 — эликсир" : "На кухне: 1 — нож, 2 — половник, 3 — тесак, 4 — молоток", HintPri.Error, 2.5f);
+                Hints.Show(dungeon ? "В подземелье: 1-5 инструменты, 6 эликсир" : "На кухне: 1 — нож, 2 — половник, 3 — тесак, 4 — молоток", HintPri.Error, 2.5f);
                 return;
             }
             LastKeyResult = Tools.Name(t.Value);

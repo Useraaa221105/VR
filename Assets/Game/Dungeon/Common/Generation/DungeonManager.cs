@@ -127,7 +127,7 @@ namespace Podz
         public string RoomNameAt(Vector3 p)
         {
             if (!InDungeon) return "Таверна";
-            if (_layout == null) return "Логово дракона";
+            if (_layout == null) return FloorDisplayName(4);
             int i = RoomIndexAt(p);
             return i >= 0 && i < _roomNames.Count ? _roomNames[i] : "Коридор";
         }
@@ -163,6 +163,19 @@ namespace Podz
         }
         bool _subscribed;
 
+        // Названия только для отображения. Номер этажа и сохранения не меняются.
+        public static string FloorDisplayName(int level)
+        {
+            switch (level)
+            {
+                case 1: return "Верхние пещеры";
+                case 2: return "Древние руины";
+                case 3: return "Заброшенная крепость";
+                case 4: return "Логово красного дракона";
+                default: return "Таверна";
+            }
+        }
+
         public static Biome GetBiome(int level)
         {
             switch (level)
@@ -193,7 +206,7 @@ namespace Podz
             if (level < 1 || level > 4) return false;
             var req = Requirement(level);
             if (req == null || (PlayerRig.I != null && PlayerRig.I.Has(req.Value))) return true;
-            if (hint) Hints.Show($"Нужен {Tools.Name(req.Value)} — купи в лавке", HintPri.Error);
+            if (hint) Hints.Show($"Нужен {Tools.Name(req.Value)}. Купи в лавке.", HintPri.Error);
             return false;
         }
 
@@ -267,7 +280,7 @@ namespace Podz
             PlayerRig.I.Health.ClearVisuals();
             PlayerRig.I.Health.ProtectEntry(3f);
             CreatedThisVisit = _mine.Count; Refills = 0; LastRefill = null; LastRefillRoom = -1;
-            Hints.Show(b.Name, HintPri.Window, 4f);
+            Hints.Show(FloorDisplayName(level), HintPri.Window, 4f);
             GameFlow.I?.SaveNow();
             Debug.Log($"[Dungeon] вход на {b.Name}: монстров {_mine.Count}, в реестре {MonsterRegistry.AliveCount}");
         }
@@ -942,7 +955,7 @@ namespace Podz
                 if (refill && !hiddenPlant)
                 {
                     SpawnFx(pos);
-                    if (PlayerRig.I != null && RoomIndexAt(PlayerRig.I.Feet) == ri) Hints.Show($"Из тёмного угла выполз новый монстр — {Bestiary.Get(m.Kind).Name}!", HintPri.Action, 2.5f);
+                    if (PlayerRig.I != null && RoomIndexAt(PlayerRig.I.Feet) == ri) Hints.Show($"Из тёмного угла выполз {Bestiary.Get(m.Kind).Name}!", HintPri.Action, 2.5f);
                 }
                 return m;
             }
@@ -998,7 +1011,7 @@ namespace Podz
                 var got = new List<ItemId>(); var parts = new List<string>();
                 foreach(var row in Inventory.TransferToFridge())
                 {
-                    moved+=row.n;got.Add(row.id);parts.Add($"{Items.Name(row.id)} ×{row.n}");
+                    moved+=row.n;got.Add(row.id);parts.Add($"{Items.Name(row.id)} ({row.n} шт.)");
                 }
                 int lost = Inventory.Backpack.Total; // не потеряно: это неперенесённый остаток
                 if (Fridge.I != null) Fridge.I.MarkNew(got);
@@ -1009,11 +1022,11 @@ namespace Podz
                 PlayerRig.I.Health.ClearVisuals();
                 if (died) PlayerRig.I.Health.Revive(); // пункт 11: таверна НЕ лечит; после обморока Тоби ставит на ноги (это не лечение, а «новая попытка»)
                 WorldLighting.Apply(WorldLighting.Tavern);
-                string msg = moved > 0 ? $"В ледник на кухне: {moved} шт. — {string.Join(", ", parts)}" : "Без добычи";
+                string msg = moved > 0 ? $"В ледник на кухне: {moved} шт.: {string.Join(", ", parts)}" : "Без добычи";
                 if (lost > 0) msg += $" (осталось в рюкзаке: {lost})";
                 LastHomeLoot = msg;
                 Hints.Show(died ? "Тоби вытащил тебя в таверну. " + msg : msg, HintPri.Window, 5f);
-                if (moved > 0) Banner.Show(true, "Добыча в леднике!", string.Join(" · ", parts), ControlHints.ForMode("Ледник — шкаф у стены кухни справа. Подойди и нажми E", "Ледник у правой стены кухни. Нажми кнопку указательным курком"));
+                if (moved > 0) Banner.Show(true, "Добыча в леднике!", string.Join(", ", parts), ControlHints.ForMode("Ледник у правой стены кухни. Подойди и нажми E", "Ледник у правой стены кухни. Нажми кнопку указательным курком"));
                 Returned?.Invoke(died);
             });
         }

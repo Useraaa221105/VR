@@ -29,6 +29,8 @@ namespace Podz
                 saved.GetComponentInChildren<GlowRing>().RandomizePhase();
                 saved._phase = Random.value * 6f;
                 SavedDungeonAssets.RestoreText(saved.gameObject);
+                foreach (var savedLabel in saved.GetComponentsInChildren<TextMesh>(true))
+                    if (savedLabel.text == "Эликсир +20 HP") { savedLabel.text = "Эликсир: +20 здоровья"; Prim.FitWidth(savedLabel, 1.15f); }
                 return saved;
             }
             var go = new GameObject("Elixir");
@@ -52,7 +54,7 @@ namespace Podz
                 beam.GetComponent<Renderer>().enabled=false;
                 foreach(var light in go.GetComponentsInChildren<Light>()){light.range=2f;light.intensity=.35f;}
             }
-            var label = Prim.Text(go.transform, new Vector3(0, 1.05f, 0), "Эликсир +20 HP", 0.06f, new Color(1f, 0.75f, 0.85f));
+            var label = Prim.Text(go.transform, new Vector3(0, 1.05f, 0), "Эликсир: +20 здоровья", 0.06f, new Color(1f, 0.75f, 0.85f));
             label.gameObject.AddComponent<FaceViewer>();
             GlowRing.Create(go.transform, worldPos, 0.45f, Elixirs.Col, RingKind.Heal);
             e._phase = Random.value * 6f;

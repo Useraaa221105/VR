@@ -27,7 +27,7 @@ namespace Podz
             if(Integrity==0)
             {
                 _collider.enabled=false;_visual.localScale=new Vector3(1,.08f,1);
-                Hints.Show("Каменное укрытие разрушено — смени позицию",HintPri.Danger);
+                Hints.Show("Укрытие разрушено. Смени позицию.",HintPri.Danger);
             }
         }
         public static FireCover Between(Vector3 from,Vector3 to,out Vector3 impact)

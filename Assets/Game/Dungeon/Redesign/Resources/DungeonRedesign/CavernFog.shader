@@ -16,6 +16,7 @@ Shader "Podz/Redesign Atmosphere" {
    [HideInInspector] _F1RemasterBounds("F1 room world XZ center/extents", Vector) = (0,0,0,0)
    [HideInInspector] _F1RemasterCorridorCount("F1 exact connector count", Float) = 0
    [HideInInspector] _F1InteriorMood("F1 individual room mood (-1 neutral)", Float) = -1
+   [HideInInspector] _F1PavingContextEnabled("F1 continuous connector paving only", Float) = 0
    [HideInInspector] _F1DetailLampCount("F1 interior wall lantern count", Float) = 0
    [HideInInspector] _CompositionStudy("Atlas gallery study", Float) = 0
    [HideInInspector] _OpenFirstFloor("Open cave panorama", Float) = 0
@@ -57,6 +58,8 @@ Shader "Podz/Redesign Atmosphere" {
  float _F1InteriorRemaster, _F1RemasterCorridorCount, _F1InteriorMood;
  float4 _F1RemasterBounds;
  float4 _F1RemasterCorridors[4];
+ float _F1PavingContextEnabled;
+ float4 _F1PavingRooms[8], _F1PavingPassages[7];
  float4 _WholeCaveLanterns[8];
  float _F1DetailLampCount;
  float4 _F1DetailLamps[4];
@@ -89,19 +92,64 @@ half CaveLanternPower(float3 world, half3 normalWS)
  // Eight individual material moods; a renderer-local scalar, not a global
  // grading pass. Fade to neutral along the primary room's exact edge, even
  // when the same baked surface also contains a neighboring connector box.
+ half3 F1RoomMoodAt(float2 worldXZ, float4 roomBox, float roomMood)
+ {
+     if(roomMood<-.5 || roomMood>7.5) return half3(1,1,1);
+     half3 tone=half3(1,1,1);
+     if(roomMood<.5) tone=half3(1.10h,1.04h,.94h);       // arrival: inviting warmth
+     else if(roomMood<1.5) tone=half3(.94h,.99h,1.06h);  // wet hall: mineral cool
+     else if(roomMood<2.5) tone=half3(1.06h,1.07h,.95h); // mushrooms: subdued ochre/olive
+     else if(roomMood<3.5) tone=half3(1.09h,1.05h,.96h); // old gallery: cream limestone
+     else if(roomMood<4.5) tone=half3(.92h,1.00h,1.10h); // flooded gallery: blue grey
+     else if(roomMood<5.5) tone=half3(.96h,.99h,1.05h);  // stalactites: cool stone
+     else if(roomMood<6.5) tone=half3(1.12h,1.05h,.92h); // travellers' camp: lantern gold
+     else tone=half3(.90h,.94h,1.01h);                         // descent: deeper cool
+     return lerp(half3(1,1,1),tone,F1InteriorRect(worldXZ,roomBox));
+ }
+
  half3 F1RoomMood(float2 worldXZ)
  {
-     if(_F1InteriorMood<-.5 || _F1InteriorMood>7.5) return half3(1,1,1);
-     half3 tone=half3(1,1,1);
-     if(_F1InteriorMood<.5) tone=half3(1.10h,1.04h,.94h);       // arrival: inviting warmth
-     else if(_F1InteriorMood<1.5) tone=half3(.94h,.99h,1.06h);  // wet hall: mineral cool
-     else if(_F1InteriorMood<2.5) tone=half3(1.06h,1.07h,.95h); // mushrooms: subdued ochre/olive
-     else if(_F1InteriorMood<3.5) tone=half3(1.09h,1.05h,.96h); // old gallery: cream limestone
-     else if(_F1InteriorMood<4.5) tone=half3(.92h,1.00h,1.10h); // flooded gallery: blue grey
-     else if(_F1InteriorMood<5.5) tone=half3(.96h,.99h,1.05h);  // stalactites: cool stone
-     else if(_F1InteriorMood<6.5) tone=half3(1.12h,1.05h,.92h); // travellers' camp: lantern gold
-     else tone=half3(.90h,.94h,1.01h);                         // descent: deeper cool
-     return lerp(half3(1,1,1),tone,F1InteriorRect(worldXZ,_F1RemasterBounds));
+     return F1RoomMoodAt(worldXZ,_F1RemasterBounds,_F1InteriorMood);
+ }
+ // Resolve identical context in all baked render cells at real connectors.
+ half ResolveF1PavingCorridor(float2 worldXZ, inout float4 roomBox,
+     inout float roomMood, out half corridorEdge, out half3 corridorTone, out half corridorCamp)
+ {
+     corridorEdge=0;corridorTone=half3(1,1,1);corridorCamp=0;
+     // Exact passage box extends .30m into the room; the room box adds .32m.
+     if(roomMood>=0 && roomBox.z>0 && roomBox.w>0)
+     {
+         float2 inset=roomBox.zw-abs(worldXZ-roomBox.xy);
+         if(min(inset.x,inset.y)>.68) return 0;
+     }
+     half corridor=0;int selected=-1;
+     [unroll] for(int k=0;k<7;k++)
+     {
+         float4 b=_F1PavingPassages[k];
+         half mask=F1InteriorRect(worldXZ,b);
+         if(mask>corridor){corridor=mask;selected=k;}
+         if(mask>0)
+         {
+             float2 q=abs(worldXZ-b.xy)/max(b.zw,float2(.001,.001));
+             half across=b.z>b.w?q.y:q.x;
+             corridorEdge=max(corridorEdge,smoothstep(.72h,.98h,across)*mask);
+         }
+     }
+     if(selected<0) return 0;
+     // Exact same order as AuthoredFloorSurfaces.F1InteriorPassages:
+     // 0-1, 1-2, 2-3, 1-4, 4-5, 5-6, 6-7.
+     int a=selected==0?0:selected==1||selected==3?1:selected==2?2:selected;
+     int b=selected==3?4:a+1;
+     float4 ra=_F1PavingRooms[a], rb=_F1PavingRooms[b], bridge=_F1PavingPassages[selected];
+     float2 direction=normalize(rb.xy-ra.xy);
+     float reach=max(bridge.z,bridge.w)-.30;
+     half longitudinal=smoothstep(-reach,reach,dot(worldXZ-bridge.xy,direction));
+     corridorTone=lerp(F1RoomMoodAt(ra.xy,ra,a),F1RoomMoodAt(rb.xy,rb,b),longitudinal);
+     corridorCamp=lerp(a==6?1.0h:0.0h,b==6?1.0h:0.0h,longitudinal);
+     half ma=F1InteriorRect(worldXZ,ra),mb=F1InteriorRect(worldXZ,rb);
+     roomBox=0;roomMood=-1;
+     if(ma>0||mb>0){roomBox=ma>=mb?ra:rb;roomMood=ma>=mb?a:b;}
+     return corridor;
  }
  half F1InteriorMask(float3 p, half role)
  {
@@ -138,18 +186,23 @@ half CaveLanternPower(float3 world, half3 normalWS)
  // Shared light style of the original walkable floor and new actual masonry.
  // Explicit world-meter footprint matches the localized ray geometry:
  // foot = room centre + extents*(-.18,+.24); top = foot+(-2.50,4.80,+1.50).
- half F1SunPool(float3 world)
+ half F1SunPoolAt(float3 world, float4 roomBox, float roomMood)
  {
-     if(_F1InteriorMood<-.5 || _F1RemasterBounds.z<=0 || _F1RemasterBounds.w<=0) return 0;
-     float2 foot=_F1RemasterBounds.xy+_F1RemasterBounds.zw*float2(-.18,.24);
+     if(roomMood<-.5 || roomBox.z<=0 || roomBox.w<=0) return 0;
+     float2 foot=roomBox.xy+roomBox.zw*float2(-.18,.24);
      float2 axis=(world.xz-foot+world.y*float2(.52,-.31))*float2(.62,.67);
      half main=exp2(-dot(axis,axis)*1.48);
-     half roomStrength=(_F1InteriorMood>6.5||(_F1InteriorMood>.5&&_F1InteriorMood<1.5)||(_F1InteriorMood>3.5&&_F1InteriorMood<4.5))?.74h:1;
-     return main*roomStrength*F1InteriorRect(world.xz,_F1RemasterBounds);
+     half roomStrength=(roomMood>6.5||(roomMood>.5&&roomMood<1.5)||(roomMood>3.5&&roomMood<4.5))?.74h:1;
+     return main*roomStrength*F1InteriorRect(world.xz,roomBox);
  }
- half3 F1SurfaceLight(float3 world, half3 n, half localAmber, out half warmth)
+
+ half F1SunPool(float3 world)
  {
-     if(_F1InteriorMood>=0 && _F1InteriorMood<8)
+     return F1SunPoolAt(world,_F1RemasterBounds,_F1InteriorMood);
+ }
+ half3 F1SurfaceLightAt(float3 world, half3 n, half localAmber, float4 roomBox, float roomMood, half corridor, half corridorCamp, out half warmth)
+ {
+     if(roomMood>=0 && roomMood<8)
      {
          [unroll] for(int k=0;k<4;k++)if(k<_F1DetailLampCount)
          {
@@ -163,7 +216,7 @@ half CaveLanternPower(float3 world, half3 normalWS)
      // Rake is coherent with sun direction (towards the visible shaft top).
      half rake=saturate(dot(n,half3(-.44h,.79h,.43h)));
      half face=smoothstep(.10h,.88h,rake);
-     half shaft=F1SunPool(world);
+     half shaft=F1SunPoolAt(world,roomBox,roomMood);
      half directional=.22h+.78h*rake;
      // Cool recessed stone retains readable values, strong but soft amber pools
      // separate the actual sunlit side rather than bathing every face in yellow.
@@ -173,20 +226,26 @@ half CaveLanternPower(float3 world, half3 normalWS)
      light+=half3(.94h,.65h,.34h)*warmth;
      // Only the authored room footprint receives this stronger atlas chiaroscuro.
      // Recesses are genuinely cool and dark, while the old visible shaft remains warm.
-     if(_F1InteriorMood>=0 && _F1InteriorMood<8)
+     if((roomMood>=0 && roomMood<8)||corridor>0)
      {
-         half inside=F1InteriorRect(world.xz,_F1RemasterBounds);
+         half inside=F1InteriorRect(world.xz,roomBox);
          half3 deep=half3(.12h,.17h,.19h)+half3(.20h,.22h,.19h)*rake;
          half3 ochre=half3(.80h,.62h,.34h)*face;
          half3 key=deep+ochre+half3(1.25h,.78h,.36h)*warmth;
-         if(_F1InteriorMood>5.5&&_F1InteriorMood<6.5)
-             key+=half3(.36h,.18h,.05h)*(.48h+.52h*rake);
-         light=lerp(light,key,inside*.85h);
+         half camp=roomMood>5.5&&roomMood<6.5?1.0h:0.0h;
+         if(corridor>0)camp=lerp(corridorCamp,camp,inside);
+         key+=half3(.36h,.18h,.05h)*(.48h+.52h*rake)*camp;
+         light=lerp(light,key,max(inside,corridor)*.85h);
      }
      return light;
  }
 
 
+
+ half3 F1SurfaceLight(float3 world, half3 n, half localAmber, out half warmth)
+ {
+     return F1SurfaceLightAt(world,n,localAmber,_F1RemasterBounds,_F1InteriorMood,0,0,warmth);
+ }
  // Room-only, world-space moss. The existing real lichen-covered stone map is
  // blended as an actual material, not merely a green tint. The macro field
  // grows in coherent colonies across joints, with small mottled boundaries.
@@ -231,7 +290,8 @@ half CaveLanternPower(float3 world, half3 normalWS)
  // corrected F1 path supplies a restrained mortar proxy instead of darkening
  // the ENTIRE floor like an occluded seam. No new texture or pass.
  half3 F1InteriorMineral(float3 world, half3 albedo, half3 bumped, half3 arm,
-     half3 ink, half pavement, half masonry, half patina, half localAmber, half wet)
+     half3 ink, half pavement, half masonry, half patina, half localAmber, half wet,
+      float4 roomBox, float roomMood, half corridor, half corridorEdge, half3 corridorTone, half corridorCamp)
  {
      half luma=dot(albedo,half3(.26h,.55h,.19h));
      half pieceTone=lerp(.89h,1.12h,saturate(dot(ink,half3(.27h,.54h,.19h))*1.15h));
@@ -248,23 +308,28 @@ half CaveLanternPower(float3 world, half3 normalWS)
      neutral*=pieceTone*(.86h+.14h*arm.r);
      half seam=1-smoothstep(.37h,.81h,arm.r);
      half edge=0;
-     if(_F1RemasterBounds.z>0&&_F1RemasterBounds.w>0)
+     if(roomBox.z>0&&roomBox.w>0)
      {
-         float2 local=(world.xz-_F1RemasterBounds.xy)/_F1RemasterBounds.zw;
+         float2 local=(world.xz-roomBox.xy)/roomBox.zw;
          edge=smoothstep(.68,.98,max(abs(local.x),abs(local.y)));
      }
-     half aged=smoothstep(.45h,.80h,patina);
+     if(corridor>0) edge=max(edge*F1InteriorRect(world.xz,roomBox),corridorEdge);
+      half aged=smoothstep(.45h,.80h,patina);
      half moss=saturate((.09h+aged*.22h)*(seam*.77h+edge*.35h));
      moss*=lerp(.78h,1.0h,pavement);
      neutral=lerp(neutral,neutral*half3(.67h,.83h,.43h),moss);
-     if(_F1InteriorMood>=0 && _F1InteriorMood<8)
+      // Damp/moss margin from the existing patina and mortar: no new texture or geometry.
+      half dampMargin=corridorEdge*pavement*(.35h+.65h*aged)*(.45h+.55h*seam);
+      neutral=lerp(neutral,neutral*half3(.79h,.88h,.68h),dampMargin*.31h);
+      wet*=1+dampMargin*.22h;
+     if(roomMood>=0 && roomMood<8)
      {
-         float2 q=world.xz-_F1RemasterBounds.xy;
-         half inside=F1InteriorRect(world.xz,_F1RemasterBounds);
-         half3 broad=SAMPLE_TEXTURE2D(_StoneWeather,sampler_StoneWeather,q*.118+float2(.17*_F1InteriorMood,.28)).rgb;
+         float2 q=world.xz-roomBox.xy;
+         half inside=F1InteriorRect(world.xz,roomBox);
+         half3 broad=SAMPLE_TEXTURE2D(_StoneWeather,sampler_StoneWeather,q*.118+float2(.17*roomMood,.28)).rgb;
          half3 grit=SAMPLE_TEXTURE2D(_StoneWeather,sampler_StoneWeather,q*1.15+float2(.37,.21)).rgb;
          half dampGrowth=smoothstep(.37h,.67h,broad.g*.69h+grit.b*.31h);
-         half richness=_F1InteriorMood>1.5&&_F1InteriorMood<3.5?1.0h:_F1InteriorMood>5.5&&_F1InteriorMood<6.5?.42h:.73h;
+         half richness=roomMood>1.5&&roomMood<3.5?1.0h:roomMood>5.5&&roomMood<6.5?.42h:.73h;
          // Broad connected olive islands at the edge, breaking into mossy
          // cracks and dark mineral stains toward the existing route.
          half growth=saturate((edge*.70h+seam*.21h+.13h)*dampGrowth*richness*1.56h)*pavement;
@@ -276,7 +341,7 @@ half CaveLanternPower(float3 world, half3 normalWS)
      }
      // Real material growth on old wall faces and arches, not the accepted
      // floor or its approved plant scatter.
-     if(_F1InteriorMood>=0 && _F1InteriorMood<8 && pavement<.25h)
+     if(roomMood>=0 && roomMood<8 && pavement<.25h)
      {
          half3 velvet; half stoneDetail;
          half growth=F1MossMap(world,bumped,velvet,stoneDetail)*(1-pavement);
@@ -287,11 +352,13 @@ half CaveLanternPower(float3 world, half3 normalWS)
      neutral=lerp(neutral,neutral*half3(.65h,.76h,.75h),damp);
      neutral*=lerp(1.0h,.83h,seam*.73h);
      half amber;
-     half3 diffuse=F1SurfaceLight(world,bumped,localAmber,amber);
+     half3 diffuse=F1SurfaceLightAt(world,bumped,localAmber,roomBox,roomMood,corridor,corridorCamp,amber);
      half3 c=neutral*diffuse;
      c+=wet*lerp(.022h,.065h,pavement)*(half3(.35h,.48h,.52h)+half3(.76h,.50h,.25h)*amber);
      c+=neutral*(aged-.36h)*.075h;
-     return max(c*F1RoomMood(world.xz),0);
+     half3 tone=F1RoomMoodAt(world.xz,roomBox,roomMood);
+     tone+=(corridorTone-1)*corridor*(1-F1InteriorRect(world.xz,roomBox));
+     return max(c*tone,0);
  }
 
  // New actual wall/rib/arch blocks are not flat photocopied rubble.
@@ -801,7 +868,20 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
           if(isOpenCavePaving)isFloor=1;
           float2 axis=abs(n.x)>abs(n.z)?float2(-p.z,p.y):p.xy;
           half remaster=F1InteriorMask(i.world,role);
-          float2 uv=isFloor>.5h?p.xz*.68:axis*.42;
+           float4 pavingRoomBox=_F1RemasterBounds;
+           float pavingRoomMood=_F1InteriorMood;
+           half pavingCorridor=0,pavingEdge=0,pavingCamp=0;
+           half3 pavingTone=half3(1,1,1);
+           if(isOpenCavePaving && _AtlasFloor<1.5 && _F1PavingContextEnabled>.5)
+           {
+               pavingCorridor=ResolveF1PavingCorridor(i.world.xz,pavingRoomBox,pavingRoomMood,pavingEdge,pavingTone,pavingCamp);
+               if(pavingCorridor>0)
+               {
+                   half vertical=smoothstep(-.25,-.06,i.world.y)*(1-smoothstep(4.50,4.75,i.world.y));
+                   remaster=max(remaster,max(pavingCorridor,F1InteriorRect(i.world.xz,pavingRoomBox))*vertical);
+               }
+           }
+           float2 uv=isFloor>.5h?p.xz*.68:axis*.42;
           // Existing cobblestone atlas has about seven stones per tile. Scale
           // .31 repeat/metre gives ~46 cm blocks instead of the old ~21 cm.
           // All maps share identical remap to preserve actual mortar normals.
@@ -901,7 +981,8 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
              half3 sunDir=half3(-.44h,.79h,.43h);
              half wet1=pow(saturate(dot(reflect(-v1,correctedNormal),sunDir)),lerp(28.0h,9.0h,arm.g));
              f1Color=F1InteriorMineral(i.world,albedo,correctedNormal,correctedArm,i.color.rgb,isFloor,masonry,f1Patina,
-                                     CaveLanternPower(i.world,correctedNormal),wet1);
+                                     CaveLanternPower(i.world,correctedNormal),wet1,
+                                      pavingRoomBox,pavingRoomMood,pavingCorridor,pavingEdge,pavingTone,pavingCamp);
              if(remaster>.998h)return half4(f1Color,1);
           }
           half3 t=normalize(abs(n.y)>.82h||abs(n.z)>abs(n.x)?cross(half3(0,1,.001h),n)+half3(.001h,0,0):cross(n,half3(0,1,0)));

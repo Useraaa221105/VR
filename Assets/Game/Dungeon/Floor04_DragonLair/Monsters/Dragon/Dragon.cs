@@ -492,7 +492,7 @@ namespace Podz
             if(kind==3){SetState(FinalWindow);return;}
             _phase++;_throatHits=0;_deck.Clear();_lastAttack=null;
             SetState("Ждёт");
-            Hints.Show(_phase==2?"Чешуя раскололась — следи за крыльями":"Крыло повреждено — дракон остался на земле",HintPri.Danger);
+            Hints.Show(_phase==2?"Чешуя раскололась. Следи за крыльями.":"Крыло повреждено. Дракон на земле.",HintPri.Danger);
         }
         protected override void Tick(float dt)
         {
@@ -636,10 +636,10 @@ namespace Podz
                         SetAirborne(false);ClearShadow();
                         bool inside=Vector3.ProjectOnPlane(P.Feet-_landingPoint,Vector3.up).sqrMagnitude<16;
                         if(inside){
-                            HurtFrom(transform.position+Vector3.up*.3f,landingDamage,"приземление дракона — отойди от тени");
+                            HurtFrom(transform.position+Vector3.up*.3f,landingDamage,"приземление дракона. Отойди от тени");
                             if(State=="Снижение")SetState("Восстановление");
                         }else{
-                            SetState("После посадки");Hints.Show("Дракон опустил голову — атакуй золотую чешую",HintPri.Window);
+                            SetState("После посадки");Hints.Show("Дракон опустил голову! Атакуй золотую чешую.",HintPri.Window);
                         }
                     }
                     break;
@@ -718,7 +718,7 @@ namespace Podz
             // Keep the wings across the inner edge and center the front/rear foot span.
             flightFacing=Quaternion.LookRotation(toward);
             _flightEnd=platform-toward*1.14f;
-            SetState("Разбег");Hints.Show("Дракон расправляет крылья — следи за башней",HintPri.Danger);
+            SetState("Разбег");Hints.Show("Дракон расправляет крылья. Следи за башней.",HintPri.Danger);
         }
         void BeginTransfer(string state,Vector3 end)
         {
@@ -758,7 +758,7 @@ namespace Podz
             if(State=="Дождь")StateTime=0;else SetState("Дождь");
             scoreDuckUntil = Time.unscaledTime + .42f;
             Sfx.Play(SfxId.Warn,_rainSource,.65f);
-            Hints.Show("Огненный дождь — выйди из кругов",HintPri.Danger);
+            Hints.Show("Огненный дождь! Выйди из кругов.",HintPri.Danger);
         }
         readonly HashSet<FireCover> coversThisWave=new HashSet<FireCover>();
         void ResolveRain()
@@ -799,17 +799,17 @@ namespace Podz
         {
             if(Vulnerable)
             {
-                if(TotalThroatHits==8)return HuntStep.Of(3,3,IsXR?"Финал: две руки на тесаке — укол вперёд!":"Финал: убери щит (5), держи Shift + F",_throatR.transform,true);
+                if(TotalThroatHits==8)return HuntStep.Of(3,3,IsXR?"Финал: возьми тесак двумя руками и коли вперёд!":"Финал: убери щит (5), держи Shift + F",_throatR.transform,true);
                 return HuntStep.Of(3,3,$"Золотая чешуя! Тесаком ({TotalThroatHits}/9)",_throatR.transform,true);
             }
             switch(State)
             {
                 case "Вдох":case "Огонь":return HuntStep.Of(2,3,"Огонь! Щит или за каменное укрытие",null,false,true);
                 case "Укус: замах":case "Укус":return HuntStep.Of(2,3,"Укус! Отойди или щит",null,false,true);
-                case "Перелёт":return HuntStep.Of(2,3,"Дракон летит на насест — готовься к дождю");
-                case "Дождь":return HuntStep.Of(2,3,"Огненный дождь — уйди из кругов",null,false,true);
+                case "Перелёт":return HuntStep.Of(2,3,"Дракон летит на насест. Готовься к дождю");
+                case "Дождь":return HuntStep.Of(2,3,"Огненный дождь. Уйди из кругов",null,false,true);
                 case "Тень посадки":case "Снижение":return HuntStep.Of(2,3,"Приземление! Уйди из тени",null,false,true);
-                case "Хвост: замах":return HuntStep.Of(2,3,IsXR?"Хвост! Пригнись":"Хвост! Присядь — C",null,false,true);
+                case "Хвост: замах":return HuntStep.Of(2,3,IsXR?"Хвост! Пригнись":"Хвост! Присядь (C)",null,false,true);
                 case "Лапа: замах":return HuntStep.Of(2,3,"Лапа! Шаг в сторону");
                 case "Каменеет":return default;
                 default:return HuntStep.Of(2,3,$"Жди открытой чешуи. Фаза {_phase}/3");
@@ -819,7 +819,7 @@ namespace Podz
         {
             if(State=="Каменеет" || Dead || (FallKind!=0 && State!=FinalWindow)){GroundLog("hit rejected: transition");return;}
             if(zone!=Zone.Throat || h.Type!=ToolType.Cleaver){GroundLog($"hit rejected: {h.Type} / {zone}");if(h.IsHuntingTool && h.Speed>=1.5f)Hints.Show("Только тесаком по золотой чешуе",HintPri.Error);return;}
-            if(!Vulnerable){GroundLog("hit rejected: closed scale");Hints.Show("Чешуя закрыта — жди окна",HintPri.Error);return;}
+            if(!Vulnerable){GroundLog("hit rejected: closed scale");Hints.Show("Чешуя закрыта. Жди открытия.",HintPri.Error);return;}
             if(TotalThroatHits==8)
             {
                 if(h.Collider!=_throatR.GetComponent<Collider>() || !DragonFinisher.TwoHands(h) || !DragonFinisher.ForwardThrust(h,_throatR.transform.position))

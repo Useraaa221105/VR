@@ -15,6 +15,7 @@ namespace Podz
         public const float Margin = 0.03f;
         public const float TopStrip = 0.085f; // высота строки задачи сверху
         public const float PanelW = 0.62f;
+        const float PanelH = 0.31f, BarX = .17f, BarW = .435f;
         public const float HpFont = 0.046f;
         public static readonly Color HudTint = new Color(.027f, .022f, .02f, .88f);
         public static float SafeHudHalfW => ComfortExtent.x;
@@ -104,6 +105,14 @@ namespace Podz
             transform.localRotation = Quaternion.identity;
             if (_root == null) Build();
             else SavedDungeonAssets.RestoreText(gameObject, true);
+            if (_hpLabel != null) { _hpLabel.text = "Здоровье"; Prim.FitWidth(_hpLabel, .14f); }
+            // Apply identical text bounds to the saved HUD prefab and the fallback builder.
+            _bg.transform.localPosition = new Vector3(PanelW * .5f, -PanelH * .5f, .004f);
+            _bg.transform.localScale = new Vector3(PanelW, PanelH, 1f);
+            _barBg.transform.localPosition = new Vector3(BarX + BarW * .5f, -.052f, .003f);
+            _barBg.transform.localScale = new Vector3(BarW, .062f, 1f);
+            _hp.transform.localPosition = new Vector3(BarX + BarW * .5f, -.052f, 0f);
+            _place.transform.localPosition = new Vector3(.02f, -.225f, 0f);
             Prim.SetOverlayColor(_bg, HudTint);
             Layout();
 #if UNITY_EDITOR
@@ -116,7 +125,7 @@ namespace Podz
             _root = new GameObject("HudLeft").transform;
             _root.SetParent(transform, false);
             _bg = Q("Bg", new Vector3(PanelW * 0.5f, -0.125f, 0.004f), new Vector2(PanelW, 0.25f), new Color(0.02f, 0.015f, 0.01f, 1f), 1); // непрозрачная: при 0.97 надписи мира (доска рецептов) ещё слегка просвечивали
-            _hpLabel = T(new Vector3(0.02f, -0.052f, 0), "HP", 0.05f, new Color(1f, 0.85f, 0.8f), TextAnchor.MiddleLeft);
+            _hpLabel = T(new Vector3(0.02f, -0.052f, 0), "Здоровье", 0.05f, new Color(1f, 0.85f, 0.8f), TextAnchor.MiddleLeft);
             _hpLabel.fontStyle = FontStyle.Bold;
             _barBg = Q("BarBg", new Vector3(0.1f + 0.25f, -0.052f, 0.003f), new Vector2(0.5f, 0.062f), new Color(0.15f, 0.05f, 0.05f, 0.95f), 2);
             _bar = Q("Bar", new Vector3(0.1f + 0.25f, -0.052f, 0.002f), new Vector2(0.49f, 0.052f), Color.green, 3);
@@ -164,7 +173,7 @@ namespace Podz
             _root.localScale = Vector3.one * scale;
             float x = -SafeHudHalfW + Margin, y = SafeHudHalfH - Margin;
             _root.localPosition = new Vector3(x, y, 0);
-            Area = new Rect(x, y, PanelW * scale, .25f * scale);
+            Area = new Rect(x, y, PanelW * scale, PanelH * scale);
         }
 
         float _nextSort;
@@ -212,26 +221,23 @@ namespace Podz
             float f = Mathf.Clamp01(hp / Mathf.Max(1f, max));
             BarFrac = f;
             BarColor = f > 0.6f ? new Color(0.25f, 0.85f, 0.3f) : f > 0.3f ? new Color(1f, 0.82f, 0.15f) : new Color(1f, 0.25f, 0.2f);
-            _bar.transform.localScale = new Vector3(0.49f * Mathf.Max(0.001f, f), 0.052f, 1f);
-            _bar.transform.localPosition = new Vector3(0.1f + 0.005f + 0.49f * f * 0.5f, -0.052f, 0.002f);
+            _bar.transform.localScale = new Vector3((BarW - .01f) * Mathf.Max(0.001f, f), 0.052f, 1f);
+            _bar.transform.localPosition = new Vector3(BarX + .005f + (BarW - .01f) * f * .5f, -0.052f, 0.002f);
             Prim.SetOverlayColor(_bar, BarColor);
             string hpS = $"{hp:0} / {max:0}";
             if (_hp.text != hpS) _hp.text = hpS;
-            string c = $"{Wallet.Coins} монет";
+            string c = $"Монеты {Wallet.Coins}";
             if (_coins.text != c) _coins.text = c;
             var dm = DungeonManager.I;
-            string place;
-            if (dm != null && dm.InDungeon) place = $"Этаж −{dm.Level} · рюкзак {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
-            else place = $"Таверна · рюкзак {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
-            if (Guide.God) place += " · бессмертие";
-            // место не шире панели: длинное — уменьшаем шрифт, потом обрезаем
+            string floorName = dm != null && dm.InDungeon ? DungeonManager.FloorDisplayName(dm.Level) : "Таверна";
+            string place = $"{floorName}\nРюкзак {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
+            if (Guide.God) place += "\nБессмертие";
             if (_place.text != place)
             {
                 _place.characterSize = 0.032f * 10f / 64f;
                 _place.text = place;
                 float w = TextWidth(_place);
-                if (w > PanelW - 0.04f) _place.characterSize *= Mathf.Max(0.75f, (PanelW - 0.04f) / w);
-                while (TextWidth(_place) > PanelW - 0.04f && _place.text.Length > 8) _place.text = _place.text.Substring(0, _place.text.Length - 2) + "…";
+                if (w > PanelW - .04f) _place.characterSize *= (PanelW - .04f) / w;
             }
         }
 

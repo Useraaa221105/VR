@@ -13,6 +13,236 @@ namespace Podz
         float _escapeClearance = 2f, _trappedTime;
         public Vector3 EscapeDirection => _escapeDir;
         static readonly RaycastHit[] _escapeHits = new RaycastHit[32];
+        // Floor 1 authored camouflage points. Registry holds only the current world, never
+        // a scene/global search. A marker is an empty transform with feet position + forward.
+        sealed class HidePoint
+        {
+            public int RoomIndex;
+            public Transform Marker;
+            public Mushroom Owner;
+        }
+        static readonly System.Collections.Generic.List<HidePoint> HidePoints = new System.Collections.Generic.List<HidePoint>(32);
+        static Transform _hideWorld;
+        static readonly RaycastHit[] HideGroundHits = new RaycastHit[24];
+        static readonly Collider[] HideOverlaps = new Collider[24];
+        HidePoint _hideTarget;
+        Transform _previousHide;
+        GlowRing _camouflageRing;
+        bool _camouflaged, _ringWasActive;
+        float _hideRetry, _hideBlocked;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetHidePoints() { HidePoints.Clear(); _hideWorld = null; }
+
+        public static void RegisterHidePoint(Transform worldRoot, int roomIndex, Transform point)
+        {
+            if (worldRoot == null || point == null || point == worldRoot ||
+                !point.IsChildOf(worldRoot) || roomIndex < 0) return;
+            if (_hideWorld != worldRoot) { HidePoints.Clear(); _hideWorld = worldRoot; }
+            for (int i = 0; i < HidePoints.Count; ++i)
+                if (HidePoints[i].Marker == point) return;
+            HidePoints.Add(new HidePoint { RoomIndex = roomIndex, Marker = point });
+        }
+
+        bool HasHideRegistry => Dungeon != null && Dungeon.Level == 1 &&
+            Dungeon.WorldRoot != null && _hideWorld == Dungeon.WorldRoot && HidePoints.Count > 0;
+        protected override bool Disguised => _camouflaged && State == "Покой" &&
+            _hideTarget != null && _hideTarget.Marker != null && HasHideRegistry;
+
+        bool IsHideObstacle(Collider c)
+        {
+            if (c == null || c.transform.IsChildOf(transform)) return false;
+            if (P != null && c.transform.IsChildOf(P.transform)) return false;
+            return c.GetComponentInParent<Monster>() == null;
+        }
+
+        bool HideGround(Vector3 point)
+        {
+            int n = Physics.RaycastNonAlloc(point + Vector3.up * .25f, Vector3.down,
+                HideGroundHits, .45f, ~0, QueryTriggerInteraction.Ignore);
+            if (n == HideGroundHits.Length) return false;
+            float nearest = float.PositiveInfinity;
+            bool valid = false;
+            for (int i = 0; i < n; ++i)
+            {
+                var h = HideGroundHits[i];
+                if (!IsHideObstacle(h.collider) || h.distance >= nearest) continue;
+                nearest = h.distance;
+                valid = h.normal.y >= .7f && Mathf.Abs(h.point.y - point.y) <= .075f;
+            }
+            return valid;
+        }
+
+        bool HideRouteClear(HidePoint point, int roomIndex)
+        {
+            if (!HasHideRegistry || point == null || point.Marker == null ||
+                !point.Marker.IsChildOf(_hideWorld) || !point.Marker.gameObject.activeInHierarchy ||
+                point.RoomIndex != roomIndex) return false;
+            Vector3 from = transform.position;
+            Vector3 to = point.Marker.position;
+            float margin = Mathf.Max(.40f, Radius + .12f);
+            if (to.x < Room.min.x + margin || to.x > Room.max.x - margin ||
+                to.z < Room.min.z + margin || to.z > Room.max.z - margin ||
+                Mathf.Abs(to.y - from.y) > .075f || Dungeon.RoomIndexAt(to) != roomIndex) return false;
+            var delta = Flat(to - from);
+            float distance = delta.magnitude;
+            if (distance > 4.5f || Dungeon.BlocksPortalStep(Kind, from, to)) return false;
+            // Keep the entire walk on actual level floor; no gap/step traversal or teleport.
+            int steps = Mathf.Max(1, Mathf.CeilToInt(distance / .25f));
+            for (int step = 0; step <= steps; ++step)
+            {
+                var p = Vector3.Lerp(from, to, step / (float)steps);
+                if (Dungeon.RoomIndexAt(p) != roomIndex || !HideGround(p)) return false;
+            }
+            float radius = Mathf.Max(.035f, Radius * .9f);
+            Vector3 offset = Vector3.up * Mathf.Max(radius + .025f, Mathf.Min(.3f, Height * .5f));
+            if (distance > .025f)
+            {
+                int n = Physics.SphereCastNonAlloc(from + offset, radius, delta / distance,
+                    _escapeHits, distance + .08f, ~0, QueryTriggerInteraction.Ignore);
+                if (n == _escapeHits.Length) return false;
+                for (int i = 0; i < n; i++)
+                    if (IsHideObstacle(_escapeHits[i].collider)) return false;
+            }
+            int overlaps = Physics.OverlapSphereNonAlloc(to + offset, radius, HideOverlaps,
+                ~0, QueryTriggerInteraction.Ignore);
+            if (overlaps == HideOverlaps.Length) return false;
+            for (int i = 0; i < overlaps; ++i) if (IsHideObstacle(HideOverlaps[i])) return false;
+            foreach (var m in MonsterRegistry.Alive)
+            {
+                if (m == null || m == this) continue;
+                if (m.OverlapsGroundBody(to, Radius, Height)) return false;
+            }
+            if (P != null && Flat(P.Feet - to).sqrMagnitude < 1.65f * 1.65f) return false;
+            return true;
+        }
+
+        bool ChooseHidePoint(bool fleeing)
+        {
+            if (!HasHideRegistry) return false;
+            int roomIndex = Dungeon.RoomIndexAt(transform.position);
+            if (roomIndex < 0) return false;
+            HidePoint best = null; float score = float.NegativeInfinity;
+            for (int i = HidePoints.Count - 1; i >= 0; --i)
+            {
+                var h = HidePoints[i];
+                if (h.Marker == null) { HidePoints.RemoveAt(i); continue; }
+                if (h.RoomIndex != roomIndex || (_previousHide == h.Marker && fleeing) ||
+                    (h.Owner != null && h.Owner != this && !h.Owner.Dead)) continue;
+                var delta = Flat(h.Marker.position - transform.position);
+                float distance = delta.magnitude;
+                if (fleeing && (distance < .8f || Vector3.Dot(delta.normalized, -ToPlayerFlat) < .1f)) continue;
+                float playerGap = Flat(h.Marker.position - P.Feet).magnitude;
+                if (fleeing && playerGap < 2.2f) continue;
+                // Prefer nearby reachable shelters; when fleeing, favour extra distance from player.
+                float rank = fleeing ? playerGap - distance * .25f : -distance;
+                if (rank <= score || !HideRouteClear(h, roomIndex)) continue;
+                best = h; score = rank;
+            }
+            if (best == null) return false;
+            _hideTarget = best; best.Owner = this; _hideBlocked = 0f;
+            return true;
+        }
+
+        void SetCamouflage(bool value)
+        {
+            if (_camouflaged == value) return;
+            _camouflaged = value;
+            if (value)
+            {
+                if (_camouflageRing == null)
+                {
+                    var r = transform.Find("GlowRing_Monster");
+                    if (r != null) _camouflageRing = r.GetComponent<GlowRing>();
+                }
+                _ringWasActive = _camouflageRing != null && _camouflageRing.gameObject.activeSelf;
+                if (_ringWasActive) _camouflageRing.gameObject.SetActive(false);
+            }
+            else if (_ringWasActive && _camouflageRing != null)
+            {
+                _camouflageRing.gameObject.SetActive(true);
+                _ringWasActive = false;
+            }
+        }
+
+        void ReleaseHidePoint(bool remember = true)
+        {
+            SetCamouflage(false);
+            if (_hideTarget != null)
+            {
+                if (remember && _hideTarget.Marker != null) _previousHide = _hideTarget.Marker;
+                if (_hideTarget.Owner == this) _hideTarget.Owner = null;
+                _hideTarget = null;
+            }
+            _hideBlocked = 0f;
+        }
+
+        bool HideWalk(float dt, bool fleeing)
+        {
+            if (!HasHideRegistry) { ReleaseHidePoint(false); return false; }
+            _hideRetry = Mathf.Max(0f, _hideRetry - dt);
+            if (_hideTarget == null)
+            {
+                if (_hideRetry > 0f) return false;
+                _hideRetry = 1.25f;
+                if (!ChooseHidePoint(fleeing)) return false;
+            }
+            if (_hideTarget.Marker == null || _hideTarget.Owner != this ||
+                Dungeon.RoomIndexAt(transform.position) != _hideTarget.RoomIndex)
+            { ReleaseHidePoint(); return false; }
+            var marker = _hideTarget.Marker;
+            var delta = Flat(marker.position - transform.position);
+            if (delta.sqrMagnitude <= .10f * .10f)
+            {
+                // Reach from real walking; do not snap the position. Actual overlap/path must
+                // still be valid before disguising, and natural catch windows remain available.
+                if (DistToPlayer < 2.2f || !HideRouteClear(_hideTarget, _hideTarget.RoomIndex))
+                { ReleaseHidePoint(); return false; }
+                if (fleeing) SetState("Покой");
+                SetCamouflage(true);
+                Face(marker.forward, dt, 180f);
+                return true;
+            }
+            if (_camouflaged) SetCamouflage(false);
+            if (fleeing && DistToPlayer < 1.15f)
+            { ReleaseHidePoint(); return false; }
+            float speed = fleeing ? (CompactGait ? Mathf.Min(fleeSpeed, compactFleeSpeed) : fleeSpeed) : wanderSpeed;
+            float before = delta.magnitude;
+            bool moved = Move(delta, Mathf.Min(speed, before / Mathf.Max(.001f, dt)), dt);
+            Face(delta, dt, fleeing ? 270f : 180f);
+            float after = Flat(marker.position - transform.position).magnitude;
+            _hideBlocked = moved && before - after > .001f ? 0f : _hideBlocked + dt;
+            if (_hideBlocked > .45f)
+            {
+                ReleaseHidePoint();
+                _hideRetry = 1.25f;
+                // No teleports and no artificial tired state. Original escape/wander resumes next tick.
+            }
+            return true;
+        }
+
+        bool DetectsHidden()
+        {
+            if (!Disguised) return Detects();
+            float range = P.Crouched && P.Speed <= QuietCrouchSpeed ? .95f : 1.9f;
+            return DistToPlayer < .65f || (DistToPlayer < range && CanSeePlayer(range));
+        }
+
+        void EscapeAfterNetMiss()
+        {
+            // Only confirmed plane-crossing failures call this. Hover/no-plane-crossing feedback
+            // must not repeatedly restart flee or remove a player's legitimate tired window.
+            if (!HasHideRegistry || Dead || DistToPlayer > 3f) return;
+            int roomIndex = Dungeon.RoomIndexAt(transform.position);
+            if (!HidePoints.Exists(h => h.Marker != null && h.RoomIndex == roomIndex)) return;
+            if (State == "Бегство")
+            {
+                ReleaseHidePoint(); _hideRetry = 0f; _repath = 0f;
+                return; // preserve accumulated fatigue; no infinite chase
+            }
+            StartFlee();
+        }
+
         [SerializeField] Transform _cap;
         [SerializeField, Tooltip("Необязательная ссылка на MeshFilter шляпки для расчёта попадания сачком. Пусто = прежний визуал или BoxCollider.")] MeshFilter captureDomeMesh;
         internal BoxCollider CaptureCap { get; private set; }
@@ -292,15 +522,19 @@ namespace Podz
             switch (State)
             {
                 case "Покой":
+                    if (DetectsHidden()) StartFlee();
+                    else if (!Disguised && !HideWalk(dt, false)) Wander(wanderSpeed, dt);
+                    else if (Disguised) Face(_hideTarget.Marker.forward, dt, 180f);
                     NoGlow();
-                    if (Detects()) StartFlee();
-                    else Wander(wanderSpeed, dt);
                     break;
 
                 case "Бегство":
                 {
                     NoGlow();
                     _fleeTime += dt;
+                    // Do not remove the existing finite exhaustion window. Reaching a good
+                    // shelter early ends flight; failure or timeout uses the original behavior.
+                    if (_fleeTime <= fleeDuration && HideWalk(dt, true)) break;
                     _zig -= dt;
                     if (_zig <= 0) { _zig = 0.6f; _zigSign = -_zigSign; }
                     _repath -= dt;
@@ -313,9 +547,9 @@ namespace Podz
                     // every frame although no direction offers even one compact stride.
                     _trappedTime = CompactGait && _escapeClearance < .20f ? _trappedTime + dt : 0f;
                     Face(dir, dt, 270f);
-                    if (_blocked > 0.5f || _trappedTime > 0.5f) { SetState("Загнан в угол"); Hints.Show("Гриб загнан в угол! Накрой сачком сверху", HintPri.Window); }
-                    else if (_fleeTime > fleeDuration) { SetState("Устал"); Hints.Show($"Гриб устал — {tiredTime:0} секунды! Накрой сачком сверху", HintPri.Window); }
-                    else if (DistToPlayer > 10f) SetState("Покой");
+                    if (_blocked > 0.5f || _trappedTime > 0.5f) { ReleaseHidePoint(); SetState("Загнан в угол"); Hints.Show("Гриб загнан в угол! Накрой сачком сверху", HintPri.Window); }
+                    else if (_fleeTime > fleeDuration) { ReleaseHidePoint(); SetState("Устал"); Hints.Show($"Гриб устал на {tiredTime:0} с! Накрой сачком сверху.", HintPri.Window); }
+                    else if (DistToPlayer > 10f) { ReleaseHidePoint(); SetState("Покой"); }
                     break;
                 }
 
@@ -417,6 +651,7 @@ namespace Podz
 
         protected override void OnPlayerDied()
         {
+            ReleaseHidePoint(false);
             ResetSporeWarning();
             if (_sporeBurst != null) _sporeBurst.Clear();
             base.OnPlayerDied();
@@ -424,6 +659,7 @@ namespace Podz
 
         protected override void OnCleanup()
         {
+            ReleaseHidePoint(false);
             ResetSporeWarning();
             if (_sporeBurst != null) _sporeBurst.Clear();
         }
@@ -432,9 +668,9 @@ namespace Podz
         {
             switch (State)
             {
-                case "Устал": case "Загнан в угол": return HuntStep.Of(3, 3, $"СЕЙЧАС! Накрой гриба сачком сверху — {Lmb}!", _cap, true);
-                case "Бегство": return HuntStep.Of(2, 3, $"Гони гриба в угол — или жди: устанет через {Mathf.Max(1, Mathf.CeilToInt(fleeDuration - _fleeTime))} с", _cap, false);
-                default: return HuntStep.Of(2, 3, $"Подкрадись: {CrouchCmd} — и накрой сачком сверху ({Lmb})", _cap, DistToPlayer < 2.2f);
+                case "Устал": case "Загнан в угол": return HuntStep.Of(3, 3, $"Сейчас накрой гриб сачком сверху ({Lmb})!", _cap, true);
+                case "Бегство": return HuntStep.Of(2, 3, $"Загони гриб в угол или жди: устанет через {Mathf.Max(1, Mathf.CeilToInt(fleeDuration - _fleeTime))} с", _cap, false);
+                default: return HuntStep.Of(2, 3, $"Подкрадись ({CrouchCmd}) и накрой сачком сверху ({Lmb})", _cap, DistToPlayer < 2.2f);
             }
         }
 
@@ -473,6 +709,7 @@ namespace Podz
 
         void StartFlee()
         {
+            ReleaseHidePoint(); _hideRetry = 0f;
             _fleeTime = 0f; _blocked = 0f; _repath = 0f; _trappedTime = 0f; _escapeClearance = 2f;
             SetState("Бегство");
             Hints.Show("Гриб убегает! Загони в угол или дай устать", HintPri.Action);
@@ -526,6 +763,9 @@ namespace Podz
 
         internal void TraceNet(string reason, Vector3 velocity, bool accepted = false)
         {
+            if (!accepted && (reason == "environment-blocked" || reason == "rim-environment-blocked") &&
+                velocity.sqrMagnitude >= 1f && velocity.normalized.y < -.5f)
+                EscapeAfterNetMiss();
             if (!DebugOverlay.TestMode || (_lastNetTrace == reason && Time.unscaledTime < _nextNetTrace)) return;
             _lastNetTrace = reason;
             _nextNetTrace = Time.unscaledTime + .45f;
@@ -545,9 +785,9 @@ namespace Podz
             if (Dead) return false;
             var hit = new HitInfo { Type = ToolType.Net, Velocity = velocity, Speed = velocity.magnitude,
                 Collider = CaptureCap, Point = CaptureCap.bounds.center };
-            if (!hit.Down) { ReportNetDirection(velocity, CaptureCap); return false; }
-            if (hit.Speed < 1f) { TraceNet("too-slow", velocity); ReportHuntHit(hit, "too-slow", "Опусти сачок быстрее"); return false; }
-            if (!inside) { TraceNet("outside-hoop", velocity); ReportHuntHit(hit, "outside-hoop", "Совмести обод со шляпкой"); return false; }
+            if (!hit.Down) { ReportNetDirection(velocity, CaptureCap); EscapeAfterNetMiss(); return false; }
+            if (hit.Speed < 1f) { TraceNet("too-slow", velocity); ReportHuntHit(hit, "too-slow", "Опусти сачок быстрее"); EscapeAfterNetMiss(); return false; }
+            if (!inside) { TraceNet("outside-hoop", velocity); ReportHuntHit(hit, "outside-hoop", "Совмести обод со шляпкой"); EscapeAfterNetMiss(); return false; }
             if (State == "Устал" || State == "Загнан в угол" || State == "Покой")
             {
                 TraceNet("mushroom-caught", velocity, accepted: true);
@@ -560,6 +800,7 @@ namespace Podz
                 TraceNet("window-closed", velocity);
                 ReportHuntHit(hit, "window-closed", "Загони гриб в угол или дай ему устать");
                 _fleeTime += 1.5f;
+                EscapeAfterNetMiss();
                 return false;
             }
         }

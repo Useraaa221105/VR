@@ -223,7 +223,7 @@ namespace Podz
                     if (CrackAge >= crackTime)
                     {
                         SetState("Раскрыт");
-                        Hints.Show("Мимик опомнился — снова 3 удара", HintPri.Error);
+                        Hints.Show("Мимик опомнился. Снова три удара.", HintPri.Error);
                     }
                     break;
             }
@@ -238,7 +238,7 @@ namespace Podz
                     if (!CanPullLeg) return HuntStep.Of(3, 3, "Мимик переворачивается");
                     return HuntStep.Of(3, 3, IsXR ? "Схвати открытую ногу и вытяни её к себе" : "Наведи прицел на ногу и нажми E", _legs[0], true, true);
                 case "Замах": return HuntStep.Of(2, 3, $"Клешни! Шаг назад ({_hits}/3)");
-                default: return HuntStep.Of(2, 3, $"Бей молотком по крышке {Lmb} — 3 раза ({_hits}/3)", _lid, DistToPlayer < 2.2f);
+                default: return HuntStep.Of(2, 3, $"Три удара молотком по крышке ({Lmb}) ({_hits}/3)", _lid, DistToPlayer < 2.2f);
             }
         }
 
@@ -316,7 +316,7 @@ namespace Podz
                 _attackDirection = transform.forward;
                 if (!TryPlayPrefabCue(clawCueSound, Center, .55f))
                     MonsterSpatialCue.Play(Kind, MonsterSpatialCue.Event.Warning, Center);
-                Hints.Show("Мимик поднял клешни — шагни вбок или назад", HintPri.Danger);
+                Hints.Show("Мимик поднял клешни! Шагни вбок или назад.", HintPri.Danger);
             }
         }
 
@@ -343,7 +343,7 @@ namespace Podz
         {
             if (p != _leg || hand != _legHand) return;
             _legHand = null;
-            if (CanPullLeg) Hints.Show("Нога ещё на месте — схвати и вытяни её", HintPri.Action);
+            if (CanPullLeg) Hints.Show("Схвати ногу и вытяни.", HintPri.Action);
         }
 
         protected override void OnCleanup()

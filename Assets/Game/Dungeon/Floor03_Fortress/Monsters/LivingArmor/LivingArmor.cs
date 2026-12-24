@@ -294,7 +294,7 @@ namespace Podz
                             _helmet.Active = true;
                             _seatedHelmet = Rest(_helm);
                             ShowHelmetCue(false);
-                            Hints.Show(IsXR ? "Схвати шлем · Grip, затем подними руку" : "Сними шлем · E", HintPri.Window);
+                            Hints.Show(IsXR ? "Схвати шлем, затем подними руку." : "Сними шлем (E)", HintPri.Window);
                         }
                     }
                     WindowTimer(kneelTime - Mathf.Max(0f, KneelAge), kneelTime);
@@ -478,8 +478,8 @@ namespace Podz
         }
 
         string SwordTell => _attack == SwordAttack.Overhead
-            ? "Меч над шлемом — удар сверху! Шагни вбок."
-            : "Меч у бедра — боковой взмах! Отойди назад.";
+            ? "Меч над шлемом: удар сверху! Шагни вбок."
+            : "Меч у бедра: боковой взмах! Отойди назад.";
 
         void TickSwordAttack()
         {
@@ -523,12 +523,12 @@ namespace Podz
             else if (_attack == SwordAttack.Overhead)
             {
                 SetState("Меч застрял");
-                Hints.Show($"Удар сверху мимо — бей по броне {stuckTime:0.##} с, минуя щит!", HintPri.Window);
+                Hints.Show($"Меч промахнулся! Бей мимо щита, осталось {stuckTime:0.##} с.", HintPri.Window);
             }
             else
             {
                 SetState("Открыт после взмаха");
-                Hints.Show($"Боковой взмах мимо — бей по открытой броне {SweepRecovery:0.##} с!", HintPri.Window);
+                Hints.Show($"Взмах мимо! Бей по открытой броне {SweepRecovery:0.##} с.", HintPri.Window);
             }
         }
 
@@ -541,12 +541,12 @@ namespace Podz
                 case "На колене":
                     if (!CanRemoveHelmet) return HuntStep.Of(4, 4, "Доспех опускается на колено");
                     return HuntStep.Of(4, 4, IsXR ? "Схвати шлем свободной рукой и подними на 20 см" : "На колене! Нажми E на шлеме", _helm, true, true);
-                case "Меч застрял": return HuntStep.Of(3, 4, $"Удар сверху мимо — окно {stuckTime:0.##} с. Бей по броне — {Lmb} ({_hits}/3)", _torso, true);
-                case "Открыт после взмаха": return HuntStep.Of(3, 4, $"Боковой взмах мимо — окно {SweepRecovery:0.##} с. Бей по броне — {Lmb} ({_hits}/3)", _torso, true);
+                case "Меч застрял": return HuntStep.Of(3, 4, $"Удар сверху мимо. Осталось {stuckTime:0.##} с. Бей по броне ({Lmb}) ({_hits}/3)", _torso, true);
+                case "Открыт после взмаха": return HuntStep.Of(3, 4, $"Боковой взмах мимо. Осталось {SweepRecovery:0.##} с. Бей по броне ({Lmb}) ({_hits}/3)", _torso, true);
                 case "Замах": return HuntStep.Of(2, 4, SwordTell);
             }
-            if (PlayerBehind) return HuntStep.Of(3, 4, $"Ты за спиной — бей молотком {Lmb} ({_hits}/3)", _torso, true);
-            return HuntStep.Of(2, 4, $"Зайди со спины — или дождись удара мечом и увернись ({_hits}/3)");
+            if (PlayerBehind) return HuntStep.Of(3, 4, $"Ты за спиной. Бей молотком {Lmb} ({_hits}/3)", _torso, true);
+            return HuntStep.Of(2, 4, $"Зайди со спины или дождись удара мечом и увернись ({_hits}/3)");
         }
 
         public override void OnHit(HitInfo h, Zone zone)
@@ -557,12 +557,12 @@ namespace Podz
                 if (State == "На колене") { ReportHuntHit(h, "grab-window", "Хватай шлем, пока доспех на колене"); return; }
                 if (h.Speed < 2f) { ReportHuntHit(h, "too-slow", "Размахнись сильнее"); return; }
                 if (zone == Zone.Shield || ShieldBlocks(h))
-                { ReportHuntHit(h, "shield-blocked", "Щит отбил удар — бей по броне"); return; }
+                { ReportHuntHit(h, "shield-blocked", "Щит отбил удар. Бей по броне"); return; }
                 float z = transform.InverseTransformPoint(h.Point).z;
                 bool exposed = HasFrontOpening;
                 if (z >= -SideBand && !exposed)
                 {
-                    ReportHuntHit(h, "front-protected", z > SideBand ? "Спереди доспех закрыт — зайди за спину" :
+                    ReportHuntHit(h, "front-protected", z > SideBand ? "Спереди доспех закрыт. Зайди за спину" :
                         "Дождись промаха меча или зайди за спину");
                     return;
                 }
@@ -647,7 +647,7 @@ namespace Podz
             {
                 _helm.SetLocalPositionAndRotation(_seatedHelmet.position, _seatedHelmet.rotation);
                 ShowHelmetCue(false);
-                Hints.Show("Шлем ещё на месте — схвати и подними его", HintPri.Action);
+                Hints.Show("Шлем на месте. Схвати и подними.", HintPri.Action);
             }
         }
 

@@ -52,16 +52,42 @@ namespace Podz
             _i._openedAt = Time.unscaledTime;
             SavedDungeonAssets.RestoreText(go);
             if (P.IsXR) _i.RefreshVrCopy();
+            _i.RefreshReadableCopy();
             LastText = _i._summary;
             Prim.OnTop(go.transform);
             DTime.Paused = true;
             Sfx.Play(SfxId.Card);
         }
 
-        const string ToolLine = "Grip у крепления: взять. Отпусти рядом: убрать.";
-        const string MotionLine = "Левый стик — идти · правый — повернуть · пригнись";
-        const string MenuLine = "Y — бестиарий · A — настройки · Trigger — кнопки";
-        const string BagLine = "Grip: возьми рюкзак, второй рукой опусти добычу внутрь.";
+        const string ToolLine = "Хват у крепления: взять. Отпусти рядом: убрать.";
+        const string MotionLine = "Левый стик: идти. Правый: повернуть. Пригнись.";
+        const string MenuLine = "Y: бестиарий. A: настройки. Курок: кнопки.";
+        const string BagLine = "Хват: возьми рюкзак, второй рукой опусти добычу внутрь.";
+
+        static string ReadableCopy(string s) => (s ?? "")
+            .Replace("Смотри на свет монстра — он подсказывает, когда бить", "Свет монстра подсказывает, когда бить")
+            .Replace("ЗЕЛЁНЫЙ — бить НЕЛЬЗЯ: лут испортится", "ЗЕЛЁНЫЙ: не бей, испортишь добычу")
+            .Replace("ЖЁЛТЫЙ — можно бить нужным инструментом", "ЖЁЛТЫЙ: бей нужным инструментом")
+            .Replace("КРАСНЫЙ — сейчас ударит", "КРАСНЫЙ: сейчас ударит")
+            .Replace("Grip у крепления: взять. Отпусти рядом: убрать.", "Хват у крепления: взять. Отпусти рядом: убрать.")
+            .Replace("Левый стик — идти · правый — повернуть · пригнись", "Левый стик: идти. Правый: повернуть. Пригнись.")
+            .Replace("Y — бестиарий · A — настройки · Trigger — кнопки", "Y: бестиарий. A: настройки. Курок: кнопки.")
+            .Replace("Grip: возьми рюкзак", "Хват: возьми рюкзак")
+            .Replace("B — открыть бестиарий вручную; F2 — настройки помощи", "B: бестиарий. F2: настройки помощи.")
+            .Replace("F1 — открыть этот экран снова", "F1: открыть этот экран")
+            .Replace("Клавиши: 1–6 — инструменты, B — бестиарий, F2 — настройки, C — присесть, E — схватить, ЛКМ — бить", "Клавиши: 1-6 инструменты, B бестиарий, F2 настройки, C присесть, E схватить, ЛКМ удар");
+
+        void RefreshReadableCopy()
+        {
+            foreach (var label in GetComponentsInChildren<TextMesh>(true))
+            {
+                var text = ReadableCopy(label.text);
+                if (text == label.text) continue;
+                label.text = text;
+                Prim.FitWidth(label, 1.43f);
+            }
+            _summary = ReadableCopy(_summary ?? "");
+        }
 
         void RefreshVrCopy()
         {
@@ -72,7 +98,7 @@ namespace Podz
                 if (Mathf.Abs(y + .1f) < .01f) copy = ToolLine;
                 if (Mathf.Abs(y + .21f) < .01f) copy = MotionLine;
                 if (Mathf.Abs(y + .3f) < .01f) copy = MenuLine;
-                if (Mathf.Abs(y + .4f) < .01f) copy = "Понятно · A / X";
+                if (Mathf.Abs(y + .4f) < .01f) copy = "Понятно (A / X)";
                 if (Mathf.Abs(y + .465f) < .01f) copy = BagLine;
                 if (copy == null) continue;
                 label.text = copy;
@@ -142,7 +168,7 @@ namespace Podz
             Q(root, new Vector3(0, -0.4f, 0.004f), new Vector2(0.5f, 0.085f), new Color(0.2f, 0.55f, 0.25f), 3);
             T(root, new Vector3(0, -0.4f, 0), xr ? "Понятно (A)" : "Понятно (Enter)", 0.048f, Color.white, TextAnchor.MiddleCenter);
             T(root, new Vector3(0, -0.465f, 0), xr ? BagLine : "F1 — открыть этот экран снова", 0.024f, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleCenter);
-            sb.AppendLine(xr ? "Понятно · A / X" : "Понятно (Enter)");
+            sb.AppendLine(xr ? "Понятно (A / X)" : "Понятно (Enter)");
             return sb.ToString();
         }
 

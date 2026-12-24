@@ -69,7 +69,8 @@ namespace Podz
         }
 
         internal void ApplyShaderState(MeshRenderer renderer, Vector4 starterFloorMossBounds = default,
-            Vector4 interiorBounds = default, Vector4[] corridorBounds = null, int corridorCount = 0, float interiorMood = -1f)
+            Vector4 interiorBounds = default, Vector4[] corridorBounds = null, int corridorCount = 0, float interiorMood = -1f,
+            Vector4[] pavingRoomBounds = null, Vector4[] pavingCorridorBounds = null)
         {
             if (renderer.sharedMaterial != atmosphere || lanterns == null || lanterns.Length == 0) return;
             var block = new MaterialPropertyBlock();
@@ -82,6 +83,14 @@ namespace Podz
                 block.SetFloat("_F1RemasterCorridorCount", corridorCount);
                 block.SetFloat("_F1InteriorMood", interiorMood);
                 if (corridorBounds != null) block.SetVectorArray("_F1RemasterCorridors", corridorBounds);
+            }
+            // Shared world-space metadata, only for the existing F1 paving role.
+            if (pavingRoomBounds != null && pavingRoomBounds.Length == 8 &&
+                pavingCorridorBounds != null && pavingCorridorBounds.Length == 7)
+            {
+                block.SetFloat("_F1PavingContextEnabled", 1f);
+                block.SetVectorArray("_F1PavingRooms", pavingRoomBounds);
+                block.SetVectorArray("_F1PavingPassages", pavingCorridorBounds);
             }
             renderer.SetPropertyBlock(block);
         }
@@ -148,6 +157,17 @@ namespace Podz
                 // The authored F1 terrain stores the walkable rooms and the short connectors in
                 // spatial cells. Only their original, bounded footprints receive the new shader art.
                 Vector4[] passages = _level == 1 && Rooms.Length == 8 ? F1InteriorPassages() : null;
+                Vector4[] pavingRooms = null;
+                if (passages != null)
+                {
+                    pavingRooms = new Vector4[Rooms.Length];
+                    for (int i = 0; i < Rooms.Length; i++)
+                    {
+                        var room = Rooms[i];
+                        var c = _world.TransformPoint(room.center);
+                        pavingRooms[i] = new Vector4(c.x, c.z, room.extents.x + .32f, room.extents.z + .32f);
+                    }
+                }
                 int remasterRooms = 0, remasterConnectors = 0;
                 foreach (var filter in _mountedSurface.GetComponentsInChildren<MeshFilter>(false))
                 {
@@ -193,7 +213,7 @@ namespace Podz
                         }
                     }
                     _mountedSurface.ApplyShaderState(r, filter.transform == mossTarget ? mossBounds : Vector4.zero,
-                        roomBox, corridorBoxes, corridorCount, interiorMood);
+                        roomBox, corridorBoxes, corridorCount, interiorMood, pavingRooms, passages);
                     if (filter.name != "Atlas - anchored light shafts") view.Triangles += (int)filter.sharedMesh.GetIndexCount(0) / 3;
                 }
                 if (passages != null) Debug.Log($"[F1 interior] {remasterRooms} room rock surfaces and {remasterConnectors} connector-containing cells; original geometry, distant material regions and collisions unchanged.");

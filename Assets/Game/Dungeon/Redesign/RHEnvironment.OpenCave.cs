@@ -182,7 +182,7 @@ namespace Podz
                 Fungus(0,3.3f,-.36f,-1.13f,.78f,.86f,0,.27f);
                 // 1: shallow pools framed by a submerged ruin and two shelves.
                 RockBase(1,1.2f,-4.25f,-.85f,12.1f,4.22f,7.2f,29,wet);
-                Arch(1,.4f,-.70f,-.06f,6.2f,4.65f);
+                // Retired exterior arch: its old pair intersected the playable Room_06.
                 RockBase(1,-5f,-5.95f,8.4f,13f,7.9f,13.25f,-12,wet);
                 Fungus(1,2.45f,-.36f,-2.15f,1.4f,1.60f,0,.46f);
                 // 2: the forest is the dominant landmark, not grass in the lane.

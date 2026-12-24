@@ -30,7 +30,7 @@ namespace Podz
             if (Count >= Max) { Say(FullText, HintPri.Error); return false; }
             Count = Mathf.Min(Max, Count + n);
             Picked++;
-            Say($"+1 {Name} ({Count}/{Max}) — {ControlHints.ForMode("6 и ЛКМ", "B (правая рука)")}, чтобы выпить", HintPri.Action);
+            Say($"+1 {Name} ({Count}/{Max}): {ControlHints.ForMode("6 и ЛКМ", "B (правая рука)")}, чтобы выпить", HintPri.Action);
             Sfx.Play(SfxId.Pickup);
             return true;
         }
@@ -39,8 +39,8 @@ namespace Podz
         public static bool Drink(PlayerHealth h)
         {
             if (h == null) return false;
-            if (Count <= 0) { Say("Эликсиров нет — ищи светящиеся бутылочки в подземелье", HintPri.Error); return false; }
-            if (h.HP >= PlayerHealth.Max) { Say("Здоровье уже полное — эликсир не нужен", HintPri.Error); return false; }
+            if (Count <= 0) { Say("Эликсиров нет. Купи у торговца или найди в логове.", HintPri.Error); return false; }
+            if (h.HP >= PlayerHealth.Max) { Say("Здоровье полное. Эликсир не нужен.", HintPri.Error); return false; }
             Count--; Drunk++;
             float before = h.HP;
             h.Heal(Heal, PlayerHealth.HealSource.Elixir);
@@ -49,7 +49,7 @@ namespace Podz
             if (GameFlow.I != null) GameFlow.I.SaveNow();
             Sfx.Play(SfxId.Bubble);
             Sfx.Play(SfxId.Success, null, 0.5f);
-            Say($"+{h.HP - before:0} HP — {Name} (осталось {Count})", HintPri.Action);
+            Say($"+{h.HP - before:0} здоровья: {Name} (осталось {Count})", HintPri.Action);
             return true;
         }
     }

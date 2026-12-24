@@ -76,7 +76,7 @@ namespace Podz
 
         public void OnToolHit(HitInfo h)
         {
-            if (h.Speed < 0.5f) Hints.Show("Глухо — обычный сундук", HintPri.Action);
+            if (h.Speed < 0.5f) Hints.Show("Глухой звук. Обычный сундук.", HintPri.Action);
         }
     }
 }

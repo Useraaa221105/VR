@@ -197,7 +197,7 @@ namespace Podz
             }
         }
 
-        static string RootPrompt => ControlHints.ForMode("E — схвати корень, Q — вытяни.", "Зажми Grip и подними руку на 18 см.");
+        static string RootPrompt => ControlHints.ForMode("E: схвати корень. Q: вытяни.", "Зажми кнопку хвата и подними руку на 18 см.");
 
         void SetRootLift(float lift)
         {
@@ -222,7 +222,7 @@ namespace Podz
             _leaves.ForceDrop();
             _leafHand = null;
             SetState("Настороже");
-            Hints.Show("Рука за преградой. Отпусти Grip и возьми листья снова.", HintPri.Action);
+            Hints.Show("Рука за преградой. Отпусти кнопку хвата и возьми листья снова.", HintPri.Action);
             return false;
         }
 
@@ -237,7 +237,7 @@ namespace Podz
             {
                 _root.ForceDrop();
                 SetRootLift(0f);
-                Hints.Show("Рука слишком далеко или за преградой. Отпусти Grip и возьми корень снова.", HintPri.Action);
+                Hints.Show("Рука слишком далеко или за преградой. Отпусти кнопку хвата и возьми корень снова.", HintPri.Action);
                 return;
             }
 
@@ -261,12 +261,12 @@ namespace Podz
         {
             switch (State)
             {
-                case "Схвачена": return HuntStep.Of(3, 4, $"Держишь! Срежь основание листьев тесаком — {Rmb}!", CutZone.transform, true);
+                case "Схвачена": return HuntStep.Of(3, 4, $"Держишь! Срежь основание листьев тесаком ({Rmb})!", CutZone.transform, true);
                 case "Срезана":
                     return HuntStep.Of(4, 4, _root.Held
-                        ? ControlHints.ForMode("Держишь корень! Q — вытяни.", "Держишь! Не отпуская Grip, подними руку.")
+                        ? ControlHints.ForMode("Держишь корень! Q: вытяни.", "Держишь! Не отпуская кнопку хвата, подними руку.")
                         : RootPrompt, _rootGo.transform, true, true);
-                default: return HuntStep.Of(2, 4, $"Подойди тихо ({CrouchCmd}) и {(IsXR ? "схвати листья рукой" : "ЖМИ E — схвати листья")}", _leavesGo.transform, DistToPlayer < 2f);
+                default: return HuntStep.Of(2, 4, $"Подойди тихо ({CrouchCmd}) и {(IsXR ? "схвати листья рукой" : "схвати листья (E)")}", _leavesGo.transform, DistToPlayer < 2f);
             }
         }
 
@@ -286,7 +286,7 @@ namespace Podz
             _leafHand = null;
             Scream(timeoutCryDamage);
             SetState("Настороже");
-            Hints.Show("Не успел срезать — схвати листья снова", HintPri.Error);
+            Hints.Show("Не успел срезать. Схвати листья снова.", HintPri.Error);
         }
 
         public override void OnGrab(MonsterGrabPoint p, HandController hand)
@@ -296,13 +296,13 @@ namespace Podz
             {
                 _leafHand = hand;
                 SetState("Схвачена");
-                Hints.Show($"Держишь! Срежь тесаком горизонтально — {holdTime:0} с{ControlHints.ForMode(" (ПКМ)", "")}", HintPri.Window);
+                Hints.Show($"Срежь тесаком горизонтально! Осталось {holdTime:0} с{ControlHints.ForMode(" (ПКМ)", "")}", HintPri.Window);
             }
             else if (p == _root && State == "Срезана")
             {
                 if (StateTime >= wiltTime) { ExpireRoot(); return; }
-                Hints.Show(ControlHints.ForMode("Держишь корень! Q — вытяни.",
-                    "Держишь корень! Не отпуская Grip, подними руку на 18 см."), HintPri.Window);
+                Hints.Show(ControlHints.ForMode("Держишь корень! Q: вытяни.",
+                    "Держишь корень! Не отпуская кнопку хвата, подними руку на 18 см."), HintPri.Window);
             }
         }
 

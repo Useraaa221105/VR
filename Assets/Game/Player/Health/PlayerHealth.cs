@@ -97,8 +97,8 @@ namespace Podz
             if (Time.time - _lastDamageHint > 0.8f)
             {
                 _lastDamageHint = Time.time;
-                string tip = HP > 0 && HP < 50 && Elixirs.Count > 0 ? $" · {(PlayerRig.I != null && PlayerRig.I.IsXR ? "B" : "6 и ЛКМ")} — выпить эликсир ({Elixirs.Count})" : "";
-                Hints.Show($"−{Mathf.CeilToInt(_pendingDamage)} HP · {source}{tip}", HintPri.Danger, tip.Length > 0 ? 2.5f : 1.5f);
+                string tip = HP > 0 && HP < 50 && Elixirs.Count > 0 ? $". Выпей эликсир: {(PlayerRig.I != null && PlayerRig.I.IsXR ? "B" : "6 и ЛКМ")} (осталось {Elixirs.Count})" : "";
+                Hints.Show($"Урон: {Mathf.CeilToInt(_pendingDamage)}. {source}{tip}", HintPri.Danger, tip.Length > 0 ? 2.5f : 1.5f);
                 _pendingDamage = 0;
             }
             if (HP <= 0)

@@ -20,6 +20,7 @@ namespace Podz
         void Start() {
             if(!_savedBindings)return;
             foreach(var handle in _hinge.GetComponentsInChildren<Pressable>(true))handle.OnPress=ToggleFromHandle;
+            RefreshDisplayLabel();
             if(!All.Contains(this))All.Add(this);
         }
         public static TransitionDoor Create(Transform parent,Vector3 pos,int next,Biome b)
@@ -36,6 +37,7 @@ namespace Podz
                 foreach (var handle in instance._hinge.GetComponentsInChildren<Pressable>(true))
                     handle.OnPress = instance.ToggleFromHandle;
                 SavedDungeonAssets.RestoreText(instance.gameObject);
+                instance.RefreshDisplayLabel();
                 All.Add(instance);
                 return instance;
             }
@@ -45,7 +47,7 @@ namespace Podz
             Prim.Cube("ArchL",t,new Vector3(-1.2f,1.3f,0),new Vector3(.3f,2.6f,.4f),b.Wall);
             Prim.Cube("ArchR",t,new Vector3(1.2f,1.3f,0),new Vector3(.3f,2.6f,.4f),b.Wall);
             Prim.Cube("ArchTop",t,new Vector3(0,2.55f,0),new Vector3(2.7f,.3f,.4f),b.Wall);
-            Prim.Text(t,new Vector3(0,2.85f,-.1f),next==4?"ГЛУБЖЕ: ЛОГОВО":"ГЛУБЖЕ: −"+next,.1f,Color.white);
+            Prim.FitWidth(Prim.Text(t,new Vector3(0,2.85f,-.1f),DungeonManager.FloorDisplayName(next),.1f,Color.white),2.45f);
             Prim.PointLight(t,new Vector3(0,2,1.5f),new Color(1f,.65f,.25f),3f,.65f);
             door._hinge=new GameObject("Hinge").transform; door._hinge.SetParent(t,false); door._hinge.localPosition=new Vector3(-1.05f,0,0);
             var leaf=Prim.Cube("DoorLeaf",door._hinge,new Vector3(1.05f,1.15f,0),new Vector3(2.1f,2.3f,.16f),new Color(.28f,.18f,.09f));
@@ -54,6 +56,15 @@ namespace Podz
             door._handle=Pressable.Create("",door._hinge,new Vector3(1.85f,1.1f,-.14f),new Color(.7f,.55f,.2f),door.ToggleFromHandle,new Vector3(.12f,.12f,.1f));
             Pressable.Create("",door._hinge,new Vector3(1.85f,1.1f,.14f),new Color(.7f,.55f,.2f),door.ToggleFromHandle,new Vector3(.12f,.12f,.1f));
             All.Add(door); return door;
+        }
+        void RefreshDisplayLabel()
+        {
+            foreach(var text in GetComponentsInChildren<TextMesh>(true))
+                if((text.text ?? "").StartsWith("ГЛУБЖЕ",System.StringComparison.OrdinalIgnoreCase))
+                {
+                    text.text = DungeonManager.FloorDisplayName(NextLevel);
+                    Prim.FitWidth(text, 2.45f);
+                }
         }
         public bool Toggle()
         {

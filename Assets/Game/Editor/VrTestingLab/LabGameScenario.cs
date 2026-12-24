@@ -120,6 +120,10 @@ namespace Podz.EditorLab
             {
                 var panel = GameObject.Find("Меню разработчика VR");
                 if (panel == null) return null;
+                // Older test scenarios identify the same four buttons by their former captions.
+                if (label.StartsWith("Этаж ", StringComparison.Ordinal) && int.TryParse(label.Substring(5), out int floor) && floor >= 1 && floor <= 4)
+                    label = DungeonManager.FloorDisplayName(floor);
+                if (label == "Восстановить HP") label = "Восстановить здоровье";
                 foreach (var b in panel.GetComponentsInChildren<Pressable>())
                     if (b.Label != null && string.Equals(b.Label.text, label, StringComparison.Ordinal)) return b;
                 return null;

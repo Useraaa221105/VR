@@ -36,7 +36,7 @@ namespace Podz
             mouse.sortingOrder = 92; wheel.sortingOrder = 93;
             _title = Prim.Text(_root, new Vector3(0.035f, 0.025f, 0), Text, 0.042f, new Color(1f, 0.9f, 0.5f));
             _title.fontStyle = FontStyle.Bold;
-            _sub = Prim.Text(_root, new Vector3(0.035f, -0.045f, 0), "мышь — осмотреться · Esc — отпустить курсор", 0.03f, new Color(0.9f, 0.9f, 0.9f));
+            _sub = Prim.Text(_root, new Vector3(0.035f, -0.045f, 0), "Мышь: обзор. Esc: отпустить курсор.", 0.03f, new Color(0.9f, 0.9f, 0.9f));
             _title.GetComponent<MeshRenderer>().sortingOrder = 94; _sub.GetComponent<MeshRenderer>().sortingOrder = 94;
             _root.gameObject.SetActive(false);
         }

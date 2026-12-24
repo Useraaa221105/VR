@@ -695,7 +695,7 @@ namespace Podz
                 $"Всего против дракона {Duration(s.dragonTotal)}\n"+
                 $"Доход {s.income}   Расход {s.expenses}   Баланс {Wallet.Coins}\n"+
                 $"Блюд {s.dishes}   Заказов {s.orders}\n"+
-                $"Обратная чешуя — {scale}\n"+
+                $"Обратная чешуя: {scale}\n"+
                 "Статистика с начала учёта.");
             Button("Охоты",-.36f,-.272f,ShowHunts);
             Button("Титры",.36f,-.272f,ShowCredits);
@@ -725,9 +725,12 @@ namespace Podz
             Open("Куда дальше","Покоритель подземелья");
             Button("Таверна",-.36f,.18f,()=>Choose(0));
             Button("Верхние пещеры",.36f,.18f,()=>Choose(1));
-            Button("Заросшие руины",-.36f,.04f,()=>Choose(2));
-            Button("Затерянная крепость",.36f,.04f,()=>Choose(3));
-            Button("Повторить бой",-.36f,-.10f,()=>Choose(4));
+            var ruins = Button("Заросшие руины",-.36f,.04f,()=>Choose(2));
+            ruins.SetLabel(DungeonManager.FloorDisplayName(2)); Prim.FitWidth(ruins.Label, .58f);
+            var fortress = Button("Затерянная крепость",.36f,.04f,()=>Choose(3));
+            fortress.SetLabel(DungeonManager.FloorDisplayName(3)); Prim.FitWidth(fortress.Label, .58f);
+            var lair = Button("Повторить бой",-.36f,-.10f,()=>Choose(4));
+            lair.SetLabel(DungeonManager.FloorDisplayName(4)); Prim.FitWidth(lair.Label, .58f);
             Button("Вернуться к добыче",.36f,-.10f,Close);
             warning=Prim.Text(panel,new Vector3(0,-.265f,-.022f),"",.034f,new Color(1,.71f,.38f));
             Button("К итогам",0,-.435f,ShowResults);

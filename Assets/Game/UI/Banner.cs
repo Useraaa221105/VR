@@ -20,12 +20,12 @@ namespace Podz
         static readonly string[] _names={"Слайм","Ходячий гриб","Мандрагора","Василиск","Живые доспехи","Мимик","Красный дракон"};
         public static void Captured(MonsterKind k,ItemId loot,int count)
         {
-            ShownGood++; Show(true,_names[(int)k]+" — добыто",Items.Name(loot)+" ×"+count+" → на земле","");
+            ShownGood++; Show(true,_names[(int)k]+": добыча",Items.Name(loot)+": "+count+" шт. На земле","");
             Sfx.Play(SfxId.Success,null,.45f);
         }
         public static void Ruined(MonsterKind k,string why)
         {
-            ShownBad++;Show(false,_names[(int)k]+" — добыча испорчена","",HintsToggle.On?why:"");Sfx.Play(SfxId.Fail,null,.4f);
+            ShownBad++;Show(false,_names[(int)k]+": добыча испорчена","",HintsToggle.On?why:"");Sfx.Play(SfxId.Fail,null,.4f);
         }
         public static void Show(bool good,string title,string sub,string reason)
         {

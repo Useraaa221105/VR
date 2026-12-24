@@ -12,6 +12,19 @@ namespace Podz
         internal float ActivationRadius => _radius;
         [SerializeField] TextMesh _text;
 
+        // Label и имя GameObject остаются прежними: они используются тестами и выбором маршрута.
+        static string DisplayLabel(string label)
+        {
+            switch (label)
+            {
+                case "На −2": return DungeonManager.FloorDisplayName(2);
+                case "На −3": return DungeonManager.FloorDisplayName(3);
+                case "На −4":
+                case "В логово": return DungeonManager.FloorDisplayName(4);
+                default: return label;
+            }
+        }
+
         public static Portal Create(Transform parent, Vector3 worldPos, string label, Color color, Action onUse, Func<bool> canUse = null)
         {
             var assets = SavedDungeonAssets.Active;
@@ -30,7 +43,8 @@ namespace Podz
                 saved.name = "Portal_" + label;
                 if (saved._text != null)
                 {
-                    saved._text.text = label;
+                    saved._text.text = DisplayLabel(label);
+                    if (saved._text.text != label) Prim.FitWidth(saved._text, 1.65f);
                     saved._text.GetComponent<Renderer>().sharedMaterial = Prim.DepthTextMaterial;
                 }
                 return saved;
@@ -43,7 +57,8 @@ namespace Podz
             var disc = FX.Disc(go.transform, Vector3.up * 0.02f, p._radius, color);
             Prim.SetEmission(disc.GetComponent<Renderer>(), color * 1.5f);
             Prim.PointLight(go.transform, Vector3.up * 1.2f, color, 4f, 2f);
-            p._text = Prim.Text(go.transform, Vector3.up * 2.1f, label, 0.12f, Color.white);
+            p._text = Prim.Text(go.transform, Vector3.up * 2.1f, DisplayLabel(label), 0.12f, Color.white);
+            if (p._text.text != label) Prim.FitWidth(p._text, 1.65f);
             return p;
         }
 
