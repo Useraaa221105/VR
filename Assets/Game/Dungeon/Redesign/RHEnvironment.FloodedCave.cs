@@ -359,15 +359,7 @@ namespace Podz
                 FungalShelf(s+Vector3.up*.07f,.95f,true);
                 FungalShelf(grove.center+new Vector3(-grove.extents.x+1.31f,0,grove.extents.z-1.34f),.63f,false);
                 }
-                // Dress the two existing physical cover barriers as narrow rock fins, not invisible walls.
-                foreach(var solid in _world.GetComponentsInChildren<BoxCollider>()){
-                    if(solid.name!="RootCoverCollision" || !solid.enabled)continue;
-                    var q=solid.bounds;
-                    var centre=_world.InverseTransformPoint(q.center);
-                    var r=q.extents;
-                    CaveMass(centre,new Vector3(r.x*1.05f,r.y*1.10f,Mathf.Max(.23f,r.z*1.12f)),
-                        new Color(.21f,.256f,.207f),1.7f+centre.x);
-                }
+
             }
 
         }

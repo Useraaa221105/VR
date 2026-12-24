@@ -8,6 +8,7 @@ namespace Podz
         [SerializeField] int _uses = 2;
         [SerializeField] TextMesh _label;
         [SerializeField] GlowRing _ring;
+        bool _playerNear;
         public bool UsesAuthoredVisual { get; private set; }
         [field: SerializeField] public HealKind Kind { get; private set; }
         public static readonly System.Collections.Generic.List<HealPickup> All = new System.Collections.Generic.List<HealPickup>();
@@ -43,6 +44,7 @@ namespace Podz
                         saved._label.text = Label(amount, kind);
                         // The built-in dynamic font atlas is rebound by our shared text material.
                         saved._label.GetComponent<Renderer>().sharedMaterial = Prim.DepthTextMaterial;
+                        saved._label.gameObject.SetActive(false); // Contextual HUD hint replaces the floating label.
                         saved._ring.RandomizePhase(); // same one Random draw as GlowRing.Create
                         saved.UsesAuthoredVisual = true;
                         return saved;
@@ -67,6 +69,7 @@ namespace Podz
             Prim.Part(PrimitiveType.Cube, "Roof", t, new Vector3(0, 1.5f, 0), new Vector3(1.1f, 0.08f, 0.6f), new Color(0.5f, 0.2f, 0.12f));
             var label = Prim.Text(t, new Vector3(0, 1.75f, 0), Label(amount, kind), 0.06f, new Color(0.6f, 1f, 0.6f));
             label.gameObject.AddComponent<FaceViewer>();
+            label.gameObject.SetActive(false);
             var h = go.AddComponent<HealPickup>();
             h._amount = amount; h.Kind = HealKind.Well; h._uses = 2;
             h._label = label;
@@ -118,7 +121,11 @@ namespace Podz
             var P = PlayerRig.I;
             if (P == null || P.Health == null || P.Health.IsDead || DTime.Paused || DragonAdventure.I?.DeathOpen == true) return;
             var d = P.Feet - transform.position; d.y = 0;
-            if (d.magnitude < 1.1f && P.Health.HP < PlayerHealth.Max)
+            bool near = d.sqrMagnitude < 1.6f * 1.6f;
+            if (near && !_playerNear)
+                Hints.Show($"{KindName(Kind)}: до +{_amount:0} здоровья. Осталось использований: {_uses}.", HintPri.Action);
+            _playerNear = near;
+            if (d.sqrMagnitude < 1.1f * 1.1f && P.Health.HP < PlayerHealth.Max)
             {
                 float before = P.Health.HP;
                 P.Health.Heal(_amount, PlayerHealth.HealSource.Well);

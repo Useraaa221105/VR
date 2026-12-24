@@ -113,19 +113,34 @@ half CaveLanternPower(float3 world, half3 normalWS)
  }
  // Resolve identical context in all baked render cells at real connectors.
  half ResolveF1PavingCorridor(float2 worldXZ, inout float4 roomBox,
-     inout float roomMood, out half corridorEdge, out half3 corridorTone, out half corridorCamp)
+     inout float roomMood, out half corridorEdge, out half3 corridorTone, out half corridorCamp,
+     out half corridorTraffic)
  {
-     corridorEdge=0;corridorTone=half3(1,1,1);corridorCamp=0;
+     corridorEdge=0;corridorTone=half3(1,1,1);corridorCamp=0;corridorTraffic=0;
      // Exact passage box extends .30m into the room; the room box adds .32m.
      if(roomMood>=0 && roomBox.z>0 && roomBox.w>0)
      {
          float2 inset=roomBox.zw-abs(worldXZ-roomBox.xy);
-         if(min(inset.x,inset.y)>.68) return 0;
+         // The worn central route reaches inside both door mouths. This
+         // wider early-out still skips the seven boxes in deep room interiors.
+         if(min(inset.x,inset.y)>3.10) return 0;
      }
      half corridor=0;int selected=-1;
      [unroll] for(int k=0;k<7;k++)
      {
          float4 b=_F1PavingPassages[k];
+         // Unlike the room rectangle, the connector has only longitudinal
+         // walking edges. Its ends are door openings, NOT mossy walls.
+         float2 d=abs(worldXZ-b.xy);
+         bool alongX=b.z>b.w;
+         float along=alongX?d.x:d.y;
+         float across=alongX?d.y:d.x;
+         float reach=max(b.z,b.w);
+         // Fade into the room over ~2.3 metres; leave the real lateral
+         // margins beyond 1.4m open to irregular small moss colonies.
+         half traffic=(1-smoothstep(reach+.05,reach+2.35,along))
+                       *(1-smoothstep(.88,1.43,across));
+         corridorTraffic=max(corridorTraffic,traffic);
          half mask=F1InteriorRect(worldXZ,b);
          if(mask>corridor){corridor=mask;selected=k;}
          if(mask>0)
@@ -291,7 +306,8 @@ half CaveLanternPower(float3 world, half3 normalWS)
  // the ENTIRE floor like an occluded seam. No new texture or pass.
  half3 F1InteriorMineral(float3 world, half3 albedo, half3 bumped, half3 arm,
      half3 ink, half pavement, half masonry, half patina, half localAmber, half wet,
-      float4 roomBox, float roomMood, half corridor, half corridorEdge, half3 corridorTone, half corridorCamp)
+      float4 roomBox, float roomMood, half corridor, half corridorEdge, half3 corridorTone, half corridorCamp,
+      half corridorTraffic)
  {
      half luma=dot(albedo,half3(.26h,.55h,.19h));
      half pieceTone=lerp(.89h,1.12h,saturate(dot(ink,half3(.27h,.54h,.19h))*1.15h));
@@ -314,6 +330,9 @@ half CaveLanternPower(float3 world, half3 normalWS)
          edge=smoothstep(.68,.98,max(abs(local.x),abs(local.y)));
      }
      if(corridor>0) edge=max(edge*F1InteriorRect(world.xz,roomBox),corridorEdge);
+     // Floor traffic removes the artificial rectangular end-cap. Keep
+     // the genuine sides and fine mortar patina, including at the doorway.
+     edge=lerp(edge,max(edge*(1-corridorTraffic),corridorEdge),pavement);
       half aged=smoothstep(.45h,.80h,patina);
      half moss=saturate((.09h+aged*.22h)*(seam*.77h+edge*.35h));
      moss*=lerp(.78h,1.0h,pavement);
@@ -333,6 +352,10 @@ half CaveLanternPower(float3 world, half3 normalWS)
          // Broad connected olive islands at the edge, breaking into mossy
          // cracks and dark mineral stains toward the existing route.
          half growth=saturate((edge*.70h+seam*.21h+.13h)*dampGrowth*richness*1.56h)*pavement;
+         // Near crossings, growth is confined to sparse damp cracks instead
+         // of the broad olive islands used on undisturbed room margins.
+         half crackGrowth=seam*dampGrowth*richness*.18h*pavement;
+         growth=lerp(growth,crackGrowth,corridorTraffic);
          half3 mossPigment=lerp(half3(.045h,.084h,.028h),half3(.18h,.29h,.067h),grit.g);
          neutral=lerp(neutral,mossPigment*(.54h+.46h*shade),growth*inside);
          half worn=smoothstep(.36h,.76h,broad.r*.78h+grit.g*.22h);
@@ -870,11 +893,11 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
           half remaster=F1InteriorMask(i.world,role);
            float4 pavingRoomBox=_F1RemasterBounds;
            float pavingRoomMood=_F1InteriorMood;
-           half pavingCorridor=0,pavingEdge=0,pavingCamp=0;
+           half pavingCorridor=0,pavingEdge=0,pavingCamp=0,pavingTraffic=0;
            half3 pavingTone=half3(1,1,1);
            if(isOpenCavePaving && _AtlasFloor<1.5 && _F1PavingContextEnabled>.5)
            {
-               pavingCorridor=ResolveF1PavingCorridor(i.world.xz,pavingRoomBox,pavingRoomMood,pavingEdge,pavingTone,pavingCamp);
+               pavingCorridor=ResolveF1PavingCorridor(i.world.xz,pavingRoomBox,pavingRoomMood,pavingEdge,pavingTone,pavingCamp,pavingTraffic);
                if(pavingCorridor>0)
                {
                    half vertical=smoothstep(-.25,-.06,i.world.y)*(1-smoothstep(4.50,4.75,i.world.y));
@@ -923,7 +946,7 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
                 half patches=smoothstep(.34h,.70h,GrottoNoise(roomXZ*float2(.28,.34)+float2(5.3,17.1)));
                 float2 mossUV=float2(dot(roomXZ,float2(.072,-.046)),dot(roomXZ,float2(.046,.072)))+float2(.37,.21);
                 half3 moss=SAMPLE_TEXTURE2D(_GrottoRock,sampler_GrottoRock,mossUV).rgb;
-                albedo=lerp(albedo,moss,edge*patches*.26h*lerp(1.0h,.76h,remaster));
+                albedo=lerp(albedo,moss,edge*patches*.26h*lerp(1.0h,.76h,remaster)*(1-pavingTraffic*.90h));
              }
           }
           else if(masonry>.5h)
@@ -982,7 +1005,7 @@ half3 GrottoHaze(half3 color, float3 p, float3 eye)
              half wet1=pow(saturate(dot(reflect(-v1,correctedNormal),sunDir)),lerp(28.0h,9.0h,arm.g));
              f1Color=F1InteriorMineral(i.world,albedo,correctedNormal,correctedArm,i.color.rgb,isFloor,masonry,f1Patina,
                                      CaveLanternPower(i.world,correctedNormal),wet1,
-                                      pavingRoomBox,pavingRoomMood,pavingCorridor,pavingEdge,pavingTone,pavingCamp);
+                                      pavingRoomBox,pavingRoomMood,pavingCorridor,pavingEdge,pavingTone,pavingCamp,pavingTraffic);
              if(remaster>.998h)return half4(f1Color,1);
           }
           half3 t=normalize(abs(n.y)>.82h||abs(n.z)>abs(n.x)?cross(half3(0,1,.001h),n)+half3(.001h,0,0):cross(n,half3(0,1,0)));

@@ -17,7 +17,7 @@ namespace Podz
         // a scene/global search. A marker is an empty transform with feet position + forward.
         sealed class HidePoint
         {
-            public int RoomIndex;
+            public int RoomIndex, Priority;
             public Transform Marker;
             public Mushroom Owner;
         }
@@ -29,19 +29,33 @@ namespace Podz
         Transform _previousHide;
         GlowRing _camouflageRing;
         bool _camouflaged, _ringWasActive;
-        float _hideRetry, _hideBlocked;
+        float _hideRetry, _hideBlocked, _revealTime;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetHidePoints() { HidePoints.Clear(); _hideWorld = null; }
 
         public static void RegisterHidePoint(Transform worldRoot, int roomIndex, Transform point)
         {
+            if (point == null) return;
+            // Existing prefab names are stable authored categories; explicit registration is
+            // also available for vegetation markers outside the five glade modules.
+            string name = point.parent != null ? point.parent.name : point.name;
+            int priority = name.StartsWith("F1Glade_Pocket", System.StringComparison.Ordinal) ||
+                name.StartsWith("F1Glade_Ring", System.StringComparison.Ordinal) ||
+                name.StartsWith("F1Glade_Thicket", System.StringComparison.Ordinal) ? 1 :
+                name.IndexOf("VegetationShelter", System.StringComparison.Ordinal) >= 0 ||
+                name.IndexOf("FernShelter", System.StringComparison.Ordinal) >= 0 ? 3 : 2;
+            RegisterHidePoint(worldRoot, roomIndex, point, priority);
+        }
+
+        public static void RegisterHidePoint(Transform worldRoot, int roomIndex, Transform point, int priority)
+        {
             if (worldRoot == null || point == null || point == worldRoot ||
                 !point.IsChildOf(worldRoot) || roomIndex < 0) return;
             if (_hideWorld != worldRoot) { HidePoints.Clear(); _hideWorld = worldRoot; }
             for (int i = 0; i < HidePoints.Count; ++i)
                 if (HidePoints[i].Marker == point) return;
-            HidePoints.Add(new HidePoint { RoomIndex = roomIndex, Marker = point });
+            HidePoints.Add(new HidePoint { RoomIndex = roomIndex, Marker = point, Priority = Mathf.Clamp(priority, 1, 3) });
         }
 
         bool HasHideRegistry => Dungeon != null && Dungeon.Level == 1 &&
@@ -73,6 +87,34 @@ namespace Podz
             return valid;
         }
 
+        // Check the whole horizontal segment, not just the destination. An already
+        // close player never prevents escaping directly away from them.
+        bool HideRouteAvoidsPlayer(Vector3 from, Vector3 to)
+        {
+            if (P == null) return false;
+            var delta = Flat(to - from);
+            var toward = Flat(P.Feet - from);
+            float length2 = delta.sqrMagnitude;
+            float t = length2 > .000001f ? Mathf.Clamp01(Vector3.Dot(toward, delta) / length2) : 0f;
+            return t <= 0f || (toward - delta * t).sqrMagnitude >= 1.15f * 1.15f;
+        }
+
+        bool HideReserved(HidePoint point)
+        {
+            // Reserve neighbouring markers too, if their ground bodies would overlap.
+            for (int i = 0; i < HidePoints.Count; ++i)
+            {
+                var other = HidePoints[i];
+                if (other.RoomIndex != point.RoomIndex || other.Marker == null || other.Owner == null ||
+                    other.Owner == this || other.Owner.Dead) continue;
+                float clearance = Radius + other.Owner.Radius + .12f;
+                if (Flat(other.Marker.position - point.Marker.position).sqrMagnitude < clearance * clearance) return true;
+            }
+            return false;
+        }
+
+        float HideSpeed(bool fleeing) => fleeing ? (CompactGait ? Mathf.Min(fleeSpeed, compactFleeSpeed) : fleeSpeed) : wanderSpeed;
+
         bool HideRouteClear(HidePoint point, int roomIndex)
         {
             if (!HasHideRegistry || point == null || point.Marker == null ||
@@ -86,7 +128,7 @@ namespace Podz
                 Mathf.Abs(to.y - from.y) > .075f || Dungeon.RoomIndexAt(to) != roomIndex) return false;
             var delta = Flat(to - from);
             float distance = delta.magnitude;
-            if (distance > 4.5f || Dungeon.BlocksPortalStep(Kind, from, to)) return false;
+            if (distance > 6f || !HideRouteAvoidsPlayer(from, to) || Dungeon.BlocksPortalStep(Kind, from, to)) return false;
             // Keep the entire walk on actual level floor; no gap/step traversal or teleport.
             int steps = Mathf.Max(1, Mathf.CeilToInt(distance / .25f));
             for (int step = 0; step <= steps; ++step)
@@ -119,25 +161,28 @@ namespace Podz
 
         bool ChooseHidePoint(bool fleeing)
         {
-            if (!HasHideRegistry) return false;
+            if (!HasHideRegistry || P == null) return false;
             int roomIndex = Dungeon.RoomIndexAt(transform.position);
             if (roomIndex < 0) return false;
             HidePoint best = null; float score = float.NegativeInfinity;
+            int priority = int.MaxValue;
+            float maxDistance = fleeing ? Mathf.Min(6f, Mathf.Max(0f, fleeDuration - _fleeTime - .15f) * HideSpeed(true)) : 4.5f;
             for (int i = HidePoints.Count - 1; i >= 0; --i)
             {
                 var h = HidePoints[i];
                 if (h.Marker == null) { HidePoints.RemoveAt(i); continue; }
-                if (h.RoomIndex != roomIndex || (_previousHide == h.Marker && fleeing) ||
+                if (h.RoomIndex != roomIndex || h.Priority > priority || (_previousHide == h.Marker && fleeing) ||
                     (h.Owner != null && h.Owner != this && !h.Owner.Dead)) continue;
                 var delta = Flat(h.Marker.position - transform.position);
                 float distance = delta.magnitude;
-                if (fleeing && (distance < .8f || Vector3.Dot(delta.normalized, -ToPlayerFlat) < .1f)) continue;
+                if (distance > maxDistance || (fleeing && (distance < .5f || Vector3.Dot(delta.normalized, -ToPlayerFlat) < .1f))) continue;
                 float playerGap = Flat(h.Marker.position - P.Feet).magnitude;
-                if (fleeing && playerGap < 2.2f) continue;
-                // Prefer nearby reachable shelters; when fleeing, favour extra distance from player.
-                float rank = fleeing ? playerGap - distance * .25f : -distance;
-                if (rank <= score || !HideRouteClear(h, roomIndex)) continue;
-                best = h; score = rank;
+                if (playerGap < 2.2f) continue;
+                // Dense, visually similar glade first, other glade second, vegetation third.
+                // Within a category the flee destination should maximize distance from the player.
+                float rank = fleeing ? playerGap - distance * .18f : -distance;
+                if ((h.Priority == priority && rank <= score) || HideReserved(h) || !HideRouteClear(h, roomIndex)) continue;
+                best = h; score = rank; priority = h.Priority;
             }
             if (best == null) return false;
             _hideTarget = best; best.Owner = this; _hideBlocked = 0f;
@@ -148,6 +193,7 @@ namespace Podz
         {
             if (_camouflaged == value) return;
             _camouflaged = value;
+            _revealTime = 0f;
             if (value)
             {
                 if (_camouflageRing == null)
@@ -192,11 +238,11 @@ namespace Podz
             { ReleaseHidePoint(); return false; }
             var marker = _hideTarget.Marker;
             var delta = Flat(marker.position - transform.position);
-            if (delta.sqrMagnitude <= .10f * .10f)
+            if (delta.sqrMagnitude <= .065f * .065f)
             {
                 // Reach from real walking; do not snap the position. Actual overlap/path must
                 // still be valid before disguising, and natural catch windows remain available.
-                if (DistToPlayer < 2.2f || !HideRouteClear(_hideTarget, _hideTarget.RoomIndex))
+                if (DistToPlayer < 2.2f || HideReserved(_hideTarget) || !HideRouteClear(_hideTarget, _hideTarget.RoomIndex))
                 { ReleaseHidePoint(); return false; }
                 if (fleeing) SetState("Покой");
                 SetCamouflage(true);
@@ -204,9 +250,12 @@ namespace Podz
                 return true;
             }
             if (_camouflaged) SetCamouflage(false);
-            if (fleeing && DistToPlayer < 1.15f)
-            { ReleaseHidePoint(); return false; }
-            float speed = fleeing ? (CompactGait ? Mathf.Min(fleeSpeed, compactFleeSpeed) : fleeSpeed) : wanderSpeed;
+            // Moving players can cut across a previously verified route. Cheap segment
+            // math is enough each frame; expensive ground/body scans stay at selection/arrival.
+            if (!HideRouteAvoidsPlayer(transform.position, marker.position) ||
+                (fleeing && Flat(marker.position - P.Feet).sqrMagnitude < 2.2f * 2.2f))
+            { ReleaseHidePoint(); _hideRetry = .3f; return false; }
+            float speed = HideSpeed(fleeing);
             float before = delta.magnitude;
             bool moved = Move(delta, Mathf.Min(speed, before / Mathf.Max(.001f, dt)), dt);
             Face(delta, dt, fleeing ? 270f : 180f);
@@ -234,7 +283,10 @@ namespace Podz
             // must not repeatedly restart flee or remove a player's legitimate tired window.
             if (!HasHideRegistry || Dead || DistToPlayer > 3f) return;
             int roomIndex = Dungeon.RoomIndexAt(transform.position);
-            if (!HidePoints.Exists(h => h.Marker != null && h.RoomIndex == roomIndex)) return;
+            bool hasRoomShelter = false;
+            for (int i = 0; i < HidePoints.Count; ++i)
+                if (HidePoints[i].Marker != null && HidePoints[i].RoomIndex == roomIndex) { hasRoomShelter = true; break; }
+            if (!hasRoomShelter) return;
             if (State == "Бегство")
             {
                 ReleaseHidePoint(); _hideRetry = 0f; _repath = 0f;
@@ -522,9 +574,16 @@ namespace Podz
             switch (State)
             {
                 case "Покой":
-                    if (DetectsHidden()) StartFlee();
-                    else if (!Disguised && !HideWalk(dt, false)) Wander(wanderSpeed, dt);
-                    else if (Disguised) Face(_hideTarget.Marker.forward, dt, 180f);
+                    if (Disguised)
+                    {
+                        // A short confirmation window lets an attentive player finish a catch.
+                        // Ordinary non-disguised detection and spore damage stay unchanged.
+                        _revealTime = DetectsHidden() ? _revealTime + dt : 0f;
+                        if (_revealTime >= .28f) StartFlee();
+                        else Face(_hideTarget.Marker.forward, dt, 180f);
+                    }
+                    else if (Detects()) StartFlee();
+                    else if (!HideWalk(dt, false)) Wander(wanderSpeed, dt);
                     NoGlow();
                     break;
 

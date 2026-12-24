@@ -24,7 +24,7 @@ namespace Podz.EditorLab
         static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
         static VirtualVrInput input;
         static Coroutine routine;
-        static string output;
+        static string output,lockedView;
         static bool started,done,capturePass,ownsGod;
         static string captureErrors;
         static double deadline;
@@ -102,7 +102,7 @@ namespace Podz.EditorLab
             if(!SessionState.GetBool(K+"Pending",false))return;
             if(s==PlayModeStateChange.EnteredPlayMode)
             {
-                output=SessionState.GetString(K+"Out","");started=true;done=false;capturePass=false;ownsGod=false;captureErrors=null;routine=null;
+                output=SessionState.GetString(K+"Out","");started=true;done=false;capturePass=false;ownsGod=false;captureErrors=null;routine=null;lockedView=null;
                 deadline=Time.realtimeSinceStartupAsDouble+240;
                 try{
                     VerifyProfile();
@@ -174,11 +174,13 @@ namespace Podz.EditorLab
         static void RequireView()
         {
             var v=ReadView();
-            if(!v.StartsWith("GameViewCount=1;selectedSizeIndex=0;")||Screen.width!=1536||Screen.height!=720||P.Cam.pixelWidth!=1536||P.Cam.pixelHeight!=720||QualitySettings.GetQualityLevel()!=0||!v.Contains("renderScale=1;"))
+            if(!v.StartsWith("GameViewCount=1;selectedSizeIndex=0;") || Screen.width<1 || Screen.height<1 || !P.Cam || P.Cam.pixelWidth!=Screen.width || P.Cam.pixelHeight!=Screen.height || !v.Contains("renderScale=1;"))
                 throw new InvalidOperationException("Unchanged F1 Game View guard failed: "+v);
-            // Same verified view as previous baseline, state only, no setters.
             if(!v.Contains("zoom=(1.25")&&!v.Contains("zoom=1.25"))
                 throw new InvalidOperationException("GameView 1.3x (internal 1.25) not independently verified: "+v);
+            // Preserve the actual window size selected by the user, not an old benchmark's resolution.
+            if(lockedView==null)lockedView=v;
+            else if(!string.Equals(lockedView,v,StringComparison.Ordinal))throw new InvalidOperationException("Game View changed during capture: "+v);
         }
         static string VerifyRoomPrefabs()
         {

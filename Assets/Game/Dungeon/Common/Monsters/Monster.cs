@@ -75,6 +75,9 @@ namespace Podz
             }
             global::ModelPlaytestLink.TryInstall(this);
             _stateLabel = Prim.Text(transform, new Vector3(0, Height + 0.25f, 0), "", 0.06f, new Color(1, 1, 1, 0.8f));
+            // Monsters can start asleep outside the player's room. Never leave an
+            // empty active world label waiting for their first awake Update.
+            _stateLabel.gameObject.SetActive(false);
             _lastDisplayedState = ""; // The TextMesh above is initialized to the same empty text.
             Id = MonsterRegistry.Register(this);
             _cache = MonsterCache.Build(this, Id);
@@ -203,18 +206,28 @@ namespace Podz
 
         void Update()
         {
-            if (!_registered || Dead || P == null) return;
+            if (!_registered || Dead || P == null)
+            {
+                if (_stateLabel != null && _stateLabel.gameObject.activeSelf) _stateLabel.gameObject.SetActive(false);
+                return;
+            }
             // «сон» дальних монстров — экономия CPU на Quest
-            Asleep = DistToPlayer > (Kind == MonsterKind.Dragon ? 60f : 25f);
-            if (Asleep) { AttackGate.Release(this); return; }
-            float dt = DTime.Delta;
+            float playerDistance = DistToPlayer;
+            Asleep = playerDistance > (Kind == MonsterKind.Dragon ? 60f : 25f);
             if (_stateLabel != null)
             {
-                bool near = !Disguised && HintsToggle.On && DistToPlayer < 9f && !BestiaryCard.Open; // над карточкой бестиария подписи не видны
+                // Close-range gameplay assistance only; no stale labels on sleeping,
+                // disguised or distant monsters. Hide before the sleep early return.
+                bool near = !Asleep && playerDistance < 9f && !Disguised && HintsToggle.On && !BestiaryCard.Open;
                 if (_stateLabel.gameObject.activeSelf != near) _stateLabel.gameObject.SetActive(near);
-                if (_lastDisplayedState != State) { _stateLabel.text = State; _lastDisplayedState = State; }
-                Prim.FaceTo(_stateLabel.transform, P.HeadPos);
+                if (near)
+                {
+                    if (_lastDisplayedState != State) { _stateLabel.text = State; _lastDisplayedState = State; }
+                    Prim.FaceTo(_stateLabel.transform, P.HeadPos);
+                }
             }
+            if (Asleep) { AttackGate.Release(this); return; }
+            float dt = DTime.Delta;
             if (dt <= 0f || P.Health.IsDead) return;
             // Retry revives the player before the old boss is unloaded in the fade.
             if (Kind == MonsterKind.Dragon && Fader.I?.Busy == true) return;

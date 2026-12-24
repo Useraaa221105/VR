@@ -57,7 +57,6 @@ namespace Podz {
             L.TransitionForward=Vector3.back;L.TransitionEntrance=new Vector3(L.Rooms[7].center.x,origin.y,L.Rooms[7].max.z);
             for(int k=0;k<7;k++) L.RememberPassage(Links[k,0],Links[k,1]);
             if(SavedDungeonAssets.TryBuildFixed(SavedDungeonAssets.Active?.Caves,1,root,L,Links)) {
-                RootWaterTrail.Install(root,L);
                 return L;
             }
             for(int i=0;i<8;i++) {
@@ -67,7 +66,6 @@ namespace Podz {
             }
             for(int k=0;k<7;k++){int a=Links[k,0],b=Links[k,1];var delta=L.Rooms[b].center-L.Rooms[a].center;delta.y=0;var dir=delta.normalized;float ah=Mathf.Abs(dir.x)>.5f?L.Rooms[a].extents.x:L.Rooms[a].extents.z,bh=Mathf.Abs(dir.x)>.5f?L.Rooms[b].extents.x:L.Rooms[b].extents.z;var p=L.Rooms[a].center+dir*ah;p.y=origin.y;var q=L.Rooms[b].center-dir*bh;q.y=origin.y;Tunnel(root,p,q,k);}
             Physics.SyncTransforms();
-            RootWaterTrail.Install(root,L);
             return L;
         }
         static void Shell(Transform root,float width,float depth,List<Vector3> exits,int seed) {
@@ -131,7 +129,7 @@ namespace Podz {
             int mushrooms=type==2?12:4;for(int j=0;j<mushrooms;j++){float sx=j%2==0?-1:1;var p=new Vector3(sx*(size.x*.5f-1.7f),.02f,-size.y*.32f+(j/2)*.75f);DecorativeMushroom(t,p,type==2?1.45f+(j%4)*.4f:.25f+(j%3)*.12f,type==2?1.3f+(j%3)*.48f:.4f+(j%3)*.14f,j);}
             if(type==1){CavePrototype.Pool(t,new Vector3(-2.9f,.018f,.3f),1.65f,1.4f,2);CavePrototype.Pool(t,new Vector3(2.8f,.018f,-1.6f),1.4f,1.15f,7);}
             if(type==4){CavePrototype.Pool(t,new Vector3(0,.018f,0),size.x*.38f,size.y*.39f,8);for(int j=0;j<4;j++)CavePrototype.Boulder(t,new Vector3(j%2==0?-2.3f:2.3f,.09f,-2.4f+j*1.4f),new Vector3(.7f,.23f,.6f),30+j);}
-            if(type==3){for(int s=-1;s<=1;s+=2){var collision=Prim.Cube("RootCoverCollision",t,new Vector3(s*3.35f,.9f,.5f),new Vector3(3.0f,1.8f,.4f),Color.black);collision.GetComponent<Renderer>().enabled=false;for(int j=0;j<14;j++){var at=RoofPoint(t,new Vector3(s*(1.9f+j*.22f),3.7f,.5f));Roots(t,at,at.y-.04f,j+50);}} }
+            if(type==3){for(int s=-1;s<=1;s+=2){for(int j=0;j<14;j++){var at=RoofPoint(t,new Vector3(s*(1.9f+j*.22f),3.7f,.5f));Roots(t,at,at.y-.04f,j+50);}} }
             if(type==5)for(int j=0;j<12;j++)CavePrototype.Stalactite(t,RoofPoint(t,new Vector3(-3.5f+(j%4)*2.3f,4.0f+(j%3)*.15f,-2+(j/4)*1.9f)),.5f+(j%3)*.27f,j);
             if(type==6){var camp=new GameObject("AdventurerCamp").transform;camp.SetParent(t,false);camp.localPosition=new Vector3(-3,0,-2.5f);for(int s=-1;s<=1;s+=2){Prim.Cube("Bedroll",camp,new Vector3(s*.75f,.09f,0),new Vector3(.7f,.18f,1.5f),new Color(.32f,.28f,.20f),false);Prim.Cube("Pack",camp,new Vector3(s*1.2f,.18f,.9f),new Vector3(.35f,.36f,.27f),new Color(.25f,.2f,.12f),false);}for(int j=0;j<7;j++){float a=j*Mathf.PI*2/7;CavePrototype.Boulder(camp,new Vector3(Mathf.Cos(a)*.35f,.09f,Mathf.Sin(a)*.35f),new Vector3(.2f,.18f,.17f),j);}Prim.Glow(Prim.Sphere("SmallCampEmber",camp,new Vector3(0,.12f,0),new Vector3(.32f,.09f,.32f),new Color(.42f,.2f,.065f)),new Color(.18f,.08f,.02f));Prim.PointLight(camp,new Vector3(0,.5f,0),new Color(.85f,.58f,.35f),4,1.2f);}
         }

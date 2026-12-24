@@ -25,7 +25,12 @@ internal static class F1AuthoredMushroomGlades {
  internal static void Bake()=>Build(false);
  [MenuItem("Podz/F1/Recolor baked mushroom glades (geometry locked)")]
  internal static void RecolorBaked()=>Build(true);
- static void Build(bool recolorOnly) {
+ [MenuItem("Podz/F1/Resize baked mushroom glades (preserve anchors and assets)")]
+ internal static void ResizeBaked()=>Build(false,true);
+ static bool SameGeometry(Mesh a,Mesh b)=>a&&b&&a.vertexCount==b.vertexCount&&a.subMeshCount==b.subMeshCount&&a.indexFormat==b.indexFormat&&
+   a.vertices.SequenceEqual(b.vertices)&&a.normals.SequenceEqual(b.normals)&&a.uv.SequenceEqual(b.uv)&&
+   a.GetIndices(0).SequenceEqual(b.GetIndices(0))&&a.bounds.Equals(b.bounds);
+ static void Build(bool recolorOnly,bool resizeOnly=false) {
   var material=AssetDatabase.LoadAssetAtPath<Material>(Kit+"PassageArt.mat");
   var source=AssetDatabase.LoadAssetAtPath<GameObject>(Monster);
   if(!material||!source) throw new InvalidOperationException("Current approved source missing.");
@@ -51,7 +56,7 @@ internal static class F1AuthoredMushroomGlades {
     if(!art)throw new InvalidOperationException("Missing foliage "+key);
     under[key]=Parts(art,_=>true,_=>null);
    }
-  var baked=new Mesh[Profiles.Length];var cover=new Vector3[Profiles.Length];
+  var baked=new Mesh[Profiles.Length];var prior=resizeOnly?new Mesh[Profiles.Length]:null;var cover=new Vector3[Profiles.Length];
   try {
    // Validate every mesh before writing any serialized file.
    for(int k=0;k<Profiles.Length;k++) {
@@ -69,7 +74,7 @@ internal static class F1AuthoredMushroomGlades {
     int budget=k<2?3000:k==2?4500:k==3?5500:7000;
     for(int attempt=0;attempt<3;attempt++){
     foreach(var part in mushroom){part.cells=part.name=="DomedCap"?Mathf.Max(3,5-attempt):part.name=="PlumpPaleBody"?Mathf.Max(2,4-attempt):part.name=="CreamSpot"?1:Mathf.Max(2,3-attempt);}
-    var batch=new Batch();
+    var batch=new Batch();var previous=resizeOnly?new Batch():null;
     for(int i=0;i<p.count;i++){
      // Clear pocket for the saved body radius .25 m: reserve .33 m
      // around the foot marker and a forward 60-degree entrance.
@@ -84,11 +89,27 @@ internal static class F1AuthoredMushroomGlades {
      if(outer<inner)throw new InvalidOperationException("Insufficient pocket width "+Names[k]);
      float rad=Mathf.Lerp(inner,outer,.70f+.26f*((i+k)%3)/2f);
      Vector3 at=Quaternion.Euler(0,az,0)*Vector3.forward*rad;
-     float h=w*(.94f+.30f*((i+2*k)%4));
-     var scale=new Vector3(w/Mathf.Max(boxes.size.x,boxes.size.z),h/boxes.size.y,w/Mathf.Max(boxes.size.x,boxes.size.z));
-     var fix=Matrix4x4.TRS(at,Quaternion.Euler(0,az,0),scale)*Matrix4x4.Translate(-new Vector3(boxes.center.x,boxes.min.y,boxes.center.z));
-     if(rad-radBound<clear)throw new InvalidOperationException("Pocket obstructed by mushroom");
-     batch.Add(mushroom,fix,i==0?1f:.90f+.034f*((i+k)%6),darkYoung.Contains(i)?1+(i+k)%3:0);
+     // 475368c RHEnvironment.ReferenceGrotto.SpottedCap: .11-.24 m young,
+     // .19-.29 m mature, cap radius .41-.59 times height. Keep the approved
+     // live cap/spot silhouette but shrink around each existing rooted anchor.
+     // The old layout radii above deliberately remain unchanged.
+     float oldH=w*(.94f+.30f*((i+2*k)%4)), oldW=w;
+     bool dark=darkYoung.Contains(i);
+     float h=dark?Mathf.Min(oldH,.266f-.012f*((i+k)%3)):Mathf.Clamp(.025f+.54f*oldH,.11f,.29f);
+     h=Mathf.Min(h,oldH);
+     w=Mathf.Min(oldW,h*(dark?.83f:.86f+.075f*((i+k)%4)));
+     Matrix4x4 Place(float width,float height){
+      var scale=new Vector3(width/Mathf.Max(boxes.size.x,boxes.size.z),height/boxes.size.y,width/Mathf.Max(boxes.size.x,boxes.size.z));
+      return Matrix4x4.TRS(at,Quaternion.Euler(0,az,0),scale)*Matrix4x4.Translate(-new Vector3(boxes.center.x,boxes.min.y,boxes.center.z));
+     }
+     if(h<.1099f||h>.2901f||w>oldW||h>oldH||
+        rad-w*.707107f<clear||rad+w*.707107f>p.diameter*.5f)
+       throw new InvalidOperationException("Mushroom size or pocket footprint invalid: "+Names[k]+"/"+i);
+     float shade=i==0?1f:.90f+.034f*((i+k)%6);
+     int pigment=dark?1+(i+k)%3:0;
+     if(previous!=null)previous.Add(mushroom,Place(oldW,oldH),shade,pigment);
+     batch.Add(mushroom,Place(w,h),shade,pigment);
+     if(resizeOnly&&attempt==0)Debug.Log($"[Glade rooted scale] {Names[k]}/{i} {oldW:F3}x{oldH:F3} -> {w:F3}x{h:F3} m; anchor={at}; dark={dark}");
     }
     for(int i=0;i<3;i++){
      float az=56+62*i+5*k;
@@ -101,17 +122,57 @@ internal static class F1AuthoredMushroomGlades {
      float rad=p.diameter*.5f-radBound-.014f;
      if(rad-radBound<clear)throw new InvalidOperationException("Pocket obstructed by foliage");
      Vector3 at=Quaternion.Euler(0,az,0)*Vector3.forward*rad;
-     batch.Add(parts,Matrix4x4.TRS(at,Quaternion.Euler(0,az,0),Vector3.one*(footprint/Mathf.Max(.001f,largest)))*Matrix4x4.Translate(-new Vector3(bb.center.x,bb.min.y,bb.center.z)),1f);
+     var placed=Matrix4x4.TRS(at,Quaternion.Euler(0,az,0),Vector3.one*(footprint/Mathf.Max(.001f,largest)))*Matrix4x4.Translate(-new Vector3(bb.center.x,bb.min.y,bb.center.z));
+     batch.Add(parts,placed,1f);if(previous!=null)previous.Add(parts,placed,1f);
     }
     baked[k]=batch.Result("F1Glade_"+Names[k]);
     var bounds=baked[k].bounds;float width=Mathf.Max(bounds.size.x,bounds.size.z);
     // Do not rescale: doing so would shrink the verified central clearance.
     if(width<.7f || width>2.001f)throw new InvalidOperationException($"Reject {Names[k]}: width={width:F2}");
     int triangles=(int)baked[k].GetIndexCount(0)/3;
-    if(triangles<=budget){cover[k]=new Vector3(0f,.015f,0f);break;}
+    if(triangles<=budget){
+     cover[k]=new Vector3(0f,.015f,0f);
+     if(previous!=null)prior[k]=previous.Result(baked[k].name);
+     break;
+    }
     if(attempt==2)throw new InvalidOperationException($"Reject {Names[k]}: {triangles} tris > budget {budget} after reduction; no sphere fallback");
     UnityEngine.Object.DestroyImmediate(baked[k]);baked[k]=null;
     }
+   }
+   if(resizeOnly){
+    // Both old and new authoring must match exactly except position, normals,
+    // bounds. Verify every source prefab before touching any existing asset.
+    var old=new Mesh[Profiles.Length];var ids=new (string guid,long local)[Profiles.Length];
+    for(int k=0;k<Profiles.Length;k++){
+     var n=baked[k];var o=prior[k];
+     var m=AssetDatabase.LoadAssetAtPath<Mesh>(Out+n.name+".asset");old[k]=m;
+     var prefab=AssetDatabase.LoadAssetAtPath<GameObject>(Out+n.name+".prefab");
+     var marker=prefab?prefab.transform.Find("HidePoint"):null;
+     if(!m||!prefab||!marker||!marker.localPosition.Equals(cover[k])||
+        prefab.GetComponent<MeshFilter>()?.sharedMesh!=m||
+        prefab.GetComponent<MeshRenderer>()?.sharedMaterial!=material||
+        prefab.GetComponentsInChildren<Collider>(true).Length!=0||
+        !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(m,out string g,out long id)||
+        !(SameGeometry(m,o)||SameGeometry(m,n))||
+        m.vertexCount!=n.vertexCount||m.subMeshCount!=n.subMeshCount||m.indexFormat!=n.indexFormat||
+        !m.GetIndices(0).SequenceEqual(n.GetIndices(0))||
+        !m.uv.SequenceEqual(n.uv)||!m.colors32.SequenceEqual(n.colors32))
+      throw new InvalidOperationException("RESIZE BLOCKED: mesh/marker/topology or pigment mismatch "+n.name);
+     ids[k]=(g,id);
+     if(n.bounds.min.y<-.001f||n.bounds.max.y>Mathf.Max(.291f,o.bounds.max.y)||
+        n.bounds.min.x<o.bounds.min.x-.001f||n.bounds.max.x>o.bounds.max.x+.001f||
+        n.bounds.min.z<o.bounds.min.z-.001f||n.bounds.max.z>o.bounds.max.z+.001f)
+      throw new InvalidOperationException("RESIZE BLOCKED: expanded rooted footprint "+n.name);
+    }
+    for(int k=0;k<Profiles.Length;k++){
+     var m=old[k];var n=baked[k];
+     m.vertices=n.vertices;m.normals=n.normals;m.bounds=n.bounds;EditorUtility.SetDirty(m);
+     AssetDatabase.SaveAssetIfDirty(m);
+     if(!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(m,out string g,out long id)||ids[k].guid!=g||ids[k].local!=id)
+      throw new InvalidOperationException("RESIZE BLOCKED: changed local asset ID "+n.name);
+     Debug.Log($"[Glade resized in place] {m.name} vertices={m.vertexCount} tris={m.GetIndexCount(0)/3} old={prior[k].bounds.size} new={m.bounds.size} id={g}/{id}");
+    }
+    return;
    }
    if(recolorOnly){
     // Strict parity with the already tested serialized mesh; all 5 must pass before any edit.
@@ -145,7 +206,10 @@ internal static class F1AuthoredMushroomGlades {
     }finally{UnityEngine.Object.DestroyImmediate(go);}
    }
    AssetDatabase.SaveAssets();
-  }finally{foreach(var m in baked)if(m)UnityEngine.Object.DestroyImmediate(m);}
+  }finally{
+   foreach(var m in baked)if(m)UnityEngine.Object.DestroyImmediate(m);
+   if(prior!=null)foreach(var m in prior)if(m)UnityEngine.Object.DestroyImmediate(m);
+  }
  }
  static Part[] Parts(GameObject asset,Func<MeshFilter,bool> allowed,Func<MeshFilter,Color32?> tint){
   var list=new List<Part>();

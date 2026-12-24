@@ -55,16 +55,32 @@ namespace Podz
             for(int i=0;i<5;i++)Prim.Cube("Board",door._hinge,new Vector3(.21f+i*.42f,1.15f,-.09f),new Vector3(.025f,2.2f,.02f),new Color(.12f,.08f,.04f),false);
             door._handle=Pressable.Create("",door._hinge,new Vector3(1.85f,1.1f,-.14f),new Color(.7f,.55f,.2f),door.ToggleFromHandle,new Vector3(.12f,.12f,.1f));
             Pressable.Create("",door._hinge,new Vector3(1.85f,1.1f,.14f),new Color(.7f,.55f,.2f),door.ToggleFromHandle,new Vector3(.12f,.12f,.1f));
+            door.RefreshDisplayLabel();
             All.Add(door); return door;
         }
         void RefreshDisplayLabel()
         {
+            string destination=DungeonManager.FloorDisplayName(NextLevel);
+            var lintel=transform.Find("ArchTop");
             foreach(var text in GetComponentsInChildren<TextMesh>(true))
-                if((text.text ?? "").StartsWith("ГЛУБЖЕ",System.StringComparison.OrdinalIgnoreCase))
+            {
+                // The two unlabelled door handles retain their Pressable references,
+                // but an empty world TextMesh has no gameplay or visual function.
+                if(string.IsNullOrEmpty(text.text)) { text.gameObject.SetActive(false); continue; }
+                bool destinationTitle=text.transform.parent==transform &&
+                    (text.text.StartsWith("ГЛУБЖЕ",System.StringComparison.OrdinalIgnoreCase)||text.text==destination);
+                if(!destinationTitle)continue;
+                text.text=destination;
+                // Existing ArchTop is a 2.7 x .3 x .4m cube in all three saved
+                // variants and the procedural recipe. Place the lettering directly on
+                // its readable front face, not detached 15cm above the lintel.
+                if(lintel!=null)
                 {
-                    text.text = DungeonManager.FloorDisplayName(NextLevel);
-                    Prim.FitWidth(text, 2.45f);
+                    text.transform.position=lintel.TransformPoint(new Vector3(0,0,-.52f));
+                    text.transform.rotation=lintel.rotation;
                 }
+                Prim.FitWidth(text,2.35f);
+            }
         }
         public bool Toggle()
         {

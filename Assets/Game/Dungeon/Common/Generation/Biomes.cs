@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Podz
 {
-    /// <summary>Типы комнат по биомам (как в презентации): у каждого этажа 8 «именных» комнат, своя табличка, декор и любимый монстр.</summary>
+    /// <summary>Типы комнат по биомам (как в презентации): у каждого этажа 8 «именных» комнат, свой декор и любимый монстр.</summary>
     public static class RoomTypes
     {
         public static readonly string[][] Names =
@@ -42,13 +42,6 @@ namespace Podz
         public static void Build(Transform root, int level, int type, Vector3 c, Biome b, Vector3 roomSize)
         {
             string name = RoomTypes.Names[level][type];
-            // табличка на северной стене (левее проёма): читается, когда смотришь на север
-            var sign = new GameObject("Sign_" + name).transform;
-            sign.SetParent(root, true);
-            sign.position = c + new Vector3(-2.3f, 2.3f, roomSize.z * .5f - .3f);
-            Prim.Cube("Board", sign, new Vector3(0, 0, 0.03f), new Vector3(2.2f, 0.45f, 0.05f), new Color(0.35f, 0.22f, 0.12f), false);
-            Prim.Text(sign, Vector3.zero, name, 0.16f, new Color(1f, 0.9f, 0.6f));
-
             var t = new GameObject("Decor_" + name).transform;
             t.SetParent(root, true);
             t.position = c;

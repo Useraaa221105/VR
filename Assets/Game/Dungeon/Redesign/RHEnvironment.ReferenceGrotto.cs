@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Podz
@@ -491,6 +492,9 @@ namespace Podz
                 bool FernDetail(Vector3 at,float scale,int seed)
                 {
                     if(NearMouth(at,scale*.76f)||!Ground(at,false,out var baseAt))return false;
+#if UNITY_EDITOR
+                    var actualLeafTriangles=scale>=.58f&&F1PreparedRoomDecor.CaptureRequested?new List<Vector3>():null;
+#endif
                     int fronds=scale>.53f?6:5;int leaflets=scale>.53f?7:5;
                     for(int j=0;j<fronds;j++)
                     {
@@ -523,9 +527,20 @@ namespace Podz
                                 CaveTriangle(p,mid,r,Vector3.zero,Vector3.zero,Vector3.zero,dark,light,pigment);
                                 CaveTriangle(mid,q,tip,Vector3.zero,Vector3.zero,Vector3.zero,light,pigment,dark);
                                 CaveTriangle(mid,tip,r,Vector3.zero,Vector3.zero,Vector3.zero,light,dark,pigment);
+#if UNITY_EDITOR
+                                if(actualLeafTriangles!=null){
+                                    actualLeafTriangles.Add(p);actualLeafTriangles.Add(q);actualLeafTriangles.Add(mid);
+                                    actualLeafTriangles.Add(p);actualLeafTriangles.Add(mid);actualLeafTriangles.Add(r);
+                                    actualLeafTriangles.Add(mid);actualLeafTriangles.Add(q);actualLeafTriangles.Add(tip);
+                                    actualLeafTriangles.Add(mid);actualLeafTriangles.Add(tip);actualLeafTriangles.Add(r);
+                                }
+#endif
                             }
                         }
                     }
+#if UNITY_EDITOR
+                    if(actualLeafTriangles!=null)F1PreparedGlades.RecordFern(_world,baseAt,scale,seed,actualLeafTriangles);
+#endif
                     added++;return true;
                 }
 
@@ -734,39 +749,6 @@ namespace Podz
                         Stroke(new Vector2(s*.18f,.12f),new Vector2(s*.10f,.24f));
                         Stroke(new Vector2(s*.10f,.24f),new Vector2(0,.17f));
                     }
-                }
-
-                void StoneCist(Vector3 at,float length,float depth,float floor,float faceSign)
-                {
-                    const float stoneRole=.1305f;
-                    float y=floor;
-                    var lid=new Color(.92f,.85f,.74f);
-                    var body=new Color(.75f,.71f,.64f);
-                    var baseStone=new Color(.64f,.61f,.55f);
-                    // Continuous coffin set into existing solid cover: geometric recessed seams
-                    // and a sloping seal, not a noisy wall photo over disconnected stones.
-                    BevelBox(new Vector3(at.x,y+.085f,at.z),new Vector3(length+.12f,.17f,depth+.025f),.025f,0,baseStone,stoneRole);
-                    BevelBox(new Vector3(at.x,y+.40f,at.z),new Vector3(length,.48f,depth-.025f),.029f,0,body,stoneRole);
-                    BevelBox(new Vector3(at.x,y+.655f,at.z),new Vector3(length*.96f,.028f,depth-.03f),.010f,0,baseStone*.76f,stoneRole);
-                    BevelBox(new Vector3(at.x,y+.715f,at.z),new Vector3(length+.095f,.092f,depth+.04f),.019f,0,lid,stoneRole);
-                    float l=length*.495f,d=depth*.50f;
-                    var bottom=new Vector3(at.x,y+.75f,at.z);
-                    var top=bottom+Vector3.up*.132f;
-                    var a=bottom+new Vector3(-l,0f,-d);var b=bottom+new Vector3(l,0f,-d);
-                    var c=bottom+new Vector3(l,0f,d);var e=bottom+new Vector3(-l,0f,d);
-                    var ridgeA=top+Vector3.left*(l-.075f);var ridgeB=top+Vector3.right*(l-.075f);
-                    CaveWater(a,ridgeA,ridgeB,b,lid,stoneRole);
-                    CaveWater(e,c,ridgeB,ridgeA,lid*.92f,stoneRole);
-                    var endTint=body;endTint.a=stoneRole;
-                    CaveTriangle(a,e,ridgeA,Vector3.zero,Vector3.zero,Vector3.zero,endTint,endTint,endTint);
-                    CaveTriangle(b,ridgeB,c,Vector3.zero,Vector3.zero,Vector3.zero,endTint,endTint,endTint);
-                    // Carved family plaque inset on face.
-                    var front=new Vector3(at.x,y+.41f,at.z+faceSign*(depth*.5f+.009f));
-                    BevelBox(front,new Vector3(length*.49f,.30f,.038f),.012f,0,baseStone,stoneRole);
-                    GraveMark(front+Vector3.forward*(faceSign*.022f),Vector3.forward*faceSign,.48f,new Color(.19f,.15f,.105f));
-                    OldCandle(new Vector3(at.x-length*.36f,y+.765f,at.z+faceSign*(depth*.43f)),.089f,false);
-                    OldCandle(new Vector3(at.x-length*.29f,y+.765f,at.z+faceSign*(depth*.43f)),.065f,false);
-                    added++;
                 }
 
                 void SupplyCrate(Vector3 at,float width,float depth)
@@ -1596,13 +1578,65 @@ namespace Podz
                             }
                         }
 
-                        // Amber cages on low ledges, attached only to actual sampled visible tops.
+                        // A single triangle centroid is insufficient for a lantern foot. Require
+                        // actual visible stone under the centre and all four contact corners.
+                        // This runs only during isolated room-prefab authoring, not per frame.
+                        bool TryLanternSeat(Vector3 p,out Vector3 seat)
+                        {
+                            seat=p;
+                            const float corner=.09f, tolerance=.065f;
+                            Vector2[] contact={new(0,0),new(-corner,-corner),new(-corner,corner),
+                                new(corner,-corner),new(corner,corner)};
+                            float[] surface=new float[contact.Length];
+                            for(int i=0;i<surface.Length;i++)surface[i]=float.NegativeInfinity;
+                            for(int j=0;j+2<tri.Length;j+=3)
+                            {
+                                float inkRole=vertexInk.Length>tri[j]?vertexInk[tri[j]].a:0f;
+                                if((inkRole>.1355f&&inkRole<.1395f)||inkRole>.30f)continue;
+                                var a=mat.MultiplyPoint3x4(v[tri[j]]);
+                                var b=mat.MultiplyPoint3x4(v[tri[j+1]]);
+                                var c=mat.MultiplyPoint3x4(v[tri[j+2]]);
+                                if(Mathf.Max(a.y,Mathf.Max(b.y,c.y))<p.y-tolerance ||
+                                    Mathf.Min(a.y,Mathf.Min(b.y,c.y))>p.y+tolerance ||
+                                    Mathf.Max(a.x,Mathf.Max(b.x,c.x))<p.x-corner ||
+                                    Mathf.Min(a.x,Mathf.Min(b.x,c.x))>p.x+corner ||
+                                    Mathf.Max(a.z,Mathf.Max(b.z,c.z))<p.z-corner ||
+                                    Mathf.Min(a.z,Mathf.Min(b.z,c.z))>p.z+corner)continue;
+                                var n=Vector3.Cross(b-a,c-a);
+                                if(n.sqrMagnitude<1e-10f||n.normalized.y<.55f)continue;
+                                float denominator=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);
+                                if(Mathf.Abs(denominator)<1e-8f)continue;
+                                for(int i=0;i<contact.Length;i++)
+                                {
+                                    float x=p.x+contact[i].x,z=p.z+contact[i].y;
+                                    float u=((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/denominator;
+                                    float w=((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/denominator;
+                                    float k=1f-u-w;
+                                    if(u<-.00001f||w<-.00001f||k<-.00001f)continue;
+                                    float y=u*a.y+w*b.y+k*c.y;
+                                    if(Mathf.Abs(y-p.y)<=tolerance)surface[i]=Mathf.Max(surface[i],y);
+                                }
+                            }
+                            float low=float.PositiveInfinity,high=float.NegativeInfinity;
+                            foreach(float y in surface)
+                            {
+                                if(float.IsNegativeInfinity(y))return false;
+                                low=Mathf.Min(low,y);high=Mathf.Max(high,y);
+                            }
+                            if(high-low>.04f)return false;
+                            // Base bottom = baseAt.y + .035 - .075/2, embedded by 7.5 mm
+                            // in the lowest contacted surface instead of floating above it.
+                            seat.y=low-.005f;
+                            return true;
+                        }
+
+                        // Amber cages only on broad, actually supported visible ledges.
                         int goal=index==0?4:index==7?3:index==6?3:2;
                         foreach(var p in anchors)
                         {
                             if(lamps>=goal)break;
                             if(p.y>.1f+1.25f||p.y<.88f)continue;
-                            var baseAt=p+Vector3.up*.017f;
+                            if(!TryLanternSeat(p,out var baseAt))continue;
                             var brass=new Color(.26f,.16f,.055f);
                             BevelBox(baseAt+Vector3.up*.035f,new Vector3(.23f,.075f,.23f),.015f,0,brass,role);
                             BevelBox(baseAt+Vector3.up*.30f,new Vector3(.21f,.065f,.21f),.016f,0,brass,role);
@@ -1791,48 +1825,6 @@ namespace Podz
                         foreach(var r in frame){view.Hidden.Remove(r);r.enabled=false;}
                         view.Meshes.Add(mesh);view.Triangles+=merged.V.Count/3;added++;
                         Debug.Log($"[F1 existing well art] twelve original stone colliders retained; render-only combined mesh {merged.V.Count/3} triangles; original HealPickup lifetime.");
-                    }
-                }
-
-
-                void BurialPanels(Bounds room)
-                {
-                    // The two thick root-cover colliders already delimit the hunt route. Attach thin
-                    // weathered memorial masonry to the solid faces, never place a walk-through tomb.
-                    foreach(var box in _world.GetComponentsInChildren<BoxCollider>(false))
-                    {
-                        if(box==null || !box.enabled || box.name!="RootCoverCollision")continue;
-                        var c=_world.InverseTransformPoint(box.bounds.center);
-                        if(!room.Contains(new Vector3(c.x,room.center.y,c.z)))continue;
-                        var e=box.bounds.extents;
-                        float sign=room.center.z<c.z?-1f:1f;
-                        var face=c+Vector3.forward*(sign*(e.z+.045f));
-                        float depth=Mathf.Min(e.z*1.88f,.40f);
-                        StoneCist(new Vector3(c.x,c.y-e.y,face.z-sign*depth*.5f),Mathf.Min(2.40f,e.x*1.60f),depth,c.y-e.y,sign);
-                        float bottom=c.y-e.y+.975f, height=Mathf.Min(.73f,e.y*.87f);
-                        for(int j=0;j<2;j++)
-                        {
-                            float x=(j==0?-1:1)*e.x*.46f;
-                            var p=new Vector3(face.x+x,bottom,face.z);
-                            float width=Mathf.Min(.64f,e.x*.47f);
-                            Prop("wall_cracked",p,new Vector3(width,height,.10f),sign<0?180:0,masonry*.91f,.1305f);
-                            // Worn three-petal family of grave symbols inset above the old base.
-                            var crest=p+Vector3.up*(height*.64f)+Vector3.forward*(sign*.057f);
-                            var tint=new Color(.33f,.27f,.17f);
-                            void Mark(Vector2 a,Vector2 b)
-                            {
-                                var axis=(b-a).normalized;var side=new Vector2(-axis.y,axis.x)*.012f;
-                                Vector3 Q(Vector2 q)=>crest+new Vector3(q.x,q.y,0);
-                                var w=Q(a-side);var x0=Q(a+side);var y=Q(b+side);var z=Q(b-side);
-                                if(sign>0)CaveWater(w,z,y,x0,tint,RuinGarden);
-                                else CaveWater(w,x0,y,z,tint,RuinGarden);
-                            }
-                            Mark(new Vector2(0,-.17f),new Vector2(0,.15f));
-                            Mark(new Vector2(0,.015f),new Vector2(-.105f,.105f));
-                            Mark(new Vector2(0,.015f),new Vector2(.105f,.105f));
-                            Mark(new Vector2(-.105f,.105f),new Vector2(-.138f,.165f));
-                            Mark(new Vector2(.105f,.105f),new Vector2(.138f,.165f));
-                        }
                     }
                 }
 
@@ -2189,6 +2181,9 @@ namespace Podz
                 bool captureRooms = F1PreparedRoomDecor.CaptureRequested;
                 var preparedKey = F1RoomDecorLayoutKey(layout);
                 if (captureRooms) BeginCaptureF1RoomDecor(preparedKey);
+#if UNITY_EDITOR
+                if(captureRooms)F1PreparedGlades.BeginFernCapture(_world);
+#endif
                 bool mountedRooms = !captureRooms && TryMountF1RoomDecor(view, preparedKey);
                 if (!captureRooms && !mountedRooms)
                     Debug.LogError("[Prepared F1 room decor] Missing or stale assets; no random runtime decor fallback. Preserve gameplay/architecture.");
@@ -2257,7 +2252,6 @@ namespace Podz
                                 break;
                             case 3: // root gallery/necropolis: old masonry reused against physical cover
                                 Patch(-.80f,-.67f,.42f,14); Patch(.77f,.71f,.38f,31);
-                                BurialPanels(room);
                                 RootPatch(P(-.84f,-.39f),Vector3.back,17);
                                 RootPatch(P(.83f,.42f),Vector3.forward,43);
                                 break;

@@ -25,8 +25,47 @@ namespace Podz
             }
         }
 
-        public static Portal Create(Transform parent, Vector3 worldPos, string label, Color color, Action onUse, Func<bool> canUse = null)
+        static string RingDestination(string label)
         {
+            switch(label)
+            {
+                case "На −1": return "UpperCaves";
+                case "На −2": return "Ruins";
+                case "На −3": return "Fortress";
+                case "На −4":
+                case "В логово": return "Lair";
+                case "В таверну":
+                case "Домой": return "Tavern";
+                case "Дальше": return "Results";
+                default: return null;
+            }
+        }
+
+        // Local -Z is the intended reading side. Explicit approach orientation is
+        // assigned by DungeonManager, never changed per-frame or towards the HMD.
+        bool _floorInscription;
+
+        public static Portal Create(Transform parent, Vector3 worldPos, string label, Color color, Action onUse, Func<bool> canUse = null, Quaternion? readingRotation = null)
+        {
+            var destination = RingDestination(label);
+            int floor = Mathf.Clamp(DungeonManager.I != null ? DungeonManager.I.Level : 1, 1, 4);
+            var art = destination != null && onUse != null
+                ? Resources.Load<GameObject>($"Locations/PortalRings/{floor}_{destination}") : null;
+            if (art != null)
+            {
+                // Visual-only prefab; the same original Portal component owns the
+                // activation radius, dwell, gate, and callback. No new trigger/collider.
+                var root = new GameObject("Portal_" + label);
+                root.transform.SetParent(parent, true);
+                root.transform.SetPositionAndRotation(worldPos, readingRotation ?? Quaternion.identity);
+                var portal = root.AddComponent<Portal>();
+                portal.Label = label; portal.OnUse = onUse; portal.CanUse = canUse; portal._floorInscription = true;
+                var visual = Instantiate(art, root.transform, false);
+                visual.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                return portal;
+            }
+            if (destination != null && onUse != null)
+                Debug.LogWarning("[Portal] Каменный префаб не найден: " + floor + "_" + destination + "; используется совместимый резервный портал.");
             var assets = SavedDungeonAssets.Active;
             var recipe = label == "В таверну" || label == "Домой" ? assets?.ReturnPortal : assets?.DescentPortal;
             if (recipe != null && recipe.LastPrefab != null && recipe.LastPrefab.GetComponentInChildren<Portal>() != null)
@@ -83,7 +122,7 @@ namespace Podz
 
         // надпись поворачиваем в LateUpdate — после всех перемещений игрока за кадр
         // (и после телепорта), поэтому она читается с любой стороны и никогда не бывает зеркальной
-        void LateUpdate() => FaceNow();
+        void LateUpdate() { if (!_floorInscription) FaceNow(); }
 
         public void FaceNow()
         {
@@ -95,7 +134,13 @@ namespace Podz
         {
             get
             {
-                if (_text == null || PlayerRig.I == null) return 0f;
+                if (PlayerRig.I == null) return 0f;
+                if (_floorInscription)
+                {
+                    var toward = PlayerRig.I.HeadPos - transform.position; toward.y = 0;
+                    return Vector3.Dot(toward.normalized, -transform.forward);
+                }
+                if (_text == null) return 0f;
                 var d = _text.transform.position - PlayerRig.I.HeadPos; d.y = 0;
                 var f = _text.transform.forward; f.y = 0;
                 return Vector3.Dot(d.normalized, f.normalized);
@@ -109,3 +154,5 @@ namespace Podz
         void OnDestroy() { OnUse = null; CanUse = null; }
     }
 }
+
+
