@@ -21,6 +21,7 @@ namespace Podz
     {
         static readonly SpiceShaker[] jars = new SpiceShaker[4];
         static Material glass;
+        static bool warnedMissingGlass;
         const float Reach = .31f, Pour = .28f, Return = .29f;
         const float Gravity = 9.81f, Speed = .32f;
         public Spice Kind { get; private set; }
@@ -73,14 +74,31 @@ namespace Podz
             var prefab = Resources.Load<GameObject>("PodzKitchenArt/Spice" + kind);
             var model = Instantiate(prefab, parent, false);
             KitchenArt.PrepareModel(model);
-            if (!glass) glass = new Material(Resources.Load<Shader>("PodzKitchenArt/SpiceGlass"));
+            if (!glass)
+            {
+                var shader = Resources.Load<Shader>("PodzKitchenArt/SpiceGlass");
+                if (!shader || !shader.isSupported)
+                    shader = Shader.Find("Podz/Tavern/SpiceGlass");
+                if (shader && shader.isSupported)
+                    glass = new Material(shader);
+                else if (!warnedMissingGlass)
+                {
+                    warnedMissingGlass = true;
+                    Debug.LogWarning("SpiceGlass shader unavailable; spice jars remain usable without their glass shell.");
+                }
+            }
             // Individual draw properties also keep the moving opaque meshes in sync with
             // the transparent glass on cameras using the GPU resident drawer.
             var props = new MaterialPropertyBlock();
             foreach (var r in model.GetComponentsInChildren<MeshRenderer>())
             {
                 r.shadowCastingMode = ShadowCastingMode.Off;
-                if (r.name.EndsWith("Glass")) { r.sharedMaterial = glass; continue; }
+                if (r.name.EndsWith("Glass"))
+                {
+                    if (glass) r.sharedMaterial = glass;
+                    else r.enabled = false;
+                    continue;
+                }
                 bool grains = r.name.EndsWith("Contents");
                 var slots = r.sharedMaterials;
                 for (int i = 0; i < slots.Length; i++)
