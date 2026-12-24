@@ -81,7 +81,7 @@ namespace Podz
             paths.Add(sourcePath);
             foreach (string file in new[] { "RHEnvironment.cs", "RHEnvironment.AuthoredProps.cs",
                 "RHEnvironment.F1ExteriorIntegration.cs", "RHEnvironment.PreparedAtlasProps.cs",
-                "PreparedAtlasProps.cs" })
+                "PreparedAtlasProps.cs", "PreparedMeshExactStorage.cs" })
                 paths.Add("Assets/Game/Dungeon/Redesign/" + file);
             using var buffer = new System.IO.MemoryStream();
             using var writer = new System.IO.BinaryWriter(buffer);
@@ -115,6 +115,30 @@ namespace Podz
             rendererCount = renders;
             sourceDependencyHash = dependencyHash;
         }
+
+        // Migration-only metadata check; unlike Matches, source fingerprint may be stale
+        // because the editor baker was intentionally changed. Full independently regenerated
+        // mesh records/hierarchy/materials must be checked by the caller before refreshing it.
+        internal bool SameMetadataForExactMigration(PreparedAtlasProps rebuilt)
+        {
+            return rebuilt != null && revision == BakeRevision && rebuilt.revision == revision &&
+                source == rebuilt.source && source != null && layoutKey == rebuilt.layoutKey &&
+                protectedExterior == rebuilt.protectedExterior && atlasMaterial == rebuilt.atlasMaterial &&
+                sourceCount == rebuilt.sourceCount && triangleCount == rebuilt.triangleCount &&
+                rendererCount == rebuilt.rendererCount && !string.IsNullOrEmpty(sourceDependencyHash) &&
+                !string.IsNullOrEmpty(rebuilt.sourceDependencyHash);
+        }
+
+        internal void RefreshVerifiedFingerprint(string expectedOld, string verifiedNew)
+        {
+            if (sourceDependencyHash != expectedOld || string.IsNullOrEmpty(verifiedNew))
+                throw new InvalidOperationException("Prepared atlas migration fingerprint changed unexpectedly.");
+            sourceDependencyHash = verifiedNew;
+        }
+
+        [UnityEditor.MenuItem("Podz/Environment/Compact prepared fixed-floor atlas meshes exactly")]
+        public static void CompactExistingAll() => RHEnvironment.Backdrop.CompactExistingPreparedAtlasStorage();
+
 
         [UnityEditor.MenuItem("Podz/Environment/Bake prepared fixed-floor atlas props")]
         public static void BakeAll() => RHEnvironment.Backdrop.BakePreparedAtlasProps();

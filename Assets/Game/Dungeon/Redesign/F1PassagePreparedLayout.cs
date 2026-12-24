@@ -205,7 +205,7 @@ namespace Podz
             {
                 mesh.CombineMeshes(ci,true,true,false);
                 if(mesh.subMeshCount!=1||Tris(mesh,0)!=s.Opaque)throw new InvalidOperationException("Opaque triangle count.");
-                return mesh;
+                return PreparedMeshExactStorage.CompactAndDestroyTransient(mesh);
             }
             catch{Object.DestroyImmediate(mesh);throw;}
         }
@@ -424,6 +424,64 @@ namespace Podz
             catch{if(created)AssetDatabase.DeleteAsset(OutDir);throw;}
             finally{EditorSceneManager.ClosePreviewScene(scene);}
         }
+        [MenuItem("Podz/Environment/Compact prepared F1 opaque meshes exactly")]
+        public static void CompactExistingOpaque()
+        {
+            PreparedMeshExactStorage.EditOnly();
+            var art=AssetDatabase.LoadAssetAtPath<Material>(Dir+"/PassageArt.mat");
+            var pane=AssetDatabase.LoadAssetAtPath<Material>(Dir+"/PassageGlass.mat");
+            var bank=new HashSet<Mesh>();
+            foreach(var asset in AssetDatabase.LoadAllAssetsAtPath(BankPath))if(asset is Mesh m)bank.Add(m);
+            if(bank.Count!=14)throw new InvalidOperationException("Unexpected prepared F1 bank");
+            var used=new HashSet<Mesh>();var originals=new HashSet<Mesh>();
+            var plans=new List<PreparedMeshExactStorage.Replacement>();
+            try
+            {
+                foreach(var key in Keys())
+                {
+                    var s=Inspect(key,art,pane);var root=AssetDatabase.LoadAssetAtPath<GameObject>(OutputPath(key));
+                    if(root==null||!root.TryGetComponent<F1PassagePreparedLayout>(out var data)||!data.Valid(key,art,pane)||
+                       data.sourceHash!=SourceHash(key)||data.glass.Length!=s.Lamps.Count||
+                       data.opaqueTriangles!=s.Opaque||data.allTriangles!=s.Opaque+s.Glass)
+                        throw new InvalidOperationException("Prepared F1 source fingerprint/markers stale "+key);
+                    Mesh old=data.opaque.GetComponent<MeshFilter>().sharedMesh;
+                    if(!bank.Contains(old)||!originals.Add(old)||!used.Add(old))throw new InvalidOperationException("Opaque mesh ownership "+key);
+                    VerifyOpaque(s,old);
+                    for(int i=0;i<data.glass.Length;i++)
+                    {
+                        var src=s.Lamps[i];var r=data.glass[i];var gm=r.GetComponent<MeshFilter>().sharedMesh;
+                        if(!bank.Contains(gm)||originals.Contains(gm))throw new InvalidOperationException("Glass ownership "+key);
+                        used.Add(gm);VerifyGlass(src.sharedMesh,gm);
+                        if(!SameGlassState(r,src.GetComponent<MeshRenderer>())||r.name!=src.name||!r.transform.localPosition.Equals(src.transform.localPosition)||
+                           !r.transform.localRotation.Equals(src.transform.localRotation)||!r.transform.localScale.Equals(src.transform.localScale))
+                            throw new InvalidOperationException("Glass anchor mismatch "+key);
+                    }
+                    Mesh replacement=null, rebake=null;
+                    try
+                    {
+                        replacement=PreparedMeshExactStorage.OptimizeCopy(old);
+                        rebake=MakeOpaque(s);
+                        // Independently regenerate the authored parts with the updated bake;
+                        // require the same canonical storage, not merely tolerance of the shader fields.
+                        PreparedMeshExactStorage.CompareStorage(PreparedMeshExactStorage.Read(replacement),PreparedMeshExactStorage.Read(rebake));
+                        VerifyOpaque(s,replacement);
+                        plans.Add(PreparedMeshExactStorage.Prepare(old,replacement));replacement=null;
+                    }
+                    finally
+                    {
+                        if(replacement!=null)Object.DestroyImmediate(replacement);
+                        if(rebake!=null)Object.DestroyImmediate(rebake);
+                    }
+                }
+                if(originals.Count!=11||!bank.SetEquals(used)||plans.Count!=11)
+                    throw new InvalidOperationException("Unexpected prepared mesh ownership.");
+                PreparedMeshExactStorage.ApplyPrepared(plans);
+                Verify();
+            }
+            finally { PreparedMeshExactStorage.DisposeReplacements(plans); }
+        }
+
+
         [MenuItem("Podz/Environment/Verify prepared F1 passage variants")]
         public static void Verify()
         {
@@ -441,6 +499,7 @@ namespace Podz
                 var mesh=data.opaque.GetComponent<MeshFilter>().sharedMesh;
                 if(!bank.Contains(mesh)||!used.Add(mesh))throw new InvalidOperationException("Opaque bank.");
                 VerifyOpaque(s,mesh);
+                PreparedMeshExactStorage.AssertCanonical(mesh);
                 for(int i=0;i<data.glass.Length;i++)
                 {
                     var src=s.Lamps[i];var r=data.glass[i];var gm=r.GetComponent<MeshFilter>().sharedMesh;

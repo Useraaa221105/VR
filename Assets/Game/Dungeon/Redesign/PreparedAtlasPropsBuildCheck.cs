@@ -34,6 +34,12 @@ namespace Podz
                 throw new BuildFailedException("Prepared AtlasProps are stale or invalid: " + path +
                     ". Review and regenerate this derived prefab, or remove only its generated derivative " +
                     "after checking references to restore the original runtime fallback.");
+            foreach(var filter in candidate.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var material=filter.GetComponent<MeshRenderer>().sharedMaterial;
+                if(material!=null&&material.shader!=null&&material.shader.name=="Podz/Redesign Atmosphere")
+                    PreparedMeshExactStorage.AssertCanonical(filter.sharedMesh);
+            }
         }
     }
 }

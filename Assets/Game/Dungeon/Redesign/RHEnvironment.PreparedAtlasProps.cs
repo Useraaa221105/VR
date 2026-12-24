@@ -131,15 +131,174 @@ namespace Podz
                 UnityEditor.AssetDatabase.SaveAssets();
             }
 
+
+            sealed class AtlasMarkerMigration
+            {
+                internal GameObject Root;
+                internal PreparedAtlasProps Marker;
+                internal string Path, BeforeHash, AfterHash, Guid;
+                internal long RootId, MarkerId;
+            }
+
+            static void MigrationCheck(bool ok,string label)
+            {
+                if(!ok)throw new InvalidOperationException("[Prepared atlas exact migration] "+label);
+            }
+
+            static string MigrationTransformPath(Transform t,Transform root)
+            {
+                var parts=new Stack<string>();
+                while(t!=root)
+                {
+                    MigrationCheck(t!=null,"foreign transform");
+                    parts.Push(t.GetSiblingIndex()+":"+t.name);
+                    t=t.parent;
+                }
+                return string.Join("/",parts);
+            }
+
+            // Called only after the authoritative authoring prefab has independently been rebuilt,
+            // using the exact same Append algorithm and the new deterministic storage representation.
+            static void StageAtlasExactMigration(GameObject rebuilt,string prefabPath,string bankPath,
+                List<PreparedMeshExactStorage.Replacement> plans,List<AtlasMarkerMigration> markers)
+            {
+                var existing=UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                MigrationCheck(existing!=null&&existing.name==rebuilt.name,"missing prefab "+prefabPath);
+                var marker=existing.GetComponent<PreparedAtlasProps>();
+                var fresh=rebuilt.GetComponent<PreparedAtlasProps>();
+                MigrationCheck(marker!=null&&marker.SameMetadataForExactMigration(fresh),"marker metadata "+prefabPath);
+                var oldTransforms=existing.GetComponentsInChildren<Transform>(true);
+                var newTransforms=rebuilt.GetComponentsInChildren<Transform>(true);
+                MigrationCheck(oldTransforms.Length==newTransforms.Length&&existing.GetComponentsInChildren<Collider>(true).Length==0&&
+                    existing.GetComponentsInChildren<Behaviour>(true).Length==1,"static hierarchy "+prefabPath);
+                for(int i=0;i<oldTransforms.Length;i++)
+                {
+                    var a=oldTransforms[i];var b=newTransforms[i];
+                    MigrationCheck(MigrationTransformPath(a,existing.transform)==MigrationTransformPath(b,rebuilt.transform)&&
+                        a.localPosition.Equals(b.localPosition)&&a.localRotation.Equals(b.localRotation)&&a.localScale.Equals(b.localScale)&&
+                        a.gameObject.activeSelf==b.gameObject.activeSelf&&a.gameObject.layer==b.gameObject.layer,
+                        "hierarchy/transform "+prefabPath);
+                }
+                var bank=new HashSet<Mesh>();
+                foreach(var item in UnityEditor.AssetDatabase.LoadAllAssetsAtPath(bankPath))if(item is Mesh m)bank.Add(m);
+                var used=new HashSet<Mesh>();
+                var oldFilters=existing.GetComponentsInChildren<MeshFilter>(true);
+                var newFilters=rebuilt.GetComponentsInChildren<MeshFilter>(true);
+                MigrationCheck(oldFilters.Length==newFilters.Length&&oldFilters.Length==bank.Count&&
+                    existing.GetComponentsInChildren<MeshRenderer>(true).Length==oldFilters.Length,"filter/mesh counts "+prefabPath);
+                for(int i=0;i<oldFilters.Length;i++)
+                {
+                    var a=oldFilters[i];var b=newFilters[i];
+                    var ra=a.GetComponent<MeshRenderer>();var rb=b.GetComponent<MeshRenderer>();
+                    MigrationCheck(MigrationTransformPath(a.transform,existing.transform)==MigrationTransformPath(b.transform,rebuilt.transform)&&
+                        ra!=null&&rb!=null&&ra.enabled==rb.enabled&&ra.sharedMaterials.Length==1&&rb.sharedMaterials.Length==1&&
+                        ra.sharedMaterial==rb.sharedMaterial&&ra.sharedMaterial!=null&&ra.sharedMaterial.shader!=null&&
+                        ra.sharedMaterial.shader.name=="Podz/Redesign Atmosphere"&&
+                        ra.shadowCastingMode==rb.shadowCastingMode&&ra.receiveShadows==rb.receiveShadows&&
+                        ra.lightProbeUsage==rb.lightProbeUsage&&ra.reflectionProbeUsage==rb.reflectionProbeUsage&&
+                        ra.motionVectorGenerationMode==rb.motionVectorGenerationMode&&ra.renderingLayerMask==rb.renderingLayerMask&&
+                        ra.rendererPriority==rb.rendererPriority&&ra.sortingLayerID==rb.sortingLayerID&&ra.sortingOrder==rb.sortingOrder&&
+                        ra.allowOcclusionWhenDynamic==rb.allowOcclusionWhenDynamic&&ra.probeAnchor==rb.probeAnchor&&
+                        ra.lightProbeProxyVolumeOverride==rb.lightProbeProxyVolumeOverride,
+                        "renderer/material/transform "+prefabPath);
+                    var ma=a.sharedMesh;var mb=b.sharedMesh;
+                    MigrationCheck(ma!=null&&mb!=null&&ma.name==mb.name&&bank.Contains(ma)&&used.Add(ma)&&
+                        UnityEditor.AssetDatabase.GetAssetPath(ma)==bankPath,"mesh bank ownership "+prefabPath);
+                    Mesh compact=null;
+                    try
+                    {
+                        compact=PreparedMeshExactStorage.OptimizeCopy(ma);
+                        // Stronger than a count/hash: each vertex record and its original triangle order,
+                        // source mesh channels and bounds, deterministic canonical buffer match.
+                        PreparedMeshExactStorage.CompareStorage(PreparedMeshExactStorage.Read(compact),PreparedMeshExactStorage.Read(mb));
+                        plans.Add(PreparedMeshExactStorage.Prepare(ma,compact));compact=null;
+                    }
+                    finally{if(compact!=null)UnityEngine.Object.DestroyImmediate(compact);}
+                }
+                MigrationCheck(bank.SetEquals(used),"orphans "+prefabPath);
+                MigrationCheck(UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(existing,out string guid,out long rootId)&&rootId!=0,"prefab local ID "+prefabPath);
+                MigrationCheck(UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(marker,out string mguid,out long markerId)&&markerId!=0&&mguid==guid,
+                    "marker local ID "+prefabPath);
+                markers.Add(new AtlasMarkerMigration{Root=existing,Marker=marker,Path=prefabPath,
+                    Guid=guid,RootId=rootId,MarkerId=markerId,BeforeHash=marker.SourceDependencyHash,AfterHash=fresh.SourceDependencyHash});
+            }
+
+            static void SaveVerifiedMarkers(List<AtlasMarkerMigration> markers)
+            {
+                var changed = new List<AtlasMarkerMigration>();
+                try
+                {
+                    foreach(var p in markers)
+                    {
+                        var currentSourcePath=UnityEditor.AssetDatabase.GetAssetPath(p.Marker.Source.gameObject);
+                        MigrationCheck(PreparedAtlasProps.SourceFingerprint(currentSourcePath)==p.AfterHash,"source changed during migration "+p.Path);
+                        p.Marker.RefreshVerifiedFingerprint(p.BeforeHash,p.AfterHash);changed.Add(p);
+                        UnityEditor.EditorUtility.SetDirty(p.Marker);
+                        MigrationCheck(UnityEditor.PrefabUtility.SavePrefabAsset(p.Root)!=null,"save existing prefab "+p.Path);
+                        p.Root=UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(p.Path);
+                        p.Marker=p.Root.GetComponent<PreparedAtlasProps>();
+                        MigrationCheck(UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(p.Root,out string guid,out long rootId)&&
+                            guid==p.Guid&&rootId==p.RootId&&
+                            UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(p.Marker,out string mguid,out long markerId)&&
+                            mguid==p.Guid&&markerId==p.MarkerId,"preserve prefab+marker IDs "+p.Path);
+                        Debug.Log("[Prepared atlas exact migration] refreshed verified source fingerprint "+p.Path);
+                    }
+                    UnityEditor.AssetDatabase.SaveAssets();
+                    new PreparedAtlasPropsBuildCheck().OnPreprocessBuild(null);
+                }
+                catch
+                {
+                    foreach(var p in changed)
+                    {
+                        var restoreRoot=UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(p.Path);
+                        var restoreMarker=restoreRoot.GetComponent<PreparedAtlasProps>();
+                        if(restoreMarker.SourceDependencyHash==p.AfterHash)
+                        {
+                            restoreMarker.RefreshVerifiedFingerprint(p.AfterHash,p.BeforeHash);
+                            UnityEditor.EditorUtility.SetDirty(restoreMarker);
+                            UnityEditor.PrefabUtility.SavePrefabAsset(restoreRoot);
+                        }
+                    }
+                    UnityEditor.AssetDatabase.SaveAssets();throw;
+                }
+            }
+
+            internal static void CompactExistingPreparedAtlasStorage()
+            {
+                PreparedMeshExactStorage.EditOnly();
+                var plans=new List<PreparedMeshExactStorage.Replacement>();
+                var markers=new List<AtlasMarkerMigration>();
+                try
+                {
+                    foreach(int floor in new[]{1,2,4})
+                    {
+                        var sourcePath=$"Assets/Game/Dungeon/Locations/Resources/Locations/AtlasProps/Floor_{floor:00}/Floor_{floor:00}.prefab";
+                        var root=UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(sourcePath);
+                        MigrationCheck(root!=null&&root.TryGetComponent<AuthoredFloorProps>(out _),"source missing "+sourcePath);
+                        var source=root.GetComponent<AuthoredFloorProps>();
+                        ParsePreparedKey(source,floor,out var layout,out var eye,out bool pilot,out bool composition);
+                        BakePreparedBranch(source,sourcePath,floor,layout,eye,pilot,composition,false,plans,markers);
+                        if(floor==1)BakePreparedBranch(source,sourcePath,floor,layout,eye,pilot,composition,true,plans,markers);
+                    }
+                    MigrationCheck(plans.Count==56&&markers.Count==4,"expected 56 meshes / 4 branches");
+                    // The bank mutation transaction retains originals in memory, and rolls back if
+                    // refreshing controlled marker fingerprints / prefab validation fails.
+                    PreparedMeshExactStorage.ApplyPrepared(plans,()=>SaveVerifiedMarkers(markers));
+                    Debug.Log("[Prepared atlas exact migration] PASS branches=4 meshes=56; authoritative regeneration, indexed exact streams, prefab GUID/localIDs and source fingerprints verified.");
+                }
+                finally{PreparedMeshExactStorage.DisposeReplacements(plans);}
+            }
+
             static void BakePreparedBranch(AuthoredFloorProps source, string sourcePath, int floor,
-                FloorLayout layout, Vector3 eye, bool pilot, bool composition, bool onlyProtected)
+                FloorLayout layout, Vector3 eye, bool pilot, bool composition, bool onlyProtected,
+                List<PreparedMeshExactStorage.Replacement> migration=null,List<AtlasMarkerMigration> markerPlans=null)
             {
                 string id = PreparedAtlasProps.Id(floor, onlyProtected);
                 string folder = PreparedAssetFolder + "/" + id;
                 string prefabPath = folder + "/" + id + ".prefab";
                 // Never silently overwrite an existing derived prefab: stale asset requires explicit
                 // reviewed regeneration after source edits.
-                if (UnityEditor.AssetDatabase.IsValidFolder(folder))
+                if (migration==null && UnityEditor.AssetDatabase.IsValidFolder(folder))
                 {
                     var previous = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
                     if (previous != null && previous.TryGetComponent<PreparedAtlasProps>(out var old) &&
@@ -200,6 +359,8 @@ namespace Podz
                             // Match Flush(): vertices are relative to the floor's identity origin.
                             // Sectors are hierarchy grouping only; no positional shift is introduced.
                             var mesh = b.CreateVisualMesh(ch, $"{id}_{label}_{renders:000}");
+                            if(material.shader!=null&&material.shader.name=="Podz/Redesign Atmosphere")
+                                mesh=PreparedMeshExactStorage.CompactAndDestroyTransient(mesh);
                             mesh.hideFlags = HideFlags.None;
                             meshList.Add(mesh);
                             node.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -217,6 +378,11 @@ namespace Podz
                     root.AddComponent<PreparedAtlasProps>().Configure(source, onlyProtected, atlasMat,
                         b._authoredCount, triangles, renders,
                         PreparedAtlasProps.SourceFingerprint(sourcePath));
+                    if(migration!=null)
+                    {
+                        StageAtlasExactMigration(root,prefabPath,folder+"/Meshes.asset",migration,markerPlans);
+                        return;
+                    }
                     EnsurePreparedFolder(folder);
                     string bankPath = folder + "/Meshes.asset";
                     var bank = ScriptableObject.CreateInstance<FloorSurfaceMeshBank>();

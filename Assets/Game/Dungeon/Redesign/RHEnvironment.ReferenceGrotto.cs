@@ -251,6 +251,30 @@ namespace Podz
             }
 
 
+            // Per-decoration-pass immutable source buffers plus reusable, fully overwritten
+            // transformed buffers. Never mutate the imported mesh or the source snapshots.
+            sealed class F1RoomPlantGeometry
+            {
+                internal readonly Vector3[] SourcePositions, SourceNormals, Positions, Normals;
+                internal readonly Color[] SourceColors, Colors;
+                internal readonly int[] Indices;
+                internal readonly Vector2[] UV;
+                internal bool Valid => SourcePositions.Length == SourceNormals.Length &&
+                    SourcePositions.Length == SourceColors.Length;
+
+                internal F1RoomPlantGeometry(Mesh mesh)
+                {
+                    SourcePositions = mesh.vertices;
+                    SourceNormals = mesh.normals;
+                    SourceColors = mesh.colors;
+                    Indices = mesh.triangles;
+                    UV = mesh.uv;
+                    Positions = new Vector3[SourcePositions.Length];
+                    Normals = new Vector3[SourceNormals.Length];
+                    Colors = new Color[SourceColors.Length];
+                }
+            }
+
             // Small art only on the eight original walkable rooms and their existing mouths.
             // No new colliders, gameplay objects, lights, materials, model assets, or distant geometry.
             internal void DressFirstFloorInteriors(RedesignView view, FloorLayout layout)
@@ -328,6 +352,7 @@ namespace Podz
                 // source meshes. Render them in the current room's established
                 // batch/lighting, no extra physics, materials or runtime copies.
                 var roomPlantMeshes=new System.Collections.Generic.Dictionary<string,Mesh>();int culledLeafBacks=0;
+                var roomPlantGeometry=new System.Collections.Generic.Dictionary<Mesh,F1RoomPlantGeometry>();
                 bool KitPlant(F1PassageFoliage.Kind kind,int variant,Vector3 p,Quaternion rotation,float scale)
                 {
                     if(scale<=.01f)return false;
@@ -340,13 +365,19 @@ namespace Podz
                         roomPlantMeshes[name]=mesh;
                     }
                     if(mesh==null||!mesh.isReadable)return false;
-                    var pts=mesh.vertices;var normal=mesh.normals;var pigment=mesh.colors;var indices=mesh.triangles;var uv=mesh.uv;
-                    if(pigment.Length!=pts.Length||normal.Length!=pts.Length)return false;
+                    if(!roomPlantGeometry.TryGetValue(mesh,out var geometry))
+                    {
+                        geometry=new F1RoomPlantGeometry(mesh);
+                        roomPlantGeometry.Add(mesh,geometry);
+                    }
+                    if(!geometry.Valid)return false;
+                    var pts=geometry.Positions;var normal=geometry.Normals;var pigment=geometry.Colors;
+                    var indices=geometry.Indices;var uv=geometry.UV;
                     BeginProp();
                     for(int i=0;i<pts.Length;i++){
-                        pts[i]=p+rotation*(pts[i]*scale);normal[i]=rotation*normal[i];
+                        pts[i]=p+rotation*(geometry.SourcePositions[i]*scale);normal[i]=rotation*geometry.SourceNormals[i];
                         // Room shader uses RuinGarden, not passage material role.
-                        var c=pigment[i];float tone=c.g>c.r?.48f:.64f;c.r*=tone;c.g*=tone;c.b*=tone;c.a=RuinGarden;pigment[i]=c;
+                        var c=geometry.SourceColors[i];float tone=c.g>c.r?.48f:.64f;c.r*=tone;c.g*=tone;c.b*=tone;c.a=RuinGarden;pigment[i]=c;
                     }
                     for(int k=0;k+2<indices.Length;k+=3)
                     {

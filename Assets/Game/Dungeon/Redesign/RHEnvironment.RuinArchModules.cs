@@ -226,9 +226,9 @@ namespace Podz
                     {
                         preparedRemoved+=remove.Count;
                         // The prepared atlas stage uses the existing CreateVisualMesh:
-                        // one POSITION/NORMAL/COLOR float32 vertex for each index.
-                        // Compact only this proven unindexed payload, exactly like
-                        // original _chunks. Any changed/additional channels use the
+                        // POSITION/NORMAL/COLOR float32 records; the prepared store may now be exactly indexed.
+                        // Emit the surviving indexed stream through the same expanded Chunk, exactly like
+                        // original _chunks, preserving the same trimmed bounds. Additional channels use the
                         // identical safe clone+trim operation already used below.
                         bool sequential=ids.Length>0 && original.vertexCount==item.indices.Length;
                         for(int i=0;sequential && i<item.indices.Length;i++)
@@ -241,7 +241,7 @@ namespace Podz
                                  attr.attribute==VertexAttribute.Normal && attr.dimension==3 ||
                                  attr.attribute==VertexAttribute.Color && attr.dimension==4))
                                 plain=false;
-                        if(sequential && plain)
+                        if(plain)
                         {
                             var vertices=original.vertices;
                             var normals=original.normals;
@@ -255,7 +255,9 @@ namespace Podz
                                     compact.V.Add(vertices[i]); compact.N.Add(normals[i]); compact.C.Add(colors[i]);
                                 }
                                 mesh=CreateVisualMesh(compact,label);
-                                preparedCompactedVertices+=original.vertexCount-mesh.vertexCount;
+                                // Prepared storage can now be indexed. Re-expand the exact surviving
+                                // indexed stream, preserving the original runtime trim bounds and geometry.
+                                if(sequential)preparedCompactedVertices+=original.vertexCount-mesh.vertexCount;
                             }
                         }
                         if(mesh==null && sequential) preparedRetainedUnusedVertices+=original.vertexCount-ids.Length;
