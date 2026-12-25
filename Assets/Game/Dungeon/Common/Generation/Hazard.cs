@@ -25,9 +25,9 @@ namespace Podz
         public string Name => _name;
         public float Radius => _radius;
         internal bool UsesSavedVisual => _usesSavedVisual;
-        public bool Warning => _t >= _period - 1.2f && _t < _period;
+        public bool Warning => !IsPendulum && _t >= _period - 1.2f && _t < _period;
         /// <summary>Автотест: сразу перейти к предупреждению (через 1,2 с — удар).</summary>
-        public void DebugTrigger() { _t = Mathf.Max(0f, _period - 1.201f); _struck = _damagedCycle = _effectStarted = false; _forced = true; }
+        public void DebugTrigger() { if(IsPendulum){_pendulumPhase=.35f;_pendulumContact=false;_forced=true;return;} _t = Mathf.Max(0f, _period - 1.201f); _struck = _damagedCycle = _effectStarted = false; _forced = true; }
         /// <summary>Автотест: остановить все ловушки, чтобы не мешали проверке монстров.</summary>
         public static bool Paused;
         bool _forced, _usesSavedVisual;
@@ -129,27 +129,188 @@ namespace Podz
             if(_name.Contains("дротик"))foreach(var r in GetComponentsInChildren<Renderer>())if(r.name=="DartBox" || r.name=="Hole")r.enabled=false;
         }
         const float WarningDuration = 1.2f;
-        const float SwingSeconds = .27f, DropSeconds = .23f, RecoverySeconds = .30f;
+        const float DropSeconds = .23f, RecoverySeconds = .30f;
         bool IsPendulum => _name == "маятник";
         bool IsDrop => _name == "сталактит" || _name == "камнепад" || _name == "кислотная капля";
 
-        float SwingAngle(float time)
+        // A free pendulum is a continuous oscillator, not a pressure-plate/timer trap.
+        // Preserve the existing ±35 degree clearance envelope in every fortress layout.
+        const float PendulumCycle = 3.3f, PendulumHalf = PendulumCycle * .5f;
+        float _pendulumPhase = -1f;
+        bool _pendulumContact, _pendulumHitThisPass;
+        float _pendulumWhooshUntil, _pendulumWhooshRetry;
+        AudioSource _pendulumCreakSource;
+        AudioClip _pendulumCreak;
+        float PendulumAngle(float phase) => 35f * Mathf.Cos(phase * (2f * Mathf.PI / PendulumCycle));
+
+        void PlayPendulumCreak()
         {
-            float warnAt = _period - WarningDuration;
-            if (time < warnAt) return 35f;
-            if (time < _period) return Mathf.Lerp(35f, -35f, (time - warnAt) / WarningDuration);
-            return Mathf.Lerp(-35f, 35f, Mathf.Clamp01((time - _period) / SwingSeconds));
+            if (_vis == null) return;
+            if (_pendulumCreakSource == null)
+            {
+                var bearing = new GameObject("Bearing audio");
+                bearing.transform.SetParent(transform,false); bearing.transform.localPosition = _vis.localPosition;
+                _pendulumCreakSource = bearing.AddComponent<AudioSource>();
+                _pendulumCreakSource.playOnAwake = false;
+                _pendulumCreakSource.spatialBlend = 1f;
+                _pendulumCreakSource.minDistance = 1f;
+                _pendulumCreakSource.maxDistance = 15f;
+                const int rate = 22050;
+                var samples = new float[rate / 4];
+                // Short, quiet strain of the bearing. Deterministic; no gameplay RNG.
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    float u = i / (float)(samples.Length - 1), t = i / (float)rate;
+                    float env = Mathf.Sin(Mathf.PI * u);
+                    float phase = 2f * Mathf.PI * (116f * t + 92f * t * t);
+                    samples[i] = env * (.34f * Mathf.Sin(phase) + .12f * Mathf.Sin(phase * 2.07f)
+                        + .07f * Mathf.Sin(phase * 4.61f)) * (.75f + .25f * Mathf.Sin(t * 190f));
+                }
+                _pendulumCreak = AudioClip.Create("Fortress bearing creak", samples.Length, 1, rate, false);
+                _pendulumCreak.SetData(samples, 0);
+            }
+            _pendulumCreakSource.PlayOneShot(_pendulumCreak, .16f);
         }
 
-        // The moving crescent crosses the original attack height after the full warning.
-        // Contact is evaluated against the actual player capsule, once per sweep.
+        // Exact triangle distance to the player's capsule axis. This avoids the
+        // old spherical midline approximation hitting beyond the thin metal edge.
+        static float PointTriangleDistanceSq(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+        {
+            var ab=b-a; var ac=c-a; var ap=p-a;
+            float d1=Vector3.Dot(ab,ap),d2=Vector3.Dot(ac,ap);
+            if(d1<=0f && d2<=0f)return ap.sqrMagnitude;
+            var bp=p-b; float d3=Vector3.Dot(ab,bp),d4=Vector3.Dot(ac,bp);
+            if(d3>=0f && d4<=d3)return bp.sqrMagnitude;
+            float vc=d1*d4-d3*d2;
+            if(vc<=0f && d1>=0f && d3<=0f)return (p-(a+ab*(d1/(d1-d3)))).sqrMagnitude;
+            var cp=p-c; float d5=Vector3.Dot(ab,cp),d6=Vector3.Dot(ac,cp);
+            if(d6>=0f&&d5<=d6)return cp.sqrMagnitude;
+            float vb=d5*d2-d1*d6;
+            if(vb<=0f&&d2>=0f&&d6<=0f)return (p-(a+ac*(d2/(d2-d6)))).sqrMagnitude;
+            float va=d3*d6-d5*d4;
+            if(va<=0f&&d4-d3>=0f&&d5-d6>=0f)return (p-(b+(c-b)*((d4-d3)/((d4-d3)+(d5-d6))))).sqrMagnitude;
+            var n=Vector3.Cross(ab,ac);
+            float sep=Vector3.Dot(ap,n);
+            return sep*sep/Mathf.Max(.00000001f,n.sqrMagnitude);
+        }
+
+        static bool CapsuleTriangle(Vector3 p,Vector3 q,float radiusSq,Vector3 a,Vector3 b,Vector3 c)
+        {
+            if(PointTriangleDistanceSq(p,a,b,c)<=radiusSq || PointTriangleDistanceSq(q,a,b,c)<=radiusSq ||
+                SegmentDistanceSq(p,q,a,b)<=radiusSq || SegmentDistanceSq(p,q,b,c)<=radiusSq ||
+                SegmentDistanceSq(p,q,c,a)<=radiusSq)return true;
+            var n=Vector3.Cross(b-a,c-a); float dp=Vector3.Dot(p-a,n),dq=Vector3.Dot(q-a,n);
+            if(dp*dq<=0f && Mathf.Abs(dp-dq)>.00000001f)
+                return PointTriangleDistanceSq(Vector3.Lerp(p,q,dp/(dp-dq)),a,b,c)<=radiusSq;
+            return false;
+        }
+
+        bool BladeContact(float angle,Vector3 p,Vector3 q,float radius)
+        {
+            // Contact uses the same crescent dimensions as InstallPeriodArt.
+            // The transform is the animated pivot (not the trap centre or plate).
+            var rot=Quaternion.Euler(0,0,angle);
+            var centre=BladePoint(angle,0);
+            if(SegmentDistanceSq(p,q,centre,centre)>(radius+.72f)*(radius+.72f))return false;
+            var r2=radius*radius;
+            Vector3 B(float arc,float r,float z)=>_vis.parent.TransformPoint(_vis.localPosition+rot*Vector3.Scale(
+                new Vector3(Mathf.Sin(arc)*r,-2.36f-Mathf.Cos(arc)*r,z),_vis.localScale));
+            bool Q(Vector3 a,Vector3 b,Vector3 c,Vector3 d)=>CapsuleTriangle(p,q,r2,a,b,c)||CapsuleTriangle(p,q,r2,a,c,d);
+            for(int i=0;i<18;i++)
+            {
+                float a=Mathf.Lerp(-1.04f,1.04f,i/18f),b=Mathf.Lerp(-1.04f,1.04f,(i+1)/18f);
+                var al=B(a,.32f,-.070f);var bl=B(b,.32f,-.070f);var ar=B(a,.32f,.070f);var br=B(b,.32f,.070f);
+                var ao=B(a,.68f,-.047f);var bo=B(b,.68f,-.047f);var aor=B(a,.68f,.047f);var bor=B(b,.68f,.047f);
+                var ae=B(a,.729f,0);var be=B(b,.729f,0);
+                if(Q(al,bl,bo,ao)||Q(ar,aor,bor,br)||Q(ao,bo,be,ae)||Q(aor,ae,be,bor)||Q(al,ar,br,bl))return true;
+                if(i==0&&(Q(al,ao,aor,ar)||CapsuleTriangle(p,q,r2,ao,ae,aor)))return true;
+                if(i==17&&(Q(bl,br,bor,bo)||CapsuleTriangle(p,q,r2,bo,bor,be)))return true;
+            }
+            return false;
+        }
+
+        void TickContinuousPendulum(float dt,PlayerRig rig)
+        {
+            _forced=false;
+            if(_vis==null)return;
+            if(_pendulumPhase<0f)_pendulumPhase=Mathf.Repeat(_t/Mathf.Max(.1f,_period)*PendulumCycle,PendulumCycle);
+            float start=_pendulumPhase,end=start+dt;
+            _pendulumPhase=Mathf.Repeat(end,PendulumCycle);
+            bool near=(rig.Feet-transform.position).sqrMagnitude<=400f;
+            var dungeon=DungeonManager.I;
+            if(near && !_periodInstalled && dungeon!=null && dungeon.Level==3 && GameAssets.I!=null)
+                InstallPeriodArt(3);
+            _vis.localRotation=Quaternion.Euler(0,0,PendulumAngle(_pendulumPhase));
+            if(!near||!_periodInstalled){_pendulumContact=false;_pendulumWhooshUntil=0f;return;}
+            var cap=rig.CollisionCapsule;
+            bool canHit=cap!=null&&cap.enabled&&!rig.Health.IsDead;
+            Vector3 p=default,q=default;float radius=0f;
+            if(canHit)
+            {
+                float span=Mathf.Max(0f,cap.height*.5f-cap.radius);
+                p=cap.transform.TransformPoint(cap.center-Vector3.up*span);
+                q=cap.transform.TransformPoint(cap.center+Vector3.up*span);
+                var size=cap.transform.lossyScale;
+                radius=cap.radius*Mathf.Max(Mathf.Abs(size.x),Mathf.Abs(size.z));
+            }
+            // Split at extrema, so a slow frame crossing a reversal cannot miss
+            // the excursion. The angular sweep samples at most one degree apart.
+            float cursor=start;
+            while(cursor<end-.000001f)
+            {
+                float next=Mathf.Min(end,(Mathf.Floor(cursor/PendulumHalf+.00001f)+1f)*PendulumHalf);
+                float a=PendulumAngle(cursor),b=PendulumAngle(next);
+                int steps=Mathf.Max(1,Mathf.CeilToInt(Mathf.Abs(b-a)));
+                if(canHit)
+                {
+                    for(int i=0;i<=steps;i++)
+                    {
+                        float angle=Mathf.Lerp(a,b,i/(float)steps);
+                        bool contact=BladeContact(angle,p,q,radius);
+                        if(contact&&!_pendulumContact&&!_pendulumHitThisPass)
+                        {
+                            _damagedCycle=false;
+                            int hits=PlayerHits;
+                            StrikePlayer(rig);
+                            if(PlayerHits!=hits){_pendulumHitThisPass=true;Sfx.Play(SfxId.Strike,BladePoint(angle,0),.65f);}
+                        }
+                        _pendulumContact=contact;
+                    }
+                }
+                else _pendulumContact=false;
+                if(next<=cursor)break;
+                cursor=next;
+                if(Mathf.Abs(Mathf.Repeat(cursor,PendulumHalf))<.0001f || Mathf.Abs(Mathf.Repeat(cursor,PendulumHalf)-PendulumHalf)<.0001f) _pendulumHitThisPass=false;
+            }
+            // Crossings at the centre are the real audible swings, extrema the bearing creak.
+            int prevCross=Mathf.FloorToInt((start-PendulumCycle*.25f)/PendulumHalf);
+            int newCross=Mathf.FloorToInt((end-PendulumCycle*.25f)/PendulumHalf);
+            if(newCross>prevCross)
+            {
+                Strikes+=newCross-prevCross;
+                _pendulumWhooshUntil=Time.unscaledTime+.17f;
+                _pendulumWhooshRetry=Time.unscaledTime;
+            }
+            if(_pendulumWhooshUntil>0f)
+            {
+                if(Time.unscaledTime>_pendulumWhooshUntil)_pendulumWhooshUntil=0f;
+                else if(Time.unscaledTime>=_pendulumWhooshRetry)
+                {
+                    int before=Sfx.PlayedTotal;
+                    Sfx.Play(SfxId.Whoosh,BladePoint(0f,0f),.45f);
+                    if(Sfx.PlayedTotal!=before)_pendulumWhooshUntil=0f;
+                    else _pendulumWhooshRetry=Time.unscaledTime+.06f;
+                }
+            }
+            if(Mathf.FloorToInt(end/PendulumHalf)>Mathf.FloorToInt(start/PendulumHalf))PlayPendulumCreak();
+            _forced=false;
+        }
+
         void AnimateVisual()
         {
             if (_vis == null) return;
             float warnAt = _period - WarningDuration;
-            if (IsPendulum)
-                _vis.localRotation = Quaternion.Euler(0, 0, SwingAngle(_t));
-            else if (_name.Contains("спор"))
+            if (_name.Contains("спор"))
                 _vis.localScale = Vector3.one * (_t >= warnAt ? 1f + Mathf.PingPong(_t * 4f, .25f) : 1f);
             else if (IsDrop)
             {
@@ -198,36 +359,6 @@ namespace Podz
                 ? new Vector3(Mathf.Sin(arc)*.5245f,-2.36f-Mathf.Cos(arc)*.5245f,0f)
                 : new Vector3(arc*.50f,-2.7f,0f);
             return _vis.parent.TransformPoint(_vis.localPosition + Quaternion.Euler(0,0,swing)*Vector3.Scale(p,_vis.localScale));
-        }
-
-        bool SwingTouchesPlayer(float before, float now, PlayerRig rig)
-        {
-            var capsule = rig.CollisionCapsule;
-            if (_vis == null || capsule == null || !capsule.enabled) return false;
-            float first = Mathf.Max(before, _period), last = Mathf.Min(now, _period+SwingSeconds);
-            if (last < first) return false;
-            float span = Mathf.Max(0f, capsule.height*.5f-capsule.radius);
-            var bottom = capsule.transform.TransformPoint(capsule.center - Vector3.up*span);
-            var top = capsule.transform.TransformPoint(capsule.center + Vector3.up*span);
-            var size = capsule.transform.lossyScale;
-            float bodyRadius = capsule.radius*Mathf.Max(Mathf.Abs(size.x),Mathf.Abs(size.z));
-            float reach = bodyRadius + (_periodInstalled ? .215f : .21f);
-            // Adaptive sweep angular steps (<=2.5 degrees), with a polyline
-            // matching the actual crescent instead of the old circular feet test.
-            float a0=SwingAngle(first),a1=SwingAngle(last);
-            int steps=Mathf.Max(1,Mathf.CeilToInt(Mathf.Abs(a1-a0)/2.5f));
-            for(int i=0;i<=steps;i++)
-            {
-                float angle=Mathf.Lerp(a0,a1,i/(float)steps);
-                var prev=BladePoint(angle,-1.04f);
-                for(int k=1;k<=8;k++)
-                {
-                    var next=BladePoint(angle,Mathf.Lerp(-1.04f,1.04f,k/8f));
-                    if(SegmentDistanceSq(prev,next,bottom,top)<=reach*reach) return true;
-                    prev=next;
-                }
-            }
-            return false;
         }
 
         bool InImpactZone(PlayerRig player)
@@ -287,7 +418,7 @@ namespace Podz
                 var wall=pivot+Vector3.forward*(wallDistance+.035f);
                 FixedRod("Wall-mounted iron suspension", pivot, wall, .16f);
                 FixedRod("Diagonal iron suspension brace", pivot+Vector3.forward*.24f,wall-Vector3.up*.72f,.11f);
-                FixedRod("Fixed pendulum axle", pivot-Vector3.right*.22f,pivot+Vector3.right*.22f,.22f);
+                FixedRod("Fixed pendulum axle", pivot-Vector3.forward*.22f,pivot+Vector3.forward*.22f,.22f);
 
                 void FixedRod(string name, Vector3 a, Vector3 b, float width)
                 {
@@ -397,8 +528,9 @@ namespace Podz
             float dt = DTime.Delta;
             var player = PlayerRig.I;
             if (dt <= 0 || player == null) return;
-            if ((player.Feet-transform.position).sqrMagnitude>400f) return;
             if (Paused && !_forced) return;
+            if (IsPendulum) { TickContinuousPendulum(dt,player); return; }
+            if ((player.Feet-transform.position).sqrMagnitude>400f) return;
             // A simultaneous distant impact can also occupy the shared strike
             // sound throttle. Allow one successful retry within the impact tail.
             if (_strikeRetryUntil > 0f)
@@ -471,9 +603,6 @@ namespace Podz
                 if (_r != null && _r.enabled) Prim.SetColor(_r, Color.white, _c*4f);
                 if (!IsPendulum && !IsDarts && InImpactZone(player)) StrikePlayer(player);
             }
-            if (IsPendulum && !_damagedCycle && _t >= _period &&
-                before <= _period + SwingSeconds && SwingTouchesPlayer(before,_t,player))
-                StrikePlayer(player);
             if(IsDarts&&!_damagedCycle&&_t>=_period&&before<=_period+DartTravel&&DartsTouchPlayer(before,_t,player))
                 StrikePlayer(player);
 
@@ -486,7 +615,6 @@ namespace Podz
                 {
                     _vis.localPosition=_visRest;
                     _vis.gameObject.SetActive(true);
-                    if(IsPendulum) _vis.localRotation=Quaternion.Euler(0,0,35f);
                 }
             }
         }

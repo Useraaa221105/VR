@@ -968,9 +968,10 @@ namespace Podz
                             xo+=w;
                         }
                     }
-                    if(junction>.01f)
-                        ChippedStone(P(0,height-.043f,front+depth*.5f),u,f,width+.008f,.086f,depth+.025f,Tone(ink,.78f),seed+859);
-                    else if(!broken&&!parapet)
+                    // The variable top course sits below height at passage mouths;
+                    // a separate thin cap here hung above it. Leave the authentic
+                    // broken masonry uncovered and keep the original rim collider.
+                    if(junction<=.01f&&!broken&&!parapet)
                         ChippedStone(P(0,body+.045f,front+.54f),u,f,width+.014f,.14f,1.04f,Tone(ink,.87f),seed+859);
                 }
                 internal void Bay(Vector3 o,Vector3 u,Vector3 f,float width,float height,Color ink,int seed,bool niche,bool ruined,int room,bool focal)

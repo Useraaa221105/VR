@@ -78,7 +78,7 @@ namespace Podz
             }
             var prior=Load();var bank=AssetDatabase.LoadMainAssetAtPath(Asset+"_Meshes.asset");
             if((prior==null)!=(bank==null))throw new InvalidOperationException("Partial architecture bank");
-            if(prior!=null&&(!prior.Matches(key,null,mat)||AssetDatabase.LoadAllAssetsAtPath(Asset+"_Meshes.asset").Length!=8))
+            if(prior!=null&&(!prior.Matches(key,null,mat)||Array.FindAll(AssetDatabase.LoadAllAssetsAtPath(Asset+"_Meshes.asset"),x=>x is Mesh).Length!=8))
                 throw new InvalidOperationException("Incompatible architecture bank");
             var persistent=new Row[8];
             for(int i=0;i<8;i++)

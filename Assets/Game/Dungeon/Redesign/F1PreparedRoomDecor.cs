@@ -388,7 +388,7 @@ namespace Podz
                         data.Meshes.Length!=g.Meshes.Count||data.LayoutKey!=_f1CaptureKey)
                         throw new InvalidOperationException("Incomplete or incompatible existing room assets; targeted review required "+g.Index);
                     data.VerifyPersistent();
-                    if(AssetDatabase.LoadAllAssetsAtPath(F1PreparedRoomDecor.BankPath(g.Index)).Length!=g.Meshes.Count)
+                    if(Array.FindAll(AssetDatabase.LoadAllAssetsAtPath(F1PreparedRoomDecor.BankPath(g.Index)),x=>x is Mesh).Length!=g.Meshes.Count)
                         throw new InvalidOperationException("Unexpected bank subassets "+g.Index);
                     for(int n=0;n<g.Meshes.Count;n++)
                     {

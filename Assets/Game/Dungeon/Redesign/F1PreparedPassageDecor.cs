@@ -93,7 +93,7 @@ namespace Podz
             if(count==0)throw new InvalidOperationException("All passage detail groups empty");
             if(prior!=null)
             {
-                if(!prior.Matches(key,null,mat)||AssetDatabase.LoadAllAssetsAtPath(Asset+"_Meshes.asset").Length!=count)
+                if(!prior.Matches(key,null,mat)||Array.FindAll(AssetDatabase.LoadAllAssetsAtPath(Asset+"_Meshes.asset"),x=>x is Mesh).Length!=count)
                     throw new InvalidOperationException("Incompatible existing passage bank; targeted review required");
                 for(int i=0;i<7;i++)if((prior.meshes[i]==null)!=(staged[i]==null))
                     throw new InvalidOperationException("Passage occupancy changed "+i);

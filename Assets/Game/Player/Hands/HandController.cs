@@ -41,7 +41,11 @@ namespace Podz
         DragonFinisher _desktopFinisher;
         bool _swingInDungeon;
         bool _shapedDesktopSwing, _shapedContact, _spatulaEdge;
-        internal bool AllowShapedDesktopContact => !_shapedDesktopSwing || _shapedContact;
+        CapturedNetVisual _desktopNetCapture;
+        bool _desktopNetPose;
+        bool NetInspecting => !_xr && !IsLeft && HeldTool?.Type == ToolType.Net && _desktopNetCapture != null && _desktopNetCapture.Inspecting;
+        Quaternion NetRestRotation => NetInspecting ? Quaternion.Euler(0, 0, 180f) : Quaternion.identity;
+        internal bool AllowShapedDesktopContact => _shapedDesktopSwing ? _shapedContact : !_desktopNetPose;
         internal bool ActiveShapedDesktopContact => _shapedDesktopSwing && _shapedContact;
         Tool _queuedDesktopEdgeTool;
         float _queuedDesktopEdgeUntil;
@@ -80,6 +84,8 @@ namespace Podz
             if (_xr != xr && Held != null) KitchenBoard.ReleaseForModeChange(this);
             CancelHuntSwing();
             _desktopShieldRaised = false;
+            _desktopNetCapture = null;
+            _desktopNetPose = false;
             _xr = xr;
             if (xr)
             {
@@ -123,9 +129,34 @@ namespace Podz
         void Update()
         {
             if (_xr) { UpdatePose(); XRUpdate(); }
-            else if (!IsLeft) DesktopUpdate();
+            else if (!IsLeft) { DesktopUpdate(); UpdateDesktopNetInspection(); }
             else RefreshDesktopShieldPose();
             if (TrackingAvailable) TrackVelocity();
+        }
+
+        internal void NotifyNetCapture(CapturedNetVisual capture)
+        {
+            if (_xr || IsLeft || HeldTool?.Type != ToolType.Net) return;
+            _desktopNetCapture = capture;
+            _desktopNetPose = true;
+        }
+
+        void UpdateDesktopNetInspection()
+        {
+            if (Swinging || (!_desktopNetPose && !NetInspecting)) return;
+            var tool = HeldTool;
+            if (tool == null || tool.Type != ToolType.Net || !InDungeonNow)
+            {
+                transform.localRotation = Quaternion.identity;
+                _desktopNetCapture = null;
+                _desktopNetPose = false;
+                return;
+            }
+            var target = NetRestRotation;
+            transform.localRotation = Quaternion.RotateTowards(transform.localRotation, target, 480f * Time.deltaTime);
+            tool.ResetHitTracking();
+            _desktopNetPose = NetInspecting || Quaternion.Angle(transform.localRotation, target) > .1f;
+            if (!_desktopNetPose) _desktopNetCapture = null;
         }
 
         // The small shield must physically cover the camera ray when raised with key 5.
@@ -929,7 +960,7 @@ namespace Podz
             _swingInDungeon = false;
             _shapedDesktopSwing = _shapedContact = _spatulaEdge = false;
             transform.localPosition = _deskRest;
-            transform.localRotation = Quaternion.identity;
+            transform.localRotation = NetRestRotation;
             Swinging = false;
         }
 
@@ -1190,7 +1221,7 @@ namespace Podz
                 tool.ResetHitTracking();
                 var recoil = -strikeDir * (hammer ? .09f : .025f) * Mathf.Sin(Mathf.PI * u);
                 transform.SetPositionAndRotation(Vector3.Lerp(end, cam.TransformPoint(_deskRest), u) + recoil,
-                    Quaternion.Slerp(endRot, cam.rotation, u));
+                    Quaternion.Slerp(endRot, cam.rotation * (net ? NetRestRotation : Quaternion.identity), u));
                 yield return null;
             }
             EndSwing();

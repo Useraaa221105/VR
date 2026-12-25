@@ -20,7 +20,8 @@ namespace Podz
         Vector3 _safeDrop, _initialScale, _capLocal, _initialCap, _releaseStart, _dropTarget;
         Vector3 _baseLocalPosition;
         Quaternion _initialRotation, _releaseRotation;
-        float _started, _releaseStarted = -1f;
+        float _started, _releaseStarted = -1f, _capToFoot, _crampedSince = -1f;
+        internal bool Inspecting => !_finished && _releaseStarted < 0f && _loot != null;
         bool _finished, _realHidden, _wasKinematic;
 
         internal static void DetachOnRelease(Tool tool)
@@ -99,10 +100,22 @@ namespace Podz
             view._capLocal = mushroom.transform.InverseTransformPoint(capWorld);
             view._initialCap = tool.transform.InverseTransformPoint(capWorld);
             view._initialRotation = root.localRotation;
+            // Seat the actual lowest point of the captured model, not an arbitrary cap offset.
+            float minY = view._capLocal.y;
+            foreach (var renderer in view._visualRenders)
+            {
+                var b = renderer.localBounds;
+                var m = root.worldToLocalMatrix * renderer.localToWorldMatrix;
+                for (int i = 0; i < 8; i++)
+                    minY = Mathf.Min(minY, m.MultiplyPoint3x4(b.center + Vector3.Scale(b.extents,
+                        new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1))).y);
+            }
+            view._capToFoot = (view._capLocal.y - minY) * Mathf.Abs(view._initialScale.y);
             view._started = Time.time;
             view._safeDrop = loot.transform.position;
             view.HideReal();
             view._bag?.HoldCapture(InspectTime + TransitionTime);
+            if (view._bag != null) tool.Holder?.NotifyNetCapture(view);
             return true;
         }
 
@@ -138,11 +151,23 @@ namespace Podz
             {
                 // Preserve visible continuity at capture: begin in exact world
                 // pose of the real mushroom, then draw it into the bag.
+                // Do not squeeze the real-sized model through a compressed bag at a wall/floor.
+                // Give the player's lifting motion time, then use the same safe reward release.
+                if (age > .35f && _bag != null && !_bag.CanSeat(_capToFoot))
+                {
+                    if (_crampedSince < 0f) _crampedSince = Time.time;
+                    else if (Time.time - _crampedSince > .12f) { StartRelease(); return; }
+                }
+                else _crampedSince = -1f;
                 var axis = _bag != null ? _bag.Axis : Vector3.up;
-                var pocket = _bag != null ? _bag.Pocket : new Vector3(0, .080f, .465f);
+                var pocket = _bag != null ? _bag.SettledPocket(_capToFoot) : new Vector3(0, .080f, .465f);
                 float entering = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(age / .30f));
                 float wiggle = Mathf.Sin(age * 19f) * Mathf.Sin(Mathf.Clamp01((age-.18f)/2.21f) * Mathf.PI);
-                var desired = Quaternion.FromToRotation(Vector3.up, -axis) * Quaternion.Euler(3f * wiggle, 0, 7f * wiggle);
+                // Keep the feet toward the bottom; preserve a stable heading on inversion.
+                var up = -axis;
+                var forward = Vector3.ProjectOnPlane(Vector3.forward, up);
+                if (forward.sqrMagnitude < .01f) forward = Vector3.ProjectOnPlane(Vector3.right, up);
+                var desired = Quaternion.LookRotation(forward.normalized, up) * Quaternion.Euler(2f * wiggle, 0, 3f * wiggle);
                 transform.localRotation = Quaternion.Slerp(_initialRotation, desired, entering);
                 var cap = Vector3.Lerp(_initialCap, pocket, entering) + new Vector3(.004f * wiggle, 0, 0) * entering;
                 _baseLocalPosition = cap - transform.localRotation * Vector3.Scale(_initialScale, _capLocal);

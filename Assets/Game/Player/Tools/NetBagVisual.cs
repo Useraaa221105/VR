@@ -22,9 +22,13 @@ namespace Podz
         Quaternion _swing = Quaternion.identity, _lastMeshSwing = Quaternion.identity;
         Vector3 _lastCenter, _velocity;
         float _catchUntil, _nextMesh, _compression = 1f, _lastCompression = -1f;
-        bool _lastPose, _handsNearLast;
-        internal Vector3 Axis => _swing * Vector3.up;
-        internal Vector3 Pocket => Center + Axis * (.080f * _compression);
+        bool _lastPose, _handsNearLast, _loadedLast;
+        Vector3 _loadedWorldAxis;
+        Vector3 SimAxis => _swing * Vector3.up;
+        internal Vector3 Axis => (_lastCompression >= 0f ? _lastMeshSwing : _swing) * Vector3.up;
+        internal float DisplayCompression => _lastCompression >= 0f ? _lastCompression : _compression;
+        internal bool CanSeat(float capToFoot) => Depth * DisplayCompression >= capToFoot + .036f;
+        internal Vector3 SettledPocket(float capToFoot) => Center + Axis * Mathf.Clamp(Depth * DisplayCompression - capToFoot - .018f, .018f, .24f);
         internal int RopeVertexCount => _rope != null ? _rope.Length : 0;
         internal float Compression => _compression;
         internal bool AuthoredBounds(Renderer renderer, out Bounds bounds)
@@ -121,20 +125,32 @@ namespace Podz
             // Air drag/reversal inertia: the free pocket trails a moving hoop,
             // gravity wins once the player's arm/body stops. No gameplay force.
             var gravity = Physics.gravity.sqrMagnitude > .001f ? Physics.gravity.normalized : Vector3.down;
-            var effective = gravity - _velocity * .85f;
-            if (effective.sqrMagnitude < .04f) effective = gravity;
-            Vector3 local = transform.InverseTransformDirection(effective.normalized);
             bool caught = Time.time < _catchUntil;
-            if (caught) local = Vector3.Slerp(Vector3.up, local, .12f);
+            // The loaded pocket hangs in world space even while the wrist rolls.
+            // Limit horizontal drag so brisk movement cannot lift the catch above the hoop.
+            var drag = caught ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(_velocity, gravity) * .30f, .42f) : _velocity * .85f;
+            var effective = gravity - drag;
+            if (effective.sqrMagnitude < .04f) effective = gravity;
+            if (caught)
+            {
+                if (!_loadedLast) _loadedWorldAxis = transform.TransformDirection(SimAxis);
+                _loadedWorldAxis = Vector3.Slerp(_loadedWorldAxis, effective.normalized, 1f - Mathf.Exp(-9f * dt)).normalized;
+                effective = _loadedWorldAxis;
+            }
+            _loadedLast = caught;
+            Vector3 local = transform.InverseTransformDirection(effective.normalized);
             // Stable inversion axis; the tiny forward bias is under a degree.
             if (local.y < -.995f) local.z += .012f;
             var target = Quaternion.FromToRotation(Vector3.up, local.normalized);
-            _swing = Quaternion.Slerp(_swing, target, 1f - Mathf.Exp(-(caught ? 18f : 8f) * dt));
+            _swing = caught ? target : Quaternion.Slerp(_swing, target, 1f - Mathf.Exp(-8f * dt));
             float available = 1f;
+            // The woven bag cannot extend through the shaft when the hoop stands vertically.
+            if (caught && SimAxis.z < -.01f)
+                available = Mathf.Min(available, (.465f - .19f - .012f) / (-SimAxis.z * Depth));
             var world = FloorOneReach.World;
             if (world != null)
             {
-                var direction = transform.TransformDirection(Axis);
+                var direction = transform.TransformDirection(SimAxis);
                 int n = Physics.RaycastNonAlloc(centerW, direction, GroundHits, Depth + .025f, ~0,
                     QueryTriggerInteraction.Ignore);
                 for (int i = 0; i < n; i++)
@@ -158,7 +174,7 @@ namespace Podz
                 float t = j / (Rows - 1f);
                 _rowRotation[j] = Quaternion.Slerp(Quaternion.identity, _swing, Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, t * 2.8f)));
             }
-            Vector3 axis = Axis;
+            Vector3 axis = SimAxis;
             foreach (int i in _rope)
             {
                 var old = _rest[i] - Center;

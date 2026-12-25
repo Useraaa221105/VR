@@ -31,6 +31,7 @@ namespace Podz
         void OnDestroy()
         {
             foreach(var mesh in _periodMeshes) if(mesh!=null) Destroy(mesh);
+            if(_pendulumCreak!=null) Destroy(_pendulumCreak);
         }
 
         static Transform Stage(Transform parent,Vector3 centre,string name)
