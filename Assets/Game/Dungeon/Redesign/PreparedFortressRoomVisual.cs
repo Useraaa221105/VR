@@ -53,6 +53,7 @@ namespace Podz
             for(int i=0;i<visibilityMasks.Length;i++)transform.GetChild(i).gameObject.SetActive((visibilityMasks[i]&bit)!=0);
         }
 #if UNITY_EDITOR
+        internal int EditorMask(int i)=>visibilityMasks[i];
         internal void Configure(string id,string fingerprint,Material material,int[] masks,int[] counts)
         {key=id;sourceFingerprint=fingerprint;atmosphere=material;visibilityMasks=masks;triangleCountsByOpening=counts;}
         internal static string CurrentFingerprint(string id)
@@ -198,22 +199,32 @@ namespace Podz
                     if(!marker.Valid(id,builder._material))throw new InvalidOperationException("Invalid stage "+id);
                     string folder=PreparedRoomFolder+"/"+id;EnsureFortressRoomFolder(folder);
                     string bank=folder+"/Meshes.asset";
-                    var existing=new Dictionary<string,Mesh>(StringComparer.Ordinal);
-                    foreach(var obj in AssetDatabase.LoadAllAssetsAtPath(bank))if(obj is Mesh saved)existing.Add(saved.name,saved);
-                    // Stable filename/local-fileID across rebakes. If the visibility topology
-                    // changed, refuse automatic orphan removal without a dedicated migration.
-                    if(existing.Count!=0)
+                    string prefabPath=folder+"/"+id+".prefab";
+                    var existing=ExistingPreparedStaticBank(bank);
+                    var oldRoot=AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                    if(AssetDatabase.LoadMainAssetAtPath(bank)!=null||oldRoot!=null||File.Exists(bank)||File.Exists(prefabPath))
                     {
-                        if(existing.Count!=transient.Count)throw new InvalidOperationException("Prepared room group set changed; review migration "+id);
-                        foreach(var mesh in transient)if(!existing.ContainsKey(mesh.name))throw new InvalidOperationException("Prepared room group name changed "+id);
+                        if(oldRoot==null||!oldRoot.TryGetComponent<PreparedFortressRoomVisual>(out var old)||
+                           !old.Valid(id,builder._material)||existing.Count!=transient.Count||oldRoot.transform.childCount!=stage.transform.childCount)
+                            throw new InvalidOperationException("Prepared room group set changed; review migration "+id);
+                        for(int n=1;n<=15;n++)if(old.TriangleCount(n)!=counts[n-1])throw new InvalidOperationException("Room old/new opening triangle count differs "+id+"/"+n);
+                        var slots=new Dictionary<int,Transform>();
+                        for(int i=0;i<oldRoot.transform.childCount;i++)slots.Add(old.EditorMask(i),oldRoot.transform.GetChild(i));
+                        for(int i=0;i<stage.transform.childCount;i++)
+                        {
+                            if(!slots.TryGetValue(masks[i],out var previous))throw new InvalidOperationException("Prepared room visibility mask changed "+id+"/"+masks[i]);
+                            slots.Remove(masks[i]);CheckPreparedStaticGroup(previous,stage.transform.GetChild(i),bank,existing);
+                        }
+                        if(slots.Count!=0||existing.Count!=0)throw new InvalidOperationException("Room old group or subasset unconsumed "+id);
+                        RefreshPreparedStaticFingerprint(oldRoot,old,marker.Fingerprint,bank,m=>m.Fingerprint,
+                            m=>m.Valid(id,builder._material)&&m.Fingerprint==PreparedFortressRoomVisual.CurrentFingerprint(id));
+                        return; // exact existing bank remains byte-for-byte untouched
                     }
                     for(int i=0;i<transient.Count;i++)
                     {
-                        var mesh=transient[i];var filter=stage.transform.GetChild(i).GetComponent<MeshFilter>();
-                        if(existing.TryGetValue(mesh.name,out var saved))
-                        {EditorUtility.CopySerialized(mesh,saved);EditorUtility.SetDirty(saved);filter.sharedMesh=saved;UnityEngine.Object.DestroyImmediate(mesh);}
-                        else if(i==0){AssetDatabase.CreateAsset(mesh,bank);filter.sharedMesh=mesh;}
-                        else{AssetDatabase.AddObjectToAsset(mesh,bank);filter.sharedMesh=mesh;}
+                        var mesh=transient[i];
+                        if(i==0)AssetDatabase.CreateAsset(mesh,bank);
+                        else AssetDatabase.AddObjectToAsset(mesh,bank);
                     }
                     var savedPrefab=PrefabUtility.SaveAsPrefabAsset(stage,folder+"/"+id+".prefab");
                     if(savedPrefab==null)throw new InvalidOperationException("Save prepared fortress failed "+id);

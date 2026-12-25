@@ -49,14 +49,20 @@ namespace Podz
                 {
                     var room = Rooms[i];
                     int openingMask = _fortOpenings[i];
-                    FortressVisualModule(view, $"Fortress masonry bearings - room {i:00}",
-                        () => EmitFortressRoomBed(room, openingMask));
+                    string label = $"Fortress masonry bearings - room {i:00}";
+                    if (!TryMountPreparedFortressBed(view, room, openingMask, label))
+                        FortressVisualModule(view, label, () => EmitFortressRoomBed(room, openingMask));
                 }
                 AddFortressScenicGrounding(view);
                 Debug.Log($"[Fortress continuity] rooms={Rooms.Length}; passages={passages}; replacedRenderers={replaced}; original physics retained.");
             }
 
             bool FortressVisualModule(RedesignView view, string label, Action geometry)
+            {
+                return MountFortressVisualChunk(view, label, CollectFortressVisualChunk(geometry));
+            }
+
+            Chunk CollectFortressVisualChunk(Action geometry)
             {
                 var old = _activeChunks;
                 var cells = new Dictionary<Vector2Int, Chunk>();
@@ -70,6 +76,11 @@ namespace Podz
                     merged.N.AddRange(cell.N);
                     merged.C.AddRange(cell.C);
                 }
+                return merged;
+            }
+
+            bool MountFortressVisualChunk(RedesignView view, string label, Chunk merged)
+            {
                 if (merged.V.Count == 0) return false;
                 var mesh = CreateVisualMesh(merged, label);
                 var node = new GameObject(label);
@@ -144,7 +155,9 @@ namespace Podz
                     P(-1.29f,-1.23f,half),stone*.74f,AtlasStone);
             }
 
-            void EmitFortressRoomBed(Bounds room, int doors)
+            // Tiers 0..6 are exact cell/size/mask geometry; the last (7->8)
+            // remains dependent on FortressRavineElevation and the entire random layout.
+            void EmitFortressRoomBed(Bounds room, int doors, int firstTier = 0, int lastTierExclusive = 8)
             {
                 // In section this is masonry until the battered outer face
                 // hits native bedrock. A single closed 8-sided ring ensures
@@ -190,7 +203,7 @@ namespace Podz
                                 : FortressRavineElevation(world.x,world.z)-2.15f;
                             return new Vector3(world.x,y,world.z);
                         }
-                        for(int tier=0;tier<bands.Length+1;++tier)
+                        for(int tier=firstTier;tier<lastTierExclusive;++tier)
                         {
                             var color=tint*(tier==1?1f:tier==3?.93f:tier==5?.85f:tier>=6?.68f:.78f);
                             CaveWater(Point(b,tier),Point(a,tier),Point(a,tier+1),Point(b,tier+1),color,AtlasStone);

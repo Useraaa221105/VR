@@ -32,8 +32,28 @@ namespace Podz
             var layer = host.AddComponent<DungeonAtmosphereOverlay>();
             try
             {
-                bool ok = layer.Build(world, layout, floor, arena, stock);
-                if (ok) return layer;
+                bool capture=PreparedAtmosphereOverlay.CaptureRequested(floor);
+                string key=PreparedAtmosphereOverlay.Signature(world,layout,floor,arena);
+                if(!capture&&PreparedAtmosphereOverlay.TryMount(floor,key,stock,layer.transform,
+                    out layer._visual,out int roomAccents,out int passageAccents,out int triangles))
+                {
+                    layer.RoomAccents=roomAccents; layer.PassageAccents=passageAccents; layer.TriangleCount=triangles;
+                    return layer;
+                }
+                if(!capture&&PreparedAtmosphereOverlay.FixedFloor(floor))
+                    Debug.LogWarning("[Prepared atmosphere] Missing/stale catalog; retaining legacy visible fallback, floor "+floor);
+                bool ok = layer.Build(world, layout, floor, arena, stock, capture);
+                if (ok)
+                {
+#if UNITY_EDITOR
+                    if(capture)
+                    {
+                        try{PreparedAtmosphereOverlay.Bake(floor,key,stock,layer._visual,layer.RoomAccents,layer.PassageAccents,layer.TriangleCount);}
+                        catch(Exception ex){Debug.LogError("[Prepared atmosphere] CAPTURE_FAIL floor="+floor+": "+ex);}
+                    }
+#endif
+                    return layer;
+                }
                 host.SetActive(false);
                 Destroy(host);
             }
@@ -49,7 +69,7 @@ namespace Podz
         // Flip only this layer for matched camera/seed A/B; the previous B stays intact.
         public void SetDetailsVisible(bool visible) { if (_visual != null) _visual.gameObject.SetActive(visible); }
 
-        bool Build(Transform world, FloorLayout layout, int floor, DragonArenaLayout arena, Material stock)
+        bool Build(Transform world, FloorLayout layout, int floor, DragonArenaLayout arena, Material stock,bool keepReadable)
         {
             var main = new Draft(); var middle = new Draft(); var highlight = new Draft();
             if (floor < 4)
@@ -99,8 +119,8 @@ namespace Podz
             _visual.SetParent(transform, false);
             _visual.gameObject.SetActive(false);
             var palette = Palette(floor);
-            Draw(main, "Structure", stock, palette[0]); Draw(middle, "Local accents", stock, palette[1]);
-            Draw(highlight, "Edges and inlays", stock, palette[2]);
+            Draw(main, "Structure", stock, palette[0],keepReadable); Draw(middle, "Local accents", stock, palette[1],keepReadable);
+            Draw(highlight, "Edges and inlays", stock, palette[2],keepReadable);
             if (RendererCount != 3) return false;
             SetDetailsVisible(true);
             return true;
@@ -117,13 +137,13 @@ namespace Podz
             }
         }
 
-        void Draw(Draft draft, string name, Material stock, Color tint)
+        void Draw(Draft draft, string name, Material stock, Color tint,bool keepReadable)
         {
             var mesh = new Mesh { name = "Atmosphere/" + name };
             _meshes.Add(mesh);
             mesh.SetVertices(draft.Vertices);
             mesh.SetTriangles(draft.Indices, 0);
-            mesh.RecalculateNormals(); mesh.RecalculateBounds(); mesh.UploadMeshData(true);
+            mesh.RecalculateNormals(); mesh.RecalculateBounds(); if(!keepReadable)mesh.UploadMeshData(true);
             var mat = new Material(stock) { name = "Atmosphere tint/" + name };
             _mats.Add(mat);
             mat.SetColor("_BaseColor", tint);

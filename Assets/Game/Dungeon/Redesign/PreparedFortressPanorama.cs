@@ -53,6 +53,8 @@ namespace Podz
             }
         }
 #if UNITY_EDITOR
+        internal int EditorMask(int i)=>visibilityMasks[i];
+        internal int EditorRegion(int i)=>regions[i];
         internal void Configure(string source,Material material,int[] masks,int[] region,int[] counts)
         {sourceFingerprint=source;atmosphere=material;visibilityMasks=masks;regions=region;triangleCounts=counts;}
         internal static string CurrentFingerprint()
@@ -98,6 +100,94 @@ namespace Podz
                 int p=PreparedPanoramaFolder.LastIndexOf('/');
                 if(string.IsNullOrEmpty(AssetDatabase.CreateFolder(PreparedPanoramaFolder.Substring(0,p),PreparedPanoramaFolder.Substring(p+1))))
                     throw new InvalidOperationException("Cannot create panorama output folder");
+            }
+            // Existing bank identity comes from its prefab references and serialized
+            // group metadata, not imported Mesh.name (main asset may be renamed
+            // to Meshes by Unity). Revalidated exact banks keep every object ID.
+            static HashSet<Mesh> ExistingPreparedStaticBank(string bank)
+            {
+                var set=new HashSet<Mesh>();
+                foreach(var a in AssetDatabase.LoadAllAssetsAtPath(bank))
+                    if(a is Mesh mesh && !set.Add(mesh))throw new InvalidOperationException("Duplicate prepared bank mesh "+bank);
+                return set;
+            }
+            static void CheckPreparedStaticGroup(Transform oldNode,Transform freshNode,string bank,HashSet<Mesh> remaining)
+            {
+                if(oldNode==null||freshNode==null||oldNode.name!=freshNode.name||
+                   oldNode.gameObject.activeSelf!=freshNode.gameObject.activeSelf||oldNode.gameObject.layer!=freshNode.gameObject.layer||
+                   oldNode.localPosition!=freshNode.localPosition||oldNode.localRotation!=freshNode.localRotation||oldNode.localScale!=freshNode.localScale||
+                   !oldNode.TryGetComponent<MeshFilter>(out var oldFilter)||!freshNode.TryGetComponent<MeshFilter>(out var freshFilter)||
+                   !oldNode.TryGetComponent<MeshRenderer>(out var oldRenderer)||!freshNode.TryGetComponent<MeshRenderer>(out var freshRenderer)||
+                   oldRenderer.enabled!=freshRenderer.enabled||oldRenderer.sharedMaterials.Length!=1||freshRenderer.sharedMaterials.Length!=1||
+                   oldRenderer.sharedMaterial!=freshRenderer.sharedMaterial||oldRenderer.shadowCastingMode!=freshRenderer.shadowCastingMode||
+                   oldRenderer.receiveShadows!=freshRenderer.receiveShadows||oldRenderer.lightProbeUsage!=freshRenderer.lightProbeUsage||
+                   oldRenderer.reflectionProbeUsage!=freshRenderer.reflectionProbeUsage||oldRenderer.renderingLayerMask!=freshRenderer.renderingLayerMask||
+                   oldRenderer.motionVectorGenerationMode!=freshRenderer.motionVectorGenerationMode||oldRenderer.sortingLayerID!=freshRenderer.sortingLayerID||
+                   oldRenderer.sortingOrder!=freshRenderer.sortingOrder||oldRenderer.allowOcclusionWhenDynamic!=freshRenderer.allowOcclusionWhenDynamic||
+                   oldNode.GetComponents<Component>().Length!=freshNode.GetComponents<Component>().Length)
+                    throw new InvalidOperationException("Prepared static group renderer/transform mismatch: "+bank+"/"+oldNode?.name);
+                var oldMesh=oldFilter.sharedMesh;var freshMesh=freshFilter.sharedMesh;
+                if(oldMesh==null||freshMesh==null||!remaining.Remove(oldMesh)||AssetDatabase.GetAssetPath(oldMesh)!=bank)
+                    throw new InvalidOperationException("Prepared static group mesh reference/ownership mismatch: "+bank+"/"+oldNode.name);
+                // Same vertex/index descriptors, vertex records, raw bytes, bounds,
+                // triangle order and canonical storage. A name mismatch is immaterial.
+                PreparedMeshExactStorage.CompareStorage(PreparedMeshExactStorage.Read(oldMesh),PreparedMeshExactStorage.Read(freshMesh));
+            }
+            static string[] PreparedStaticIdentities(GameObject root,string bank)
+            {
+                var result=new List<string>();
+                void Add(UnityEngine.Object value)
+                {
+                    if(value==null||!EditorUtility.IsPersistent(value)||
+                       !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(value,out string guid,out long local)||
+                       string.IsNullOrEmpty(guid)||local==0)throw new InvalidOperationException("Prepared static identity unavailable: "+bank);
+                    result.Add(value.GetType().FullName+"|"+guid+"|"+local);
+                }
+                foreach(var tf in root.GetComponentsInChildren<Transform>(true))
+                {
+                    Add(tf.gameObject);foreach(var c in tf.GetComponents<Component>())Add(c);
+                    if(tf.TryGetComponent<MeshFilter>(out var f))Add(f.sharedMesh);
+                    if(tf.TryGetComponent<MeshRenderer>(out var r))Add(r.sharedMaterial);
+                }
+                return result.ToArray();
+            }
+            static void RefreshPreparedStaticFingerprint<T>(GameObject oldRoot,T oldMarker,string next,string bank,
+                Func<T,string> readFingerprint,Func<T,bool> finalValidate) where T:MonoBehaviour
+            {
+                string path=AssetDatabase.GetAssetPath(oldRoot),before=readFingerprint(oldMarker);
+                if(string.IsNullOrEmpty(path)||string.IsNullOrEmpty(before)||string.IsNullOrEmpty(next)||
+                   oldRoot.GetComponentsInChildren<Collider>(true).Length!=0||oldRoot.GetComponentsInChildren<MonoBehaviour>(true).Length!=1)
+                    throw new InvalidOperationException("Prepared static fingerprint/ownership mismatch: "+bank);
+                var identities=PreparedStaticIdentities(oldRoot,bank);
+                T ReloadAndVerify()
+                {
+                    var loaded=AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                    if(loaded==null||!loaded.TryGetComponent<T>(out var marker))throw new InvalidOperationException("Prepared static marker missing: "+path);
+                    var ids=PreparedStaticIdentities(loaded,bank);
+                    if(identities.Length!=ids.Length)throw new InvalidOperationException("Prepared static ID count changed: "+path);
+                    for(int i=0;i<ids.Length;i++)if(ids[i]!=identities[i])throw new InvalidOperationException("Prepared static GUID/localID changed: "+path+"/"+i);
+                    return marker;
+                }
+                void Write(T target,string value)
+                {
+                    var so=new SerializedObject(target);var p=so.FindProperty("sourceFingerprint");
+                    if(p==null)throw new InvalidOperationException("Prepared static fingerprint property missing: "+path);
+                    p.stringValue=value;so.ApplyModifiedPropertiesWithoutUndo();EditorUtility.SetDirty(target);
+                    if(PrefabUtility.SavePrefabAsset(target.gameObject)==null)throw new InvalidOperationException("Prepared static save failed: "+path);
+                }
+                try
+                {
+                    if(before!=next)Write(oldMarker,next);
+                    var verified=ReloadAndVerify();
+                    if(readFingerprint(verified)!=next||!finalValidate(verified))throw new InvalidOperationException("Prepared static refreshed marker invalid: "+path);
+                    Debug.Log("[Prepared static exact refresh] PASS "+path+"; mesh/renderer/transform/prefab GUID and localIDs unchanged");
+                }
+                catch(Exception failure)
+                {
+                    try{var restored=ReloadAndVerify();if(readFingerprint(restored)!=before)Write(restored,before);ReloadAndVerify();}
+                    catch(Exception rollback){throw new AggregateException("Prepared static refresh rollback failed: "+path,failure,rollback);}
+                    throw;
+                }
             }
             internal static void BakePreparedFortressPanorama()
             {
@@ -166,21 +256,34 @@ namespace Podz
                     marker.Configure(PreparedFortressPanorama.CurrentFingerprint(),builder._material,masks.ToArray(),regions.ToArray(),counts);
                     if(!marker.Valid(builder._material))throw new InvalidOperationException("Invalid panorama bake stage");
                     string bank=PreparedPanoramaFolder+"/Meshes.asset";
-                    var existing=new Dictionary<string,Mesh>(StringComparer.Ordinal);
-                    if(AssetDatabase.LoadMainAssetAtPath(bank)!=null)
-                        foreach(var obj in AssetDatabase.LoadAllAssetsAtPath(bank))if(obj is Mesh saved)existing.Add(saved.name,saved);
-                    if(existing.Count!=0)
+                    string prefabPath=PreparedPanoramaFolder+"/PreparedFortressPanorama.prefab";
+                    var existing=ExistingPreparedStaticBank(bank);
+                    var oldRoot=AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                    if(AssetDatabase.LoadMainAssetAtPath(bank)!=null||oldRoot!=null||File.Exists(bank)||File.Exists(prefabPath))
                     {
-                        if(existing.Count!=transient.Count)throw new InvalidOperationException("Panorama group set changed; review migration");
-                        foreach(var mesh in transient)if(!existing.ContainsKey(mesh.name))throw new InvalidOperationException("Panorama group name changed");
+                        if(oldRoot==null||!oldRoot.TryGetComponent<PreparedFortressPanorama>(out var old)||
+                           !old.Valid(builder._material)||existing.Count!=transient.Count||oldRoot.transform.childCount!=stage.transform.childCount)
+                            throw new InvalidOperationException("Panorama prepared hierarchy/bank group set changed; review migration");
+                        for(int n=0;n<9;n++)if(old.TriangleCount(n)!=counts[n])throw new InvalidOperationException("Panorama old/new variant triangle count differs "+n);
+                        var slots=new Dictionary<(int,int,string),Transform>();
+                        for(int i=0;i<oldRoot.transform.childCount;i++)
+                        {var node=oldRoot.transform.GetChild(i);slots.Add((old.EditorRegion(i),old.EditorMask(i),node.name),node);}
+                        for(int i=0;i<stage.transform.childCount;i++)
+                        {
+                            var node=stage.transform.GetChild(i);var k=(regions[i],masks[i],node.name);
+                            if(!slots.TryGetValue(k,out var prior))throw new InvalidOperationException("Panorama serialized region/mask/cell changed: "+node.name);
+                            slots.Remove(k);CheckPreparedStaticGroup(prior,node,bank,existing);
+                        }
+                        if(slots.Count!=0||existing.Count!=0)throw new InvalidOperationException("Panorama old group or subasset unconsumed");
+                        RefreshPreparedStaticFingerprint(oldRoot,old,marker.Fingerprint,bank,m=>m.Fingerprint,
+                            m=>m.Valid(builder._material)&&m.Fingerprint==PreparedFortressPanorama.CurrentFingerprint());
+                        return; // exact existing bank remains byte-for-byte untouched
                     }
                     for(int i=0;i<transient.Count;i++)
                     {
-                        var mesh=transient[i];var filter=stage.transform.GetChild(i).GetComponent<MeshFilter>();
-                        if(existing.TryGetValue(mesh.name,out var saved))
-                        {EditorUtility.CopySerialized(mesh,saved);EditorUtility.SetDirty(saved);filter.sharedMesh=saved;UnityEngine.Object.DestroyImmediate(mesh);}
-                        else if(i==0){AssetDatabase.CreateAsset(mesh,bank);filter.sharedMesh=mesh;}
-                        else{AssetDatabase.AddObjectToAsset(mesh,bank);filter.sharedMesh=mesh;}
+                        var mesh=transient[i];
+                        if(i==0)AssetDatabase.CreateAsset(mesh,bank);
+                        else AssetDatabase.AddObjectToAsset(mesh,bank);
                     }
                     AssetDatabase.SaveAssets();
                     if(PrefabUtility.SaveAsPrefabAsset(stage,PreparedPanoramaFolder+"/PreparedFortressPanorama.prefab")==null)

@@ -27,7 +27,8 @@ namespace Podz
 
             // All points are sampled from the original blocking collider (not from visual
             // room rectangles). The collider stays at its exact original height and shape.
-            bool Naturalize(MeshFilter filter, int floor, RedesignView view)
+            bool Naturalize(MeshFilter filter, int floor, RedesignView view,
+                List<PreparedFortressNear.EdgeSample> nearSamples = null, bool probeOnly = false, bool authorFlatFloor = false)
             {
                 var col = filter.GetComponent<Collider>();
                 if (col == null || !col.enabled || col.isTrigger) return false;
@@ -110,13 +111,21 @@ namespace Podz
                         var a = Vector3.Lerp(span.A, span.B, j/(float)sections);
                         var b = Vector3.Lerp(span.A, span.B, (j+1)/(float)sections);
                         var pa = a; var pb = b;
-                        a.y = FloorY(a, span.Out);
-                        b.y = FloorY(b, span.Out);
+                        a.y = authorFlatFloor && floor==3 ? _world.position.y : FloorY(a, span.Out);
+                        b.y = authorFlatFloor && floor==3 ? _world.position.y : FloorY(b, span.Out);
                         a = _world.InverseTransformPoint(a);
                         b = _world.InverseTransformPoint(b);
                         var outward = _world.InverseTransformDirection(span.Out).normalized;
                         var local = (a+b) * .5f;
                         int seed = Mathf.RoundToInt(local.x * 113) * 31 + Mathf.RoundToInt(local.z * 131) * 151 + floor * 6553;
+                        if (nearSamples != null)
+                            nearSamples.Add(new PreparedFortressNear.EdgeSample {
+                                A=a, B=b, Out=outward, Length=Vector3.Distance(pa,pb), Seed=seed
+                            });
+                        // Probe exactly the old solid-span and FloorY decisions, but
+                        // do not emit any geometry or change the live view until
+                        // a complete prepared passage has passed every guard.
+                        if (probeOnly) continue;
                         view.EdgeProbePoints.Add(_world.TransformPoint(local));
                         view.EdgeProbeNormals.Add(span.Out);
                         view.EdgeLength += Vector3.Distance(pa, pb);

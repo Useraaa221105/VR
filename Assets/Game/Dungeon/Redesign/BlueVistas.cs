@@ -96,6 +96,11 @@ namespace Podz
                 Site[] sites=floor==1?Cave:floor==2?Ruins:floor==4?Lair:Fortress(minX,maxX,minZ,maxZ);
                 host=new GameObject(RootName);
                 host.transform.SetParent(world,false);
+                // F3 retains exactly the original site protection decisions and triangle budget.
+                // Ready modules are mounted before any legacy materials or mesh objects are created.
+                if(floor==3 && !UseLegacyFortressVistas && TryMountFortressPrepared(host.transform,sites,Free))return;
+                if(floor==3 && !UseLegacyFortressVistas)
+                    Debug.LogWarning("[Prepared F3 vista] catalogue missing/stale; retaining original generated background.");
                 var life=host.AddComponent<BlueVistaLifetime>();
                 var material=new Material(shader){name="Blue Vistas / shared opaque rock"};
                 life.Material=material;
@@ -180,11 +185,13 @@ namespace Podz
             readonly List<Vector3> _normals=new();
             readonly List<Color> _colors=new();
             readonly List<Vector2> _uv=new();
+            readonly List<Vector2> _preparedUvAxes;
             readonly System.Random _rng;
             readonly int _floor;
             readonly Rect _max;
             readonly Color _dark,_stone,_lichen,_accent;
-            internal Batch(System.Random rng,int floor,Rect max) {
+            internal Batch(System.Random rng,int floor,Rect max,bool preparedUv=false) {
+                if(preparedUv)_preparedUvAxes=new List<Vector2>();
                 _rng=rng;_floor=floor;_max=max;
                 (_dark,_stone,_lichen,_accent)=floor switch {
                    1=>(C(.10f,.14f,.15f),C(.24f,.32f,.33f),C(.27f,.43f,.28f),C(.19f,.72f,.60f)),
@@ -201,6 +208,8 @@ namespace Podz
                 a=Clip(a); b=Clip(b); c=Clip(c);
                 var n=Vector3.Cross(b-a,c-a); if(n.sqrMagnitude<.0000002f)return; n.Normalize();
                 void Vert(Vector3 v){Vertices.Add(v); _normals.Add(n); _colors.Add(tint);
+                    if(_preparedUvAxes!=null)
+                        _preparedUvAxes.Add(new Vector2(Mathf.Abs(n.y)>.67f?0f:Mathf.Abs(n.x)>Mathf.Abs(n.z)?1f:2f,0f));
                     _uv.Add(Mathf.Abs(n.y)>.67f?new Vector2(v.x,v.z)*.58f:
                         new Vector2((Mathf.Abs(n.x)>Mathf.Abs(n.z)?v.z:v.x)*.58f,v.y*.54f));}
                 Vert(a);Vert(b);Vert(c);
@@ -240,6 +249,9 @@ namespace Podz
             }
             
             static readonly Dictionary<string,Vector3[]> ReadOnlyModels=new();
+#if UNITY_EDITOR
+            internal static void ResetPreparedModelCache()=>ReadOnlyModels.Clear();
+#endif
             static Vector3[] ReadModel(string id){
                 if(ReadOnlyModels.TryGetValue(id,out var cached))return cached;
                 var go=Resources.Load<GameObject>("DungeonRedesign/Models/"+id);
@@ -437,6 +449,7 @@ namespace Podz
             internal Mesh Bake(string name){
                 var mesh=new Mesh{name=name};
                 mesh.SetVertices(Vertices);mesh.SetNormals(_normals);mesh.SetColors(_colors);mesh.SetUVs(0,_uv);
+                if(_preparedUvAxes!=null)mesh.SetUVs(1,_preparedUvAxes);
                 var tris=new int[Vertices.Count];for(int i=0;i<tris.Length;i++)tris[i]=i;
                 mesh.SetTriangles(tris,0,true);mesh.UploadMeshData(false);
                 return mesh;

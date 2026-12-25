@@ -328,8 +328,10 @@ namespace Podz
             }
             internal void BuildNear(int floor,RedesignView view) {
                 int walls=0, fromCollider=0, uncut=0;
+                var preparedNear=floor==3?MountPreparedFortressNear(view,out walls):null;
                 foreach(var mf in _world.GetComponentsInChildren<MeshFilter>(true)) {
-                    if(mf.transform.IsChildOf(_host)||mf.sharedMesh==null)continue;
+                    if(mf.transform.IsChildOf(_host)||mf.sharedMesh==null||
+                        (preparedNear!=null&&preparedNear.Contains(mf)))continue;
                     var r=mf.GetComponent<MeshRenderer>();
                     string name=mf.name,p=mf.transform.parent?.name??"";
                     if(r==null||!r.enabled){

@@ -1,0 +1,237 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &6022620670456363930
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6610657723433706710}
+  - component: {fileID: 5637334938320519476}
+  - component: {fileID: 1965661196271450651}
+  - component: {fileID: 1737866703963267417}
+  m_Layer: 0
+  m_Name: RoomFloor_12x8
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &6610657723433706710
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6022620670456363930}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!33 &5637334938320519476
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6022620670456363930}
+  m_Mesh: {fileID: 7291483217234096384, guid: 67eacfde84c495e49ac3266eabb7e8e7, type: 2}
+--- !u!23 &1965661196271450651
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6022620670456363930}
+  m_Enabled: 1
+  m_CastShadows: 0
+  m_ReceiveShadows: 0
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: 8e8ab9837e809a44ebb5b51c4c89e5a3, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_MaskInteraction: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &1737866703963267417
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6022620670456363930}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6a6241ca9a0eb4f43897660c791a876d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Podz.PreparedFortressNear
+  revision: 1
+  triangles: 12
+  key: RoomFloor_12x8
+  sourceFingerprint: BshzKrTKcaJzT+qo1L0XS+9j+kmhoC3FVk1X4WOS8w4=
+  meshFingerprint: hF8JIAUOHR5z8sfIQGZUDYULiF/SzdCyDhFuPt4eTpw=
+  mesh: {fileID: 7291483217234096384, guid: 67eacfde84c495e49ac3266eabb7e8e7, type: 2}
+  roomSize: {x: 12, y: 8}
+  passageLength: 0
+  position: {x: 1000, y: 0, z: 0}
+  rotation: {x: -0, y: -0, z: -0, w: 1}
+  parts:
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: a1d34ca91ea102947b6913d1217fae3f, type: 2}
+    material: {fileID: 2100000, guid: 78fa1d8b9e03d694aac5ca53a8653f0c, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 71f44dd922aca45438fd812e930dc061, type: 2}
+    material: {fileID: 2100000, guid: fdaecac870b25894695e5e1bc7116802, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 848a4688ad2d7be42b06e9bcf97e2477, type: 2}
+    material: {fileID: 2100000, guid: 0f2314be813b4ea478fd0eb232a90003, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 5080320a85a6dca478b60af025baff39, type: 2}
+    material: {fileID: 2100000, guid: ef0ca0a1b293d384c8cdee28b277716a, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: ae019c2dfab7b6c4c83029a2f540fa85, type: 2}
+    material: {fileID: 2100000, guid: f9308595e717442489502b5f7b6f7873, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: f9cee5ea59b1d294b9cf0a86556b85cf, type: 2}
+    material: {fileID: 2100000, guid: 0bd542fce5ee4f44cb99b42029faa669, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 089b276f61e470c4a8f305722c53ae8f, type: 2}
+    material: {fileID: 2100000, guid: 1625abd00f1b97f46baa3d86db7ec6ee, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: b0d5ec2019ba7d442b7250f99929df9d, type: 2}
+    material: {fileID: 2100000, guid: 83f4435718786cb4092336bbfb9e7f16, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: a3e852fa0a5526a47964f52edfecb8d0, type: 2}
+    material: {fileID: 2100000, guid: 338c8f40e3d4cfe4b81c6fa046c4728a, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 622b187244425ca4996cddefdf06ab5a, type: 2}
+    material: {fileID: 2100000, guid: d4601baba1bb9354caf3126fef8c261a, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 1579377a44c43124db8fc7bc2b6be46e, type: 2}
+    material: {fileID: 2100000, guid: 820a40fe15d46e44b99ca0640d967890, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 3012df5b41d30234da1a18c12d3be179, type: 2}
+    material: {fileID: 2100000, guid: 887c22cb49d430e4fbbcc8a90cba0895, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 79d7318c67464e74c91ff9dc82e8043d, type: 2}
+    material: {fileID: 2100000, guid: 95e8ada30a6c5b74a839d05fa00a01b4, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 8dbc3119242ac2d4b971845650af22b7, type: 2}
+    material: {fileID: 2100000, guid: e6b4c3ef733ccb748a4b4c7b0eae2fe7, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: f14ea9b3fd6b66f49836fe4ab40f140f, type: 2}
+    material: {fileID: 2100000, guid: c733e6b7a52fa4246bdfe66fe14a1094, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 12.6, y: 0.2, z: 8.6}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  edges: []

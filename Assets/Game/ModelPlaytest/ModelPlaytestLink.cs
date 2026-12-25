@@ -48,7 +48,8 @@ public sealed class ModelPlaytestLink : MonoBehaviour
     {
         public Mesh mesh;
         public Transform frame;
-        public Vector3[] basePositions,vertices,baseNormals,normals,weightGradient;
+        public MonsterPreviewGallery.NeckRestData rest;
+        public Vector3[] vertices,normals,weightGradient;
         public float[] weights;
         public Vector3 lastA,lastB;
     }
@@ -538,24 +539,25 @@ public sealed class ModelPlaytestLink : MonoBehaviour
             if(t.IsChildOf(rig.Skull))continue;
             if(t.parent!=parent && (!dragon || rig.Throat==null || !t.IsChildOf(rig.Throat)))continue;
             if(filter==null||filter.sharedMesh==null)continue;
-            var instance=Instantiate(filter.sharedMesh);
+            var source=filter.sharedMesh;
+            var rest=global::MonsterPreviewGallery.GetNeckRest(source);
+            var instance=Instantiate(source);
             instance.MarkDynamic();filter.sharedMesh=instance;
-            var p=instance.vertices;
-            var baseNormals=instance.normals;
-            var w=new float[p.Length];
-            var gradient=new Vector3[p.Length];
+            var count=rest.VertexCount;
+            var w=new float[count];
+            var gradient=new Vector3[count];
             float low=dragon?.98f:.93f, high=dragon?2.45f:1.86f;
             Vector3 axis=dragon?Vector3.forward:Vector3.up;
             Matrix4x4 toMonster=frame.worldToLocalMatrix*t.localToWorldMatrix;
             Vector3 slope=toMonster.transpose.MultiplyVector(axis)/(high-low);
-            for(int i=0;i<p.Length;i++)
+            for(int i=0;i<count;i++)
             {
-                float a=Mathf.InverseLerp(low,high,Vector3.Dot(toMonster.MultiplyPoint3x4(p[i]),axis));
+                float a=Mathf.InverseLerp(low,high,Vector3.Dot(toMonster.MultiplyPoint3x4(rest.Position(i)),axis));
                 w[i]=Mathf.SmoothStep(0,1,a);
                 gradient[i]=slope*(6*a*(1-a));
             }
-            neckParts.Add(new NeckPart{mesh=instance,frame=t,basePositions=p,vertices=new Vector3[p.Length],weights=w,
-                baseNormals=baseNormals,normals=new Vector3[p.Length],weightGradient=gradient,lastA=Vector3.one*999,lastB=Vector3.one*999});
+            neckParts.Add(new NeckPart{mesh=instance,frame=t,rest=rest,vertices=new Vector3[count],weights=w,
+                normals=new Vector3[count],weightGradient=gradient,lastA=Vector3.one*999,lastB=Vector3.one*999});
         }
     }
     void Warp(Vector3 a,Vector3 b)
@@ -570,18 +572,18 @@ public sealed class ModelPlaytestLink : MonoBehaviour
             for(int i=0;i<part.vertices.Length;i++)
             {
                 float w=part.weights[i];
-                part.vertices[i]=part.basePositions[i]+va*(4*w*(1-w))+vb*w;
+                part.vertices[i]=part.rest.Position(i)+va*(4*w*(1-w))+vb*w;
                 // Transport authored normals with the local deformation. No per-frame
                 // normal rebuild, and no lighting tearing on the feather/scute seams.
-                if(part.baseNormals.Length!=part.vertices.Length)continue;
+                if(part.rest.NormalCount!=part.vertices.Length)continue;
                 Vector3 derivative=va*(4-8*w)+vb;
                 Vector3 slope=part.weightGradient[i];
                 float jacobian=1+Vector3.Dot(slope,derivative);
-                Vector3 n=part.baseNormals[i];
+                Vector3 n=part.rest.Normal(i);
                 part.normals[i]=jacobian>.20f?(n-slope*(Vector3.Dot(derivative,n)/jacobian)).normalized:n;
             }
             part.mesh.SetVertices(part.vertices);
-            if(part.baseNormals.Length==part.vertices.Length)part.mesh.SetNormals(part.normals);
+            if(part.rest.NormalCount==part.vertices.Length)part.mesh.SetNormals(part.normals);
             part.mesh.RecalculateBounds();
         }
     }

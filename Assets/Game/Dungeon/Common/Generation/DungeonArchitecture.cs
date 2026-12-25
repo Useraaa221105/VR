@@ -5,7 +5,12 @@ namespace Podz {
     public static class DungeonArchitecture {
         static readonly Dictionary<int,Material> Stone = new Dictionary<int,Material>();
         static Material StoneMaterial(int level) {
+            if(PreparedDungeonStoneCatalogue.TryGet(level,out var prepared))return prepared;
             if(Stone.TryGetValue(level,out var existing) && existing!=null) return existing;
+            var mat=CreateStoneMaterial(level,CreateStoneTexture());
+            Stone[level]=mat;return mat;
+        }
+        static Texture2D CreateStoneTexture() {
             var tex=new Texture2D(256,256,TextureFormat.RGB24,true);tex.name="OriginalStoneTile";tex.wrapMode=TextureWrapMode.Repeat;
             for(int y=0;y<256;y++) for(int x=0;x<256;x++) {
                 int row=y/64, xx=(x+((row&1)*64))%128;
@@ -14,10 +19,17 @@ namespace Podz {
                 float v=seam?.26f:.63f+noise;
                 tex.SetPixel(x,y,new Color(v,v*.96f,v*.89f));
             }
-            tex.Apply();var mat=new Material(GameAssets.I.lit);mat.name="OriginalStone_L"+level;
-            mat.SetTexture("_BaseMap",tex);mat.SetTexture("_MainTex",tex);mat.SetFloat("_Smoothness",level==1?.24f:.08f);
-            Stone[level]=mat;return mat;
+            tex.Apply();return tex;
         }
+        static Material CreateStoneMaterial(int level,Texture tex) {
+            var mat=new Material(GameAssets.I.lit);mat.name="OriginalStone_L"+level;
+            mat.SetTexture("_BaseMap",tex);mat.SetTexture("_MainTex",tex);mat.SetFloat("_Smoothness",level==1?.24f:.08f);
+            return mat;
+        }
+#if UNITY_EDITOR
+        public static Texture2D CreateLegacyStoneTextureForEditor()=>CreateStoneTexture();
+        public static Material CreateLegacyStoneMaterialForEditor(int level,Texture tex)=>CreateStoneMaterial(level,tex);
+#endif
         public static void SurfaceAll(Transform root,int level) {
             foreach(var r in root.GetComponentsInChildren<MeshRenderer>()) {
                 if (level == 3 && (r.GetComponentInParent<FortressGeometryBlock>() != null ||

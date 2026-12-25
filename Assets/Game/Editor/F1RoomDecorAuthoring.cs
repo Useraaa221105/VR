@@ -176,8 +176,8 @@ namespace Podz.EditorLab
             var v=ReadView();
             if(!v.StartsWith("GameViewCount=1;selectedSizeIndex=0;") || Screen.width<1 || Screen.height<1 || !P.Cam || P.Cam.pixelWidth!=Screen.width || P.Cam.pixelHeight!=Screen.height || !v.Contains("renderScale=1;"))
                 throw new InvalidOperationException("Unchanged F1 Game View guard failed: "+v);
-            if(!v.Contains("zoom=(1.25")&&!v.Contains("zoom=1.25"))
-                throw new InvalidOperationException("GameView 1.3x (internal 1.25) not independently verified: "+v);
+            if(!v.Contains("zoom=(1.30, 1.30)")&&!v.Contains("zoom=(1.25, 1.25)")&&!v.Contains("zoom=1.30")&&!v.Contains("zoom=1.25"))
+                throw new InvalidOperationException("GameView 1.3x not independently verified: "+v);
             // Preserve the actual window size selected by the user, not an old benchmark's resolution.
             if(lockedView==null)lockedView=v;
             else if(!string.Equals(lockedView,v,StringComparison.Ordinal))throw new InvalidOperationException("Game View changed during capture: "+v);

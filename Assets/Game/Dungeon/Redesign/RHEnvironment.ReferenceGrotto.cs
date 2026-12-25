@@ -1744,6 +1744,12 @@ namespace Podz
                         var anchor=stones[0];
                         if(anchor==null || !anchor.TryGetComponent<MeshFilter>(out var filter) ||
                            anchor.GetComponent<MeshCollider>()!=null || anchor.GetComponent<BoxCollider>()==null)continue;
+                        var sourceAnchor=filter.sharedMesh;
+                        string preparedKey=PreparedF1Well.Signature(_world,well.transform,stones,frame);
+                        Mesh mesh=PreparedF1Well.TryGet(preparedKey,sourceAnchor);
+                        bool mountedPrepared=mesh!=null;
+                        if(!mountedPrepared)
+                        {
                         var old=_activeChunks;
                         var localChunks=new System.Collections.Generic.Dictionary<Vector2Int,Chunk>();
                         _activeChunks=localChunks;
@@ -1807,7 +1813,11 @@ namespace Podz
                             merged.C.AddRange(patch.C);
                         }
                         if(merged.V.Count==0)continue;
-                        var mesh=CreateVisualMesh(merged,"F1 existing heal well remastered");
+                        mesh=CreateVisualMesh(merged,"F1 existing heal well remastered");
+#if UNITY_EDITOR
+                        if(PreparedF1Well.CaptureRequested)PreparedF1Well.Bake(preparedKey,sourceAnchor,mesh);
+#endif
+                        }
                         filter.sharedMesh=mesh;
                         anchor.sharedMaterial=_mountedSurface!=null?_mountedSurface.Atmosphere:_material;
                         if(_mountedSurface!=null)_mountedSurface.ApplyShaderState(anchor);
@@ -1823,8 +1833,11 @@ namespace Podz
                         view.Hidden.Remove(anchor);anchor.enabled=true;
                         foreach(var r in stones)if(r!=anchor){view.Hidden.Remove(r);r.enabled=false;}
                         foreach(var r in frame){view.Hidden.Remove(r);r.enabled=false;}
-                        view.Meshes.Add(mesh);view.Triangles+=merged.V.Count/3;added++;
-                        Debug.Log($"[F1 existing well art] twelve original stone colliders retained; render-only combined mesh {merged.V.Count/3} triangles; original HealPickup lifetime.");
+                        if(!mountedPrepared)view.Meshes.Add(mesh);
+                        int wellTriangles=(int)mesh.GetIndexCount(0)/3;
+                        view.Triangles+=wellTriangles;added++;
+                        if(mountedPrepared)Debug.Log($"[Prepared F1 well] MOUNT_PASS triangles={wellTriangles}; original HealPickup lifetime and hitboxes");
+                        Debug.Log($"[F1 existing well art] twelve original stone colliders retained; render-only combined mesh {wellTriangles} triangles; original HealPickup lifetime.");
                     }
                 }
 

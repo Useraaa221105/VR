@@ -15,6 +15,34 @@ public partial class MonsterPreviewGallery : MonoBehaviour
     readonly Dictionary<string,Material> materials=new Dictionary<string,Material>();
     readonly List<Transform> limbs=new List<Transform>();
     readonly List<Mesh> merged=new List<Mesh>();
+    // Weak values allow idle rest buffers to be reclaimed after the floor is unloaded.
+    // Mesh keys belong to the same persistent, immutable model templates.
+    readonly Dictionary<Mesh,System.WeakReference<NeckRestData>> neckRest=new Dictionary<Mesh,System.WeakReference<NeckRestData>>();
+
+    internal sealed class NeckRestData
+    {
+        readonly Vector3[] positions,normals;
+        internal NeckRestData(Mesh source)
+        {
+            positions=source.vertices;
+            normals=source.normals;
+        }
+        internal int VertexCount=>positions.Length;
+        internal int NormalCount=>normals.Length;
+        internal Vector3 Position(int i)=>positions[i];
+        internal Vector3 Normal(int i)=>normals[i];
+    }
+
+    internal static NeckRestData GetNeckRest(Mesh source)
+    {
+        // Only the authored template is a cache key, never the mutable instance.
+        if(factory==null)return new NeckRestData(source);
+        if(factory.neckRest.TryGetValue(source,out var weak)&&weak.TryGetTarget(out var rest))
+            return rest;
+        rest=new NeckRestData(source);
+        factory.neckRest[source]=new System.WeakReference<NeckRestData>(rest);
+        return rest;
+    }
     Mesh Orb,Box,Spike;
     Transform body,head,tail,jaw,weapon,host;
     Material packed, dragonReference, basiliskReference;

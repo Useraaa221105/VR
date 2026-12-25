@@ -521,6 +521,14 @@ namespace Podz
                     return true; // An edited pilot remains intact; do not assume its triangle layout.
                 var old = source.GetIndices(0);
                 if (old[71] != 71 || old[72] != 72 || old[143] != 143) return true;
+                var prepared=PreparedRuinsPilotCorner.TryGet(source);
+                if(prepared!=null)
+                {
+                    filter.sharedMesh=prepared;
+                    view.Triangles-=24;
+                    Debug.Log("[Prepared F2 pilot corner] MOUNT_PASS 24 triangles; source untouched");
+                    return true;
+                }
                 var copy = UnityEngine.Object.Instantiate(source);
                 copy.name = source.name + " (corner retained)";
                 var indices = new int[72];

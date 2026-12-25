@@ -1,0 +1,171 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &7468149554750398238
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8908647076694561454}
+  - component: {fileID: 3837648530973516760}
+  - component: {fileID: 6942287248760909118}
+  - component: {fileID: 3094518052407787104}
+  m_Layer: 0
+  m_Name: Passage_20_21_43_58
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8908647076694561454
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7468149554750398238}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!33 &3837648530973516760
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7468149554750398238}
+  m_Mesh: {fileID: 9144598942794362193, guid: 9c39d8a6a8cbba240abfe860ac275318, type: 2}
+--- !u!23 &6942287248760909118
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7468149554750398238}
+  m_Enabled: 1
+  m_CastShadows: 0
+  m_ReceiveShadows: 0
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: 8e8ab9837e809a44ebb5b51c4c89e5a3, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_MaskInteraction: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &3094518052407787104
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7468149554750398238}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6a6241ca9a0eb4f43897660c791a876d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Podz.PreparedFortressNear
+  revision: 1
+  triangles: 192
+  key: Passage_20_21_43_58
+  sourceFingerprint: BshzKrTKcaJzT+qo1L0XS+9j+kmhoC3FVk1X4WOS8w4=
+  meshFingerprint: /kfSwmpkhFYbulAMiuNfjWUB54S5FYpcKJHH6qtZj8M=
+  mesh: {fileID: 9144598942794362193, guid: 9c39d8a6a8cbba240abfe860ac275318, type: 2}
+  roomSize: {x: 0, y: 0}
+  passageLength: 3.9
+  position: {x: 1028, y: 0, z: 6.2499995}
+  rotation: {x: -0, y: -0, z: -0, w: 1}
+  parts:
+  - name: Floor
+    sharedMesh: {fileID: 4300000, guid: 5dcd949663b1d704b9afe9dd1b966bf6, type: 2}
+    material: {fileID: 2100000, guid: 75c088193320e5243a386c447ff4bf09, type: 2}
+    localPosition: {x: 0, y: -0.1, z: 0}
+    localScale: {x: 3, y: 0.2, z: 3.9999995}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: WallL
+    sharedMesh: {fileID: 4300000, guid: 3d730b15b94046d4b88a18720a25e192, type: 2}
+    material: {fileID: 2100000, guid: 70e98a5ee864bc9468c9bf1ce98aba49, type: 2}
+    localPosition: {x: -1.35, y: 2.4, z: 0}
+    localScale: {x: 0.3, y: 4.8, z: 3.9999995}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  - name: WallR
+    sharedMesh: {fileID: 4300000, guid: aed53e6d999417544956fcad3132465a, type: 2}
+    material: {fileID: 2100000, guid: 70e98a5ee864bc9468c9bf1ce98aba49, type: 2}
+    localPosition: {x: 1.35, y: 2.4, z: 0}
+    localScale: {x: 0.3, y: 4.8, z: 3.9999995}
+    center: {x: 0, y: 0, z: 0}
+    size: {x: 1, y: 1, z: 1}
+    localRotation: {x: 0, y: 0, z: 0, w: 1}
+  edges:
+  - A: {x: 26.800049, y: 0, z: 4.25}
+    B: {x: 26.800049, y: 0, z: 5.583333}
+    Out: {x: -1, y: 0, z: 0}
+    Length: 1.333333
+    Seed: 210771
+  - A: {x: 26.800049, y: 0, z: 5.583333}
+    B: {x: 26.800049, y: 0, z: 6.916666}
+    Out: {x: -1, y: 0, z: 0}
+    Length: 1.333333
+    Seed: 237196
+  - A: {x: 26.800049, y: 0, z: 6.916666}
+    B: {x: 26.800049, y: 0, z: 8.249999}
+    Out: {x: -1, y: 0, z: 0}
+    Length: 1.333333
+    Seed: 263470
+  - A: {x: 29.199951, y: 0, z: 4.25}
+    B: {x: 29.199951, y: 0, z: 5.583333}
+    Out: {x: 1, y: 0, z: 0}
+    Length: 1.333333
+    Seed: 219203
+  - A: {x: 29.199951, y: 0, z: 5.583333}
+    B: {x: 29.199951, y: 0, z: 6.916666}
+    Out: {x: 1, y: 0, z: 0}
+    Length: 1.333333
+    Seed: 245628
+  - A: {x: 29.199951, y: 0, z: 6.916666}
+    B: {x: 29.199951, y: 0, z: 8.249999}
+    Out: {x: 1, y: 0, z: 0}
+    Length: 1.333333
+    Seed: 271902

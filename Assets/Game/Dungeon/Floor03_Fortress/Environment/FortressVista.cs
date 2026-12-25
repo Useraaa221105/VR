@@ -29,6 +29,7 @@ namespace Podz
         public int NetTriangles => ExtraTriangles + _frameTriangles - 12;
         public Collider Barrier { get; private set; }
         int _frameTriangles;
+        bool _authoring;
 
         struct Spot
         {
@@ -60,8 +61,17 @@ namespace Podz
                 view._scenery = new GameObject("View only - lost watch and broken span").transform;
                 view._scenery.SetParent(view.transform, false);
                 view._scenery.gameObject.SetActive(false);
-                view.Frame();
-                view.Compose(spot.Wall.sharedMaterial);
+                if(PreparedFortressVista.TryGet(view.Width,view.transform,view._shell.transform,spot.Wall.sharedMaterial,out var savedFrame,out var savedScenery))
+                {
+                    view._frame=savedFrame;view._frameTriangles=(int)savedFrame.GetIndexCount(0)/3;
+                    view.MountPreparedScenery(savedScenery);
+                    Debug.Log($"[Prepared F3 watch vista] MOUNT_PASS width={view.Width:R}; room={view.RoomIndex}; tris={view.NetTriangles}");
+                }
+                else
+                {
+                    view.Frame();
+                    view.Compose(spot.Wall.sharedMaterial);
+                }
                 if (view.ExtraRenderers != ExtraRendererLimit || view.NetTriangles > ExtraTriangleLimit)
                 {
                     Destroy(host);
@@ -190,7 +200,7 @@ namespace Podz
             _frame.SetVertices(pts);
             _frame.RecalculateNormals();
             _frame.RecalculateBounds();
-            _frame.UploadMeshData(true);
+            if(!_authoring)_frame.UploadMeshData(true);
         }
 
         void Compose(Material stock)
@@ -264,14 +274,9 @@ namespace Podz
         void Show(string name,Batch b,Material stock,Color baseColor,Color emission)
         {
             var mesh=Make(name,b);
-            mesh.UploadMeshData(true);
-            var mat=new Material(stock){name=name+" [opaque]"};
+            if(!_authoring)mesh.UploadMeshData(true);
+            var mat=CreateSceneryMaterial(name+" [opaque]",stock,baseColor,emission);
             _materials.Add(mat);
-            mat.SetColor("_BaseColor",baseColor);
-            mat.SetFloat("_Metallic",0);
-            mat.SetFloat("_Smoothness",.07f);
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor",emission);
             var go=new GameObject(name);
             go.transform.SetParent(_scenery,false);
             go.AddComponent<MeshFilter>().sharedMesh=mesh;
@@ -283,6 +288,124 @@ namespace Podz
             r.reflectionProbeUsage=ReflectionProbeUsage.Off;
             ExtraTriangles+=b.F.Count/3;
         }
+
+        internal static Material CreateSceneryMaterial(string name,Material stock,Color baseColor,Color emission)
+        {
+            var mat=new Material(stock){name=name};
+            mat.SetColor("_BaseColor",baseColor);
+            mat.SetFloat("_Metallic",0);
+            mat.SetFloat("_Smoothness",.07f);
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor",emission);
+            return mat;
+        }
+
+        internal static Material CreateSceneryMaterialForIndex(string name,Material stock,int index)
+        {
+            switch(index)
+            {
+                case 0:return CreateSceneryMaterial(name,stock,new Color(.24f,.27f,.31f),new Color(.018f,.024f,.03f));
+                case 1:return CreateSceneryMaterial(name,stock,new Color(.53f,.47f,.40f),new Color(.143f,.111f,.080f));
+                case 2:return CreateSceneryMaterial(name,stock,new Color(.49f,.55f,.57f),new Color(.206f,.229f,.237f));
+                default:throw new InvalidOperationException("Unknown vista palette");
+            }
+        }
+        void MountPreparedScenery(PreparedFortressVista.SceneryRow saved)
+        {
+            string[] names={"Dark reveal and ruined near bridgehead","Gated guard towers and suspended span","Far garrison roofs in the cavern"};
+            for(int i=0;i<3;i++)
+            {
+                var go=new GameObject(names[i]);go.transform.SetParent(_scenery,false);
+                var mesh=saved.meshes[i];go.AddComponent<MeshFilter>().sharedMesh=mesh;
+                var r=go.AddComponent<MeshRenderer>();
+                if(!PreparedFortressVista.PreparedMaterial(saved,i,out bool clone,out bool legacyColor))throw new InvalidOperationException("Vista material drift");
+                Material mat=saved.materials[i];
+                if(clone)
+                {
+                    mat=CreateSceneryMaterialForIndex(mat.name,saved.stock,i);
+                    _materials.Add(mat);
+                }
+                r.sharedMaterial=mat;
+                if(!clone&&legacyColor)
+                {
+                    var props=new MaterialPropertyBlock();props.SetVector("_Color",(Vector4)saved.stock.GetColor("_Color"));r.SetPropertyBlock(props);
+                }
+                r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
+                r.lightProbeUsage=LightProbeUsage.Off;r.reflectionProbeUsage=ReflectionProbeUsage.Off;
+                ExtraTriangles+=(int)mesh.GetIndexCount(0)/3;
+            }
+        }
+
+#if UNITY_EDITOR
+        // Every possible wall comes from the 45 validated saved room shells. Reproduce
+        // original host/wall transforms at every 4x4 grid cell, including world-offset rounding.
+        internal static void CollectPreparedVariants(SavedDungeonAssets assets,List<PreparedFortressVista.FrameRow> frames,List<PreparedFortressVista.SceneryRow> scenery)
+        {
+            if(assets==null||assets.FortressRooms==null||assets.FortressRooms.Length!=45)
+                throw new InvalidOperationException("FortressVista needs all saved room variants");
+            var keys=new HashSet<string>();
+            var preview=UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
+            var root=new GameObject("Fortress vista authoring preview"){hideFlags=HideFlags.HideAndDontSave};
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(root,preview);
+            root.transform.position=DungeonManager.Origin;
+            try
+            {
+                foreach(var block in assets.FortressRooms)
+                {
+                    if(block==null)throw new InvalidOperationException("Missing fortress shell");
+                    var size=block.RoomSize;
+                    foreach(var direction in Directions)
+                    {
+                        var right=Vector3.Cross(Vector3.up,direction);
+                        float across=Mathf.Abs(direction.z)>.5f?size.x:size.y;
+                        float along=(Mathf.Abs(direction.z)>.5f?size.y:size.x)*.5f;
+                        var source=FindSolidWall(block.transform,direction,right,across,along);
+                        if(source==null)continue; // actual opening or unsupported wall, as Pick
+                        var stock=source.sharedMaterial;
+                        if(!UnityEditor.EditorUtility.IsPersistent(stock))throw new InvalidOperationException("Nonpersistent fortress wall stock");
+                        var room=new GameObject("Room");room.transform.SetParent(root.transform,false);
+                        var wall=new GameObject("Wall");wall.transform.SetParent(room.transform,false);
+                        wall.transform.SetLocalPositionAndRotation(source.transform.localPosition,source.transform.localRotation);
+                        wall.transform.localScale=source.transform.localScale;
+                        var shell=wall.AddComponent<MeshFilter>();shell.sharedMesh=source.GetComponent<MeshFilter>().sharedMesh;
+                        var host=new GameObject("FortressVista_Dozor");host.transform.SetParent(room.transform,false);
+                        host.transform.localPosition=direction*along;host.transform.localRotation=Quaternion.LookRotation(direction);
+                        var view=host.AddComponent<FortressVista>();view._authoring=true;view._shell=shell;view.Width=across+Thickness*2f;
+                        try
+                        {
+                            for(int x=0;x<FloorGenerator.Grid;x++)for(int z=0;z<FloorGenerator.Grid;z++)
+                            {
+                                room.transform.position=FloorGenerator.CellCenter(DungeonManager.Origin,new Vector2Int(x,z));
+                                string key=PreparedFortressVista.FrameKey(view.Width,view.transform,wall.transform);
+                                if(!keys.Add(key))continue;
+                                view.Frame();
+                                if(view._frameTriangles!=96)throw new InvalidOperationException("Unexpected watch window triangles");
+                                frames.Add(new PreparedFortressVista.FrameRow{key=key,mesh=view._frame});
+                                view._meshes.Clear();view._frame=null;
+                            }
+                            if(!scenery.Exists(s=>s.width==view.Width&&s.stock==stock))
+                            {
+                                string sig=PreparedFortressVista.MaterialSignature(stock,out var tex);
+                                if(sig==null)throw new InvalidOperationException("Unsupported fortress vista material property");
+                                view._scenery=new GameObject("View only - lost watch and broken span").transform;
+                                view._scenery.SetParent(view.transform,false);view._scenery.gameObject.SetActive(false);
+                                view.Compose(stock);
+                                if(view.ExtraRenderers!=3||view.ExtraTriangles+96-12>ExtraTriangleLimit)
+                                    throw new InvalidOperationException("Unexpected fortress vista scenic geometry");
+                                scenery.Add(new PreparedFortressVista.SceneryRow{width=view.Width,stock=stock,signature=sig,stockTextures=tex,meshes=view._meshes.ToArray(),materials=view._materials.ToArray()});
+                                view._meshes.Clear();view._materials.Clear();
+                            }
+                        }
+                        finally{DestroyImmediate(room);}
+                    }
+                }
+            }
+            finally{DestroyImmediate(root);UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(preview);}
+            frames.Sort((a,b)=>string.CompareOrdinal(a.key,b.key));
+            scenery.Sort((a,b)=>{int i=a.width.CompareTo(b.width);if(i!=0)return i;
+                return string.CompareOrdinal(UnityEditor.AssetDatabase.GetAssetPath(a.stock),UnityEditor.AssetDatabase.GetAssetPath(b.stock));});
+        }
+#endif
 
         void OnDestroy()
         {

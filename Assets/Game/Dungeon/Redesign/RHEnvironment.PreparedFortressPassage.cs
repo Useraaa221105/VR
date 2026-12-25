@@ -225,7 +225,7 @@ namespace Podz
                     }
             }
 
-            static void ValidatePreparedPassage(int key, bool require, bool verifyFrames)
+            static void ValidatePreparedPassage(int key, bool require, bool verifyFrames, bool allowStaleSource = false)
             {
                 var path = PreparedPassagePath(key);
                 var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -245,7 +245,7 @@ namespace Podz
                     var b = new Backdrop(root.transform,root.transform,null,3,Vector3.zero);
                     if (!b.Ready || !prefab.TryGetComponent<PreparedFortressPassage>(out var marker) ||
                         !marker.Matches(source,floor,key,b._material) ||
-                        marker.SourceFingerprintValue != PreparedFortressPassage.ComputeSourceFingerprint(key))
+                        (!allowStaleSource && marker.SourceFingerprintValue != PreparedFortressPassage.ComputeSourceFingerprint(key)))
                         throw new InvalidOperationException("Prepared fortress passage source/signature differs: " + path);
                     float half = LegacyPreparedPassageHalf(source);
                     var mesh = prefab.GetComponent<MeshFilter>().sharedMesh;
@@ -273,6 +273,122 @@ namespace Podz
                     ValidatePreparedPassage(key,requireAll,requireAll);
             }
 
+            // Re-authoritative validation for all existing stock derivatives before
+            // updating only their source digest. No prefab/mesh is recreated, and
+            // a geometry mismatch prevents all writes. New/broken banks use Bake.
+            sealed class PassageRefresh
+            {
+                internal int Key;
+                internal string Path, Before, After, RootGuid, MarkerGuid, MeshGuid, SourceGuid, FloorGuid;
+                internal long RootId, MarkerId, MeshId, SourceId, FloorId;
+            }
+            static (string guid, long id) PassageIdentity(UnityEngine.Object asset)
+            {
+                if (asset == null || !UnityEditor.EditorUtility.IsPersistent(asset) ||
+                    !UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset,out string guid,out long id) ||
+                    string.IsNullOrEmpty(guid) || id==0)
+                    throw new InvalidOperationException("Prepared passage persistent identity unavailable.");
+                return (guid,id);
+            }
+            static PreparedFortressPassage CheckPassageRefreshIdentity(PassageRefresh plan)
+            {
+                var prefab=UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(plan.Path);
+                if(prefab==null||!prefab.TryGetComponent<PreparedFortressPassage>(out var marker))
+                    throw new InvalidOperationException("Prepared passage disappeared: "+plan.Path);
+                var mesh=marker.GetComponent<MeshFilter>().sharedMesh;
+                var source=LoadPreparedPassageSource(plan.Key,out var floor);
+                if(PassageIdentity(prefab)!=(plan.RootGuid,plan.RootId)||
+                   PassageIdentity(marker)!=(plan.MarkerGuid,plan.MarkerId)||
+                   PassageIdentity(mesh)!=(plan.MeshGuid,plan.MeshId)||
+                   PassageIdentity(source)!=(plan.SourceGuid,plan.SourceId)||
+                   PassageIdentity(floor)!=(plan.FloorGuid,plan.FloorId)||
+                   UnityEditor.AssetDatabase.GetAssetPath(mesh)!=SharedArcMeshPath)
+                    throw new InvalidOperationException("Prepared passage identity changed: "+plan.Path);
+                return marker;
+            }
+            static void WritePassageRefresh(PassageRefresh p,string from,string to)
+            {
+                var marker=CheckPassageRefreshIdentity(p);
+                if(marker.SourceFingerprintValue!=from)
+                    throw new InvalidOperationException("Prepared passage source digest changed unexpectedly: "+p.Path);
+                var edit=new UnityEditor.SerializedObject(marker);
+                var property=edit.FindProperty("sourceFingerprint");
+                if(property==null||property.stringValue!=from)throw new InvalidOperationException("Prepared passage digest property missing.");
+                property.stringValue=to;
+                edit.ApplyModifiedPropertiesWithoutUndo();
+                UnityEditor.EditorUtility.SetDirty(marker);
+                if(UnityEditor.PrefabUtility.SavePrefabAsset(marker.gameObject)==null ||
+                   CheckPassageRefreshIdentity(p).SourceFingerprintValue!=to)
+                    throw new InvalidOperationException("Prepared passage save/identity verification failed: "+p.Path);
+            }
+            [UnityEditor.MenuItem("Podz/Environment/Refresh existing prepared fortress passages exactly")]
+            internal static void RefreshPreparedFortressPassages()
+            {
+                if(UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode||UnityEditor.EditorApplication.isCompiling)
+                    throw new InvalidOperationException("Prepared fortress passage refresh requires idle Edit Mode.");
+                var plans=new List<PassageRefresh>();
+                var seen=new HashSet<string>(StringComparer.Ordinal);
+                foreach(int key in PreparedFortressPassage.StockKeys)
+                {
+                    // Regenerate the authoritative exact mesh and verify all 16
+                    // cardinal frames. Only the old source digest is ignored.
+                    ValidatePreparedPassage(key,true,true,true);
+                    string path=PreparedPassagePath(key);
+                    var prefab=UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                    var data=prefab.GetComponent<PreparedFortressPassage>();
+                    var mesh=data.GetComponent<MeshFilter>().sharedMesh;
+                    var source=LoadPreparedPassageSource(key,out var floor);
+                    var rootIdentity=PassageIdentity(prefab);var markerIdentity=PassageIdentity(data);
+                    var meshIdentity=PassageIdentity(mesh);var sourceIdentity=PassageIdentity(source);
+                    var floorIdentity=PassageIdentity(floor);
+                    if(!seen.Add(rootIdentity.guid)||markerIdentity.guid!=rootIdentity.guid||
+                       floorIdentity.guid!=sourceIdentity.guid||rootIdentity.guid==sourceIdentity.guid)
+                        throw new InvalidOperationException("Prepared passage identity/ownership conflict: "+path);
+                    plans.Add(new PassageRefresh{Key=key,Path=path,Before=data.SourceFingerprintValue,
+                        After=PreparedFortressPassage.ComputeSourceFingerprint(key),
+                        RootGuid=rootIdentity.guid,RootId=rootIdentity.id,MarkerGuid=markerIdentity.guid,MarkerId=markerIdentity.id,
+                        MeshGuid=meshIdentity.guid,MeshId=meshIdentity.id,SourceGuid=sourceIdentity.guid,SourceId=sourceIdentity.id,
+                        FloorGuid=floorIdentity.guid,FloorId=floorIdentity.id});
+                }
+                if(plans.Count!=PreparedFortressPassage.StockKeys.Length||plans.Count!=5)
+                    throw new InvalidOperationException("Prepared passage stock catalogue incomplete.");
+                var changed=new List<PassageRefresh>();
+                try
+                {
+                    foreach(var p in plans)
+                    {
+                        if(PreparedFortressPassage.ComputeSourceFingerprint(p.Key)!=p.After)
+                            throw new InvalidOperationException("Prepared passage source changed during verification: "+p.Path);
+                        if(p.Before==p.After)continue;
+                        // Register before mutation so a save exception also rolls back.
+                        changed.Add(p);
+                        WritePassageRefresh(p,p.Before,p.After);
+                    }
+                    UnityEditor.AssetDatabase.SaveAssets();
+                    foreach(var p in plans)CheckPassageRefreshIdentity(p);
+                    ValidatePreparedFortressPassages(true);
+                    Debug.Log($"[Prepared fortress passage refresh] PASS keys={plans.Count}; updated={changed.Count}; exact shared mesh, frames, GUID/localIDs unchanged.");
+                }
+                catch(Exception failure)
+                {
+                    var errors=new List<Exception>{failure};
+                    for(int i=changed.Count-1;i>=0;i--)
+                    {
+                        var p=changed[i];
+                        try
+                        {
+                            var marker=CheckPassageRefreshIdentity(p);
+                            if(marker.SourceFingerprintValue==p.After)WritePassageRefresh(p,p.After,p.Before);
+                            else if(marker.SourceFingerprintValue!=p.Before)
+                                throw new InvalidOperationException("Unexpected digest during passage rollback: "+p.Path);
+                        }
+                        catch(Exception rollback){errors.Add(rollback);}
+                    }
+                    try{UnityEditor.AssetDatabase.SaveAssets();}catch(Exception rollback){errors.Add(rollback);}
+                    throw new AggregateException("Prepared passage refresh failed; rollback attempted.",errors);
+                }
+                finally{PreparedPassageChecks.Clear();}
+            }
             internal static void BakePreparedFortressPassages()
             {
                 if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode)
