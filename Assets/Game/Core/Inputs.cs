@@ -68,7 +68,11 @@ namespace Podz
                     Mode = LaunchMode.Simulator;
             }
 #elif UNITY_STANDALONE_WIN
-            if (HasArgument("-podz-vr")) Mode = LaunchMode.Link;
+            if (!HasArgument("-podz-desktop"))
+            {
+                if (HasArgument("-podz-vr")) Mode = LaunchMode.Link;
+                else if (HasArgument("-podz-simulator")) Mode = LaunchMode.Simulator;
+            }
 #endif
             Debug.Log($"[Podz XR] requested mode={Mode}, smoothTurn={SmoothTurn}");
         }

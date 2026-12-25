@@ -252,9 +252,16 @@ namespace Podz
             PrepareBattleScore();
             pawBox=_paw.GetComponent<BoxCollider>();tailBox=_tail.GetComponent<BoxCollider>();
             if(mouthGlow==null){
-                var glow=GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                var col=glow.GetComponent<Collider>();col.enabled=false;Destroy(col);
-                glow.name="Жар в пасти";glow.transform.SetParent(_head,false);
+                // The primitive is only a mesh source. Never parent its delayed-destroy
+                // collider to a monster before MonsterCache.Build enumerates hit zones.
+                var sample=GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                sample.SetActive(false);
+                var sphereMesh=sample.GetComponent<MeshFilter>().sharedMesh;
+                Destroy(sample);
+                var glow=new GameObject("Жар в пасти");
+                glow.AddComponent<MeshFilter>().sharedMesh=sphereMesh;
+                glow.AddComponent<MeshRenderer>();
+                glow.transform.SetParent(_head,false);
                 glow.transform.localPosition=new Vector3(0,.05f,.96f);glow.transform.localScale=new Vector3(.26f,.15f,.22f);
                 mouthGlow=glow.GetComponent<Renderer>();mouthGlow.sharedMaterial=_flame.GetComponentInChildren<Renderer>(true).sharedMaterial;mouthGlow.enabled=false;
             }

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
@@ -67,7 +67,7 @@ namespace Podz
             sb.Append($"Реестр: {_alive.Count}, словарь: {_byId.Count}, на сцене: {inScene}, null: {nulls}, мёртвых в списке: {deadFlag}. ");
             bool ok = nulls == 0 && deadFlag == 0 && _alive.Count == _byId.Count && inScene == _alive.Count;
             sb.Append(MonsterCache.Audit()).Append(". ");
-            ok &= MonsterCache.EntryCount == _alive.Count;
+            ok &= MonsterCache.IsClean();
             sb.Append(ok ? "OK — кеш чистый" : "ОШИБКА — есть утечка");
             return sb.ToString();
         }

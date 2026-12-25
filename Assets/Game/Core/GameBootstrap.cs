@@ -9,6 +9,7 @@ namespace Podz
         [SerializeField] Transform tavernArchitecture;
         [SerializeField] SavedDungeonAssets savedWorld;
         [SerializeField] SavedMonsterPrefabs savedMonsters = new SavedMonsterPrefabs();
+        [SerializeField] GameObject xrSimulatorPrefab;
 
         void WarnIfReferencesAreMissing()
         {
@@ -69,11 +70,15 @@ namespace Podz
             WorldLighting.Apply(WorldLighting.Tavern);
             GameFlow.I.Init();
             GuestManager.I.Init();
-#if UNITY_EDITOR
-            // VR без шлема: XR Device Simulator из XR Interaction Toolkit (меню Podz → 5)
+#if UNITY_EDITOR || UNITY_STANDALONE_WIN
+            // Only the explicitly selected simulator mode creates virtual XR devices.
             if (XRIn.Mode == XRIn.LaunchMode.Simulator)
             {
-                var sim = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Samples/XR Interaction Toolkit/3.0.11/XR Device Simulator/XR Device Simulator.prefab");
+                var sim = xrSimulatorPrefab;
+#if UNITY_EDITOR
+                if (sim == null)
+                    sim = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Samples/XR Interaction Toolkit/3.0.11/XR Device Simulator/XR Device Simulator.prefab");
+#endif
                 if (sim != null) Instantiate(sim).name = "XR Device Simulator";
                 else Debug.LogError("[Podz XR] XR Device Simulator sample prefab is missing.");
             }

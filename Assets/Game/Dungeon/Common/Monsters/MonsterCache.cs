@@ -76,6 +76,14 @@ namespace Podz
             _byCollider.Clear();
         }
 
+        public static bool IsClean()
+        {
+            if (_entries.Count != MonsterRegistry.AliveCount) return false;
+            foreach (var kv in _byCollider)
+                if (kv.Key == null || kv.Value == null || kv.Value.Dead) return false;
+            return true;
+        }
+
         public static string Audit()
         {
             int nullKeys = 0;

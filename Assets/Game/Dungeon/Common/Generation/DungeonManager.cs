@@ -275,6 +275,7 @@ namespace Podz
             if (level == 3) FortressVista.Install(_root, _layout);
             DungeonAtmosphereOverlay.Install(_root, _layout, level, Arena);
             RHEnvironment.Install(_root, _layout, level, startPos);
+            if(level==1) TryMountCaveFallingStone();
             BackpackView.ClosePanel();
             PlayerRig.I.Teleport(startPos, 0f);
             PlayerRig.I.Health.ClearVisuals();
@@ -333,7 +334,7 @@ namespace Podz
                 _roomTypes.Add(type);
                 _roomNames.Add(RoomTypes.Names[level][type]);
                 RoomDecor.Build(_root, level, type, c, b, r.size);
-                Decorate(level, b, c, i == _layout.Start, i == _layout.Stairs, type);
+                Decorate(level, b, c, i == _layout.Start, i == _layout.Stairs, type, r);
             }
 
 
@@ -407,7 +408,7 @@ namespace Podz
             return _arrival;
         }
 
-        void Decorate(int level, Biome b, Vector3 c, bool start, bool stairs, int type)
+        void Decorate(int level, Biome b, Vector3 c, bool start, bool stairs, int type, Bounds room)
         {
             Vector3 Rnd() => c + new Vector3(UnityEngine.Random.Range(-3f, 3f), 0, UnityEngine.Random.Range(-3f, 3f));
             // светящиеся акценты по углам — главный «биомный» сигнал
@@ -454,13 +455,216 @@ namespace Podz
                 case 3:
                     if (type == 1 || type == 2) FakeArmor.Create(_root, Vector3.zero, 0).transform.position = c + new Vector3(UnityEngine.Random.Range(-3f, 3f), 0, 3.4f);
                     if (type == 4 || type == 5) Chest.Create(_root, Vector3.zero, 180f).transform.position = c + new Vector3(UnityEngine.Random.Range(-3f, 3f), 0, -3.3f);
-                    if (type == 3) Hazard.Create(_root, Rnd(), "маятник", new Color(0.9f, 0.9f, 1f), 1.0f, Dmg.TrapPendulum);
-                    else if (type == 2) Hazard.Create(_root, Rnd(), "дротики", new Color(1f, 0.3f, 0.2f), 0.9f, Dmg.TrapDarts);
-                    else if (type == 1 || UnityEngine.Random.value < 0.4f) Hazard.Create(_root, Rnd(), "огненная решётка", new Color(1f, 0.4f, 0.1f), 0.9f, Dmg.TrapFireGrate);
+                    if (type == 3) PlaceFortressTrap(room, Rnd(), "маятник", new Color(0.9f, 0.9f, 1f), 1.0f, Dmg.TrapPendulum);
+                    else if (type == 2) PlaceFortressTrap(room, Rnd(), "дротики", new Color(1f, 0.3f, 0.2f), 0.9f, Dmg.TrapDarts);
+                    else if (type == 1 || UnityEngine.Random.value < 0.4f) PlaceFortressTrap(room, Rnd(), "огненная решётка", new Color(1f, 0.4f, 0.1f), 0.9f, Dmg.TrapFireGrate);
                     if (type == 6) HealPickup.Create(_root, c + new Vector3(0, 0, 2.5f), 30f, HealKind.Well); // пункт 11: вместо свечи — колодец
                     break;
             }
             // пункт 11: случайного сухпайка больше нет — лечат только колодец и эликсир
+        }
+
+        // The open F1 cave deliberately has no visible overhead vault.
+        // Room 5 has an authored west gallery (RHEnvironment.F1Architecture,
+        // side 3, height 3.80 m). Inspect its mounted visual triangle mesh,
+        // not the hidden original collision shell.
+        void TryMountCaveFallingStone()
+        {
+            if(_layout==null||_layout.Rooms.Count!=8)return;
+            Hazard trap=null;
+            foreach(var item in Hazard.All)
+                if(item!=null&&item.Name=="сталактит"&&item.transform.IsChildOf(_root)){trap=item;break;}
+            if(trap==null)return;
+            var architecture=_root.GetComponentInChildren<F1PreparedRoomArchitecture>();
+            if(architecture==null||architecture.transform.childCount!=8||
+                !architecture.transform.GetChild(5).TryGetComponent<MeshFilter>(out var f)||
+                f.sharedMesh==null||!f.sharedMesh.isReadable||
+                !f.TryGetComponent<MeshRenderer>(out var visual)||!visual.enabled)
+            {
+                Debug.LogWarning("[Dungeon] не подтверждена видимая опора сталактита: нет доступной геометрии галереи Пещеры сталактитов.");
+                return;
+            }
+            var vertices=f.sharedMesh.vertices;var triangles=f.sharedMesh.triangles;
+            var room=_layout.Rooms[5];
+            var center=new Vector3(room.center.x,Origin.y,room.center.z);
+            var outward=Vector3.left;
+            Physics.SyncTransforms();
+            foreach(float inset in new[]{1.38f,1.6f,1.9f})
+                foreach(float along in new[]{.82f,1.52f,.12f,2.12f,-.58f,2.72f,-1.18f,3.12f})
+                {
+                    var p=center+outward*(room.extents.x-inset)+Vector3.forward*along;
+                    if(!TrapGround(p,room,Quaternion.identity,new Vector2(.79f,.79f),.9f,out var grounded))continue;
+                    foreach(float height in new[]{3.18f,3.03f,2.88f})
+                    {
+                        var rayOrigin=grounded+Vector3.up*height;
+                        if(!VisibleWallDistance(f.transform,vertices,triangles,rayOrigin,outward,2.4f,out float distance)||
+                            distance<.65f||distance>2.25f)continue;
+                        // Ensure the rock's root meets a real patch of masonry,
+                        // not a single isolated tip, rail or window edge.
+                        if(!VisibleWallDistance(f.transform,vertices,triangles,rayOrigin+Vector3.forward*.18f,outward,2.4f,out float sideA)||
+                            !VisibleWallDistance(f.transform,vertices,triangles,rayOrigin-Vector3.forward*.18f,outward,2.4f,out float sideB)||
+                            !VisibleWallDistance(f.transform,vertices,triangles,rayOrigin+Vector3.up*.16f,outward,2.4f,out float upper)||
+                            Mathf.Abs(sideA-distance)>.28f||Mathf.Abs(sideB-distance)>.28f||Mathf.Abs(upper-distance)>.28f)continue;
+                        if(trap.ConfigureCaveMount(grounded,outward,distance,height-.16f))
+                        {
+                            Debug.Log("[Dungeon] сталактит прикреплён к видимой западной галерее, расстояние "+distance.ToString("F2")+" м.");
+                            return;
+                        }
+                    }
+                }
+            Debug.LogWarning("[Dungeon] не подтверждена безопасная видимая опора сталактита; исходная точка сохранена для диагностики.");
+        }
+
+        // CPU ray/triangle intersection against just the one prepared F1
+        // architecture mesh, with one vertex/index copy per floor entry.
+        // Does not create a collider, a mesh, or touch the rendering settings.
+        static bool VisibleWallDistance(Transform meshTransform,Vector3[] vertices,int[] indices,
+            Vector3 origin,Vector3 direction,float maxDistance,out float nearest)
+        {
+            nearest=maxDistance;
+            var ro=meshTransform.InverseTransformPoint(origin);
+            var rd=meshTransform.InverseTransformVector(direction);
+            bool found=false;
+            for(int i=0;i+2<indices.Length;i+=3)
+            {
+                var a=vertices[indices[i]];var e1=vertices[indices[i+1]]-a;var e2=vertices[indices[i+2]]-a;
+                var normal=Vector3.Cross(e1,e2);
+                if(normal.sqrMagnitude<.00000001f)continue;
+                if(Vector3.Dot(meshTransform.TransformDirection(normal.normalized),-direction)<.35f)continue;
+                var pv=Vector3.Cross(rd,e2);
+                var det=Vector3.Dot(e1,pv);
+                if(Mathf.Abs(det)<.000001f)continue;
+                float inv=1f/det;
+                var offset=ro-a;
+                float u=Vector3.Dot(offset,pv)*inv;
+                if(u<0f||u>1f)continue;
+                var q=Vector3.Cross(offset,e1);
+                float v=Vector3.Dot(rd,q)*inv;
+                if(v<0f||u+v>1f)continue;
+                float t=Vector3.Dot(e2,q)*inv;
+                if(t<=.02f||t>=nearest)continue;
+                nearest=t;found=true;
+            }
+            return found;
+        }
+
+        // The layout and room type rolls stay untouched. Only the decoration
+        // site is checked; retries are deterministic and draw no random values.
+        void PlaceFortressTrap(Bounds room, Vector3 preferred, string name, Color color, float radius, float damage)
+        {
+            Physics.SyncTransforms();
+            bool pendulum=name=="маятник", dart=name=="дротики", wallMounted=pendulum||dart;
+            Vector2 half=pendulum?new Vector2(2.25f,.48f):new Vector2(radius,.82f);
+            float reach=pendulum?1.2f:radius;
+            var candidates=new List<(Vector3 point,Quaternion yaw,Vector3 outward,float score)>();
+            var center=new Vector3(room.center.x,Origin.y,room.center.z);
+            if(wallMounted)
+            {
+                // Can use a masonry segment beside a door, but prefer an entire
+                // solid wall. The ray below rejects the door opening itself.
+                for(int side=0;side<4;side++)
+                {
+                    var outward=Quaternion.Euler(0,side*90f,0)*Vector3.forward;
+                    var tangent=Vector3.Cross(Vector3.up,outward);
+                    float normalHalf=Mathf.Abs(outward.x)*room.extents.x+Mathf.Abs(outward.z)*room.extents.z;
+                    float tangentHalf=Mathf.Abs(tangent.x)*room.extents.x+Mathf.Abs(tangent.z)*room.extents.z;
+                    float limit=tangentHalf-(pendulum?half.x+.14f:radius+.14f);
+                    if(limit<0f) continue;
+                    var wall=center+outward*normalHalf;
+                    bool open=false;
+                    foreach(var mouth in _layout.Mouths)
+                        if((mouth.Center-wall).sqrMagnitude<.1f){open=true;break;}
+                    var yaw=pendulum?Quaternion.LookRotation(outward):Quaternion.LookRotation(Vector3.Cross(outward,Vector3.up));
+                    // Check multiple real inset distances and near corners; no
+                    // retry can add a random draw or alter the chosen room.
+                    foreach(float inset in pendulum?new[]{1.55f,1.95f,2.35f,2.65f}:new[]{1.47f,1.85f,2.2f})
+                    {
+                        for(int a=0;a<=10;a++)
+                        {
+                            float offset=Mathf.Lerp(-limit,limit,a/10f);
+                            var p=wall-outward*inset+tangent*offset;
+                            float score=(p-preferred).sqrMagnitude+(open?12f:0f)+inset*.05f;
+                            candidates.Add((p,yaw,outward,score));
+                        }
+                    }
+                }
+            }
+            else
+            {
+                candidates.Add((preferred,Quaternion.identity,Vector3.zero,-1f));
+                for(float x=room.min.x+half.x+.14f;x<=room.max.x-half.x-.14f;x+=.65f)
+                    for(float z=room.min.z+half.y+.14f;z<=room.max.z-half.y-.14f;z+=.65f)
+                    {
+                        var p=new Vector3(x,Origin.y,z);
+                        candidates.Add((p,Quaternion.identity,Vector3.zero,(p-preferred).sqrMagnitude));
+                    }
+            }
+            candidates.Sort((a,b)=>a.score.CompareTo(b.score));
+            foreach(var site in candidates)
+            {
+                if(!TrapGround(site.point,room,site.yaw,half,reach,out var grounded))continue;
+                float span=0f;
+                if(wallMounted && !TrapWall(grounded,site.outward,pendulum?3.4f:1.2f,out span))continue;
+                var trap=Hazard.Create(_root,grounded,name,color,radius,damage);
+                if(wallMounted)trap.ConfigureFortressMount(site.yaw,span);
+                return;
+            }
+            // A scene that genuinely has no legal site is reported, never
+            // silently populated with an inaccessible trap inside a wall.
+            Debug.LogWarning("[Dungeon] не найдено безопасное место для ловушки "+name+" в комнате "+room.center);
+            // The original saved-prefab path drew three values: period, phase,
+            // GlowRing phase. Preserve downstream monster RNG on rejection.
+            float discardedPeriod=UnityEngine.Random.Range(4f,6f);
+            _=UnityEngine.Random.Range(0f,discardedPeriod-1.2f);
+            _=UnityEngine.Random.value;
+        }
+
+        bool TrapGround(Vector3 p,Bounds room,Quaternion rot,Vector2 half,float reach,out Vector3 grounded)
+        {
+            grounded=p;
+            if(BlocksAccessSpawn(p,reach)||Horizontal(p-_arrival).sqrMagnitude<(reach+1.25f)*(reach+1.25f)||
+                !TryPlacementGround(p,out float y))return false;
+            grounded.y=y;
+            var rx=rot*Vector3.right;var rz=rot*Vector3.forward;
+            float ex=Mathf.Abs(rx.x)*half.x+Mathf.Abs(rz.x)*half.y;
+            float ez=Mathf.Abs(rx.z)*half.x+Mathf.Abs(rz.z)*half.y;
+            if(p.x-ex<room.min.x+.10f||p.x+ex>room.max.x-.10f||
+                p.z-ez<room.min.z+.10f||p.z+ez>room.max.z-.10f)return false;
+            foreach(var mouth in _layout.Mouths)
+            {
+                var d=p-mouth.Center;d.y=0;
+                if(Mathf.Abs(Vector3.Dot(d,mouth.Outward))<reach+1.2f &&
+                    Mathf.Abs(Vector3.Dot(d,Vector3.Cross(Vector3.up,mouth.Outward)))<reach+1.2f)return false;
+            }
+            foreach(var dir in new[]{rx,-rx,rz,-rz})
+                if(!TryPlacementGround(grounded+dir*.4f,out float sy)||Mathf.Abs(sy-y)>.08f)return false;
+            // Bottom stays .12 m above floor to avoid classifying the actual
+            // playable surface as an obstruction. The complete pendulum sweep
+            // envelope is checked, not just the centre point.
+            var box=new Vector3(half.x,1.65f,half.y);
+            int n=Physics.OverlapBoxNonAlloc(grounded+Vector3.up*1.77f,box,_placementOverlaps,rot,
+                Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+            if(n>=_placementOverlaps.Length)return false;
+            for(int i=0;i<n;i++)
+                if(_placementOverlaps[i]!=null&&_placementOverlaps[i].transform.IsChildOf(_root))return false;
+            return true;
+        }
+
+        bool TrapWall(Vector3 p,Vector3 outward,float height,out float distance)
+        {
+            // Select the nearest physical hit rather than first unordered
+            // RaycastNonAlloc entry. It must be a masonry wall, not a prop.
+            distance=0f;float nearest=float.PositiveInfinity;RaycastHit hit=default;
+            int n=Physics.RaycastNonAlloc(p+Vector3.up*height,outward,_placementRays,2.95f,
+                Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+            if(n>=_placementRays.Length)return false;
+            for(int i=0;i<n;i++)
+                if(_placementRays[i].collider!=null && _placementRays[i].distance<nearest)
+                {nearest=_placementRays[i].distance;hit=_placementRays[i];}
+            if(hit.collider==null||!hit.collider.transform.IsChildOf(_root)||
+                !hit.collider.name.StartsWith("Wall",StringComparison.Ordinal)||
+                Vector3.Dot(hit.normal,-outward)<.65f||nearest<.95f||nearest>2.9f)return false;
+            distance=nearest;return true;
         }
 
         public DragonArenaLayout Arena { get; private set; }

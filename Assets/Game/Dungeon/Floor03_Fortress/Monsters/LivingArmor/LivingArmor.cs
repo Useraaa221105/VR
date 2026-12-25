@@ -100,6 +100,22 @@ namespace Podz
         const float WakeRange = 7f;
         const float PatrolNoticeRange = 9f;
         const float StrikeStartRange = 1.68f;
+        // Retain observations only while the player is actually visible. A bounded local
+        // path search is used only when the normal collision-aware direct step is blocked.
+        const float RetainRange = 12f, PursuitMemory = 10f, PursuitCell = .65f;
+        const int PursuitSide = 17, PursuitCenter = 8, PursuitNodes = PursuitSide * PursuitSide;
+        Vector3 _observedAt, _planTarget, _failedPoint;
+        float _observedUntil, _nextPlan, _directRetry, _failedUntil;
+        bool _hasObservation;
+        readonly System.Collections.Generic.List<Vector3> _pursuitPath = new System.Collections.Generic.List<Vector3>(32);
+        int _pathIndex;
+        readonly float[] _pursuitCost = new float[PursuitNodes];
+        readonly int[] _pursuitParent = new int[PursuitNodes];
+        readonly byte[] _pursuitVisit = new byte[PursuitNodes], _pursuitWalkable = new byte[PursuitNodes];
+        static readonly RaycastHit[] PursuitHits = new RaycastHit[48];
+        static readonly Collider[] PursuitOverlaps = new Collider[48];
+        static readonly float[] PursuitExitAngles = { 85f, -85f, 125f, -125f, 160f, -160f, 180f };
+        static readonly float[] PursuitExitDistances = { .65f, .4f, .3f };
         public const float DefaultKneelTime = 3f;
         const float OverheadAngle = 24f;
         float WindupSeconds => ((IsXR ? Mathf.Max(attackWindup, .90f) : attackWindup) +
@@ -248,6 +264,12 @@ namespace Podz
 
         protected override void Tick(float dt)
         {
+            // Preserve the most recent real observation during fixed attack/recovery windows.
+            if (State == "Замах" || State == "Меч застрял" || State == "Открыт после взмаха" ||
+                State == "Пауза" || State == "На колене")
+            {
+                if (CanSeePlayer(RetainRange)) RememberVisible();
+            }
             switch (State)
             {
                 case "Спит":
@@ -260,9 +282,9 @@ namespace Podz
                     else Wander(patrolSpeed, dt);
                     break;
                 case "Наступает":
+                case "Поиск":
                     NoGlow();
-                    if (DistToPlayer > 12f) SetState("Патруль");
-                    else AdvanceOnPlayer(dt);
+                    TickPursuit(dt);
                     break;
                 case "Замах":
                     TickSwordAttack();
@@ -316,35 +338,309 @@ namespace Podz
                     }
                     break;
             }
-            if (State == "Спит" || State == "Патруль" || State == "Наступает")
+            if (State == "Спит" || State == "Патруль" || State == "Наступает" || State == "Поиск")
                 SetSafeSwordPose(_kneelSwordRest.position, _kneelSwordRest.rotation);
             else if (State == "На колене")
                 SetSafeSwordPose(_sword.localPosition, _sword.localRotation);
         }
 
+        void RememberVisible()
+        {
+            _observedAt = P.Feet;
+            _observedUntil = DTime.Now + PursuitMemory;
+            _hasObservation = true;
+        }
+
+        void ResetPursuitRoute()
+        {
+            _pursuitPath.Clear();
+            _pathIndex = 0;
+            _nextPlan = _directRetry = _failedUntil = 0f;
+        }
+
         bool NoticePlayer(float distance)
         {
             if (!PlayerInFront(NoticeCone) || !CanSeePlayer(distance)) return false;
+            ResetPursuitRoute();
+            RememberVisible();
             SetState("Наступает");
             return true;
         }
 
-        void AdvanceOnPlayer(float dt)
+        void TickPursuit(float dt)
         {
-            Vector3 direction = ToPlayerFlat;
-            Face(direction, dt, ChaseTurnSpeed);
-            float facing = Vector3.Dot(transform.forward, direction);
-            if (DistToPlayer < StrikeStartRange && facing > .3f)
+            if (CanSeePlayer(RetainRange))
             {
-                if (CanSeePlayer(StrikeStartRange)) SetState("Замах");
+                RememberVisible();
+                if (State == "Поиск") { ResetPursuitRoute(); SetState("Наступает"); }
+                AdvanceOnPlayer(dt);
                 return;
             }
+            if (!_hasObservation || DTime.Now >= _observedUntil ||
+                Flat(_observedAt - transform.position).sqrMagnitude <= .45f * .45f)
+            {
+                SetState("Патруль");
+                return;
+            }
+            // Nonattack state releases a queued attack and doorway-yield activation.
+            // Navigation uses this frozen observation, never the hidden player's feet.
+            if (State != "Поиск") { ResetPursuitRoute(); SetState("Поиск"); }
+            FollowObserved(_observedAt, dt, false);
+        }
 
-            // Rotate the shield into the approach, not a full-speed sideways slide.
-            // Retain the normal collision-aware Move, with no lunge inside sword distance.
-            if (DistToPlayer < StrikeStartRange || facing <= .3f) return;
-            float approach = Mathf.Lerp(.65f, 1f, Mathf.InverseLerp(.3f, .8f, facing));
-            Move(direction, chaseSpeed * ChasePace * approach, dt);
+        void AdvanceOnPlayer(float dt)
+        {
+            // Called only following a positive LOS observation.
+            Vector3 d = Flat(_observedAt - transform.position);
+            if (d.sqrMagnitude < .0001f) return;
+            if (d.sqrMagnitude < StrikeStartRange * StrikeStartRange &&
+                PursuitClear(transform.position, _observedAt, false))
+            {
+                Face(d, dt, ChaseTurnSpeed);
+                if (Vector3.Dot(transform.forward, d.normalized) > .3f) SetState("Замах");
+                return;
+            }
+            FollowObserved(_observedAt, dt, true);
+        }
+
+        protected override void CancelAttack()
+        {
+            // The shared update can cancel before Tick when sight vanishes during an attack.
+            if (!Dead && P != null && !P.Health.IsDead && State == "Замах" &&
+                _hasObservation && DTime.Now < _observedUntil)
+            {
+                ResetPursuitRoute();
+                if (CanSeePlayer(RetainRange)) { RememberVisible(); SetState("Наступает"); }
+                else SetState("Поиск");
+                return;
+            }
+            base.CancelAttack();
+        }
+
+        // Eye LOS is independent of the actual lower body passage. Preserve the same
+        // physical authority as Monster.Move and the local basilisk planner.
+        bool PursuitSolid(Collider c, Transform world)
+        {
+            return c != null && !c.isTrigger && c.transform.IsChildOf(world) &&
+                !c.transform.IsChildOf(transform) && !MonsterCache.TryGetMonster(c, out _) &&
+                c.GetComponentInParent<Monster>() == null;
+        }
+
+        bool PursuitSweep(Transform world, Vector3 from, Vector3 delta, float radius)
+        {
+            float len = delta.magnitude;
+            if (len < .001f) return true;
+            Vector3 direction = delta / len;
+            int n = Physics.SphereCastNonAlloc(from, radius, direction, PursuitHits, len, ~0, QueryTriggerInteraction.Ignore);
+            if (n == PursuitHits.Length) return false;
+            for (int i = 0; i < n; ++i)
+            {
+                var hit = PursuitHits[i];
+                if (!PursuitSolid(hit.collider, world)) continue;
+                if (hit.distance <= .001f)
+                {
+                    Vector3 away = from - hit.collider.ClosestPoint(from);
+                    float distance = away.magnitude;
+                    if (distance > .001f && Vector3.Dot(direction, away / distance) > .05f &&
+                        Vector3.Distance(from + delta, hit.collider.ClosestPoint(from + delta)) > distance + .01f)
+                        continue;
+                }
+                return false;
+            }
+            return true;
+        }
+
+        bool PursuitClear(Vector3 from, Vector3 to, bool neighbours = true)
+        {
+            Vector3 d = Flat(to - from);
+            if (d.sqrMagnitude < .000001f) return true;
+            if (Dungeon != null && Dungeon.BlocksPortalStep(Kind, from, to)) return false;
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            float r = Mathf.Max(.28f, Radius * .9f);
+            if (world != null &&
+                (!PursuitSweep(world, from + Vector3.up * (r + .05f), d, r) ||
+                 !PursuitSweep(world, from + Vector3.up * Mathf.Max(r + .1f, Height * .57f), d, r * .55f)))
+                return false;
+            if (neighbours)
+                foreach (var other in MonsterRegistry.Alive)
+                {
+                    if (other == null || other == this) continue;
+                    Vector3 step = d;
+                    if (other.LimitBodyStep(from, Radius, Height, ref step, true)) return false;
+                }
+            return true;
+        }
+
+        bool PursuitGround(Vector3 p)
+        {
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            if (world == null) return true;
+            int n = Physics.RaycastNonAlloc(p + Vector3.up * .32f, Vector3.down, PursuitHits, .65f, ~0, QueryTriggerInteraction.Ignore);
+            if (n == PursuitHits.Length) return false;
+            for (int i = 0; i < n; i++)
+            {
+                var hit = PursuitHits[i];
+                // Existing placement accepts floor differences only within .14m.
+                // Do not allow flat root motion to drift over a lower landing or void.
+                if (hit.normal.y >= .65f && Mathf.Abs(hit.point.y - p.y) <= .14f &&
+                    FloorOneReach.SolidWorld(hit.collider, world, transform)) return true;
+            }
+            return false;
+        }
+
+        bool PursuitNodeClear(Vector3 p, bool visibleTarget)
+        {
+            var world = Dungeon != null ? Dungeon.WorldRoot : null;
+            if (world != null)
+            {
+                float r = Mathf.Max(.28f, Radius * .9f);
+                if (!PursuitSphereClear(world, p + Vector3.up * (r + .05f), r) ||
+                    !PursuitSphereClear(world, p + Vector3.up * Mathf.Max(r + .1f, Height * .57f), r * .55f) ||
+                    !PursuitGround(p)) return false;
+            }
+            foreach (var other in MonsterRegistry.Alive)
+                if (other != null && other != this && other.OverlapsGroundBody(p, Radius, Height)) return false;
+            return !visibleTarget || Flat(p - _observedAt).sqrMagnitude >= .8f * .8f;
+        }
+
+        bool PursuitSphereClear(Transform world, Vector3 p, float r)
+        {
+            int n = Physics.OverlapSphereNonAlloc(p, r, PursuitOverlaps, ~0, QueryTriggerInteraction.Ignore);
+            if (n == PursuitOverlaps.Length) return false;
+            for (int i = 0; i < n; ++i)
+                if (PursuitSolid(PursuitOverlaps[i], world)) return false;
+            return true;
+        }
+
+        // Bounded local A*: reusable arrays, staggered replans, and a reachable frontier
+        // when the last visible target is outside the current grid or behind a long wall.
+        void BuildPursuitPath(Vector3 target, bool visibleTarget)
+        {
+            _pursuitPath.Clear();
+            _pathIndex = 0;
+            _planTarget = target;
+            _nextPlan = DTime.Now + .65f + (Id % 5) * .045f;
+            Vector3 origin = transform.position;
+            Vector3 Point(int i) => origin + new Vector3((i % PursuitSide - PursuitCenter) * PursuitCell, 0f,
+                (i / PursuitSide - PursuitCenter) * PursuitCell);
+            float H(int i) => Flat(target - Point(i)).magnitude;
+            int start = PursuitCenter * PursuitSide + PursuitCenter, best = start;
+            for (int i = 0; i < PursuitNodes; ++i)
+            {
+                _pursuitCost[i] = float.PositiveInfinity;
+                _pursuitParent[i] = -1;
+                _pursuitVisit[i] = _pursuitWalkable[i] = 0;
+            }
+            _pursuitCost[start] = 0f;
+            _pursuitVisit[start] = _pursuitWalkable[start] = 1;
+            float bestScore = float.PositiveInfinity;
+            for (int expanded = 0; expanded < 180; ++expanded)
+            {
+                int current = -1;
+                float score = float.PositiveInfinity;
+                for (int i = 0; i < PursuitNodes; ++i)
+                {
+                    if (_pursuitVisit[i] != 1) continue;
+                    float f = _pursuitCost[i] + H(i);
+                    if (f < score) { score = f; current = i; }
+                }
+                if (current < 0) break;
+                _pursuitVisit[current] = 2;
+                float h = H(current), frontier = h + .1f * _pursuitCost[current];
+                if (current != start && frontier < bestScore) { best = current; bestScore = frontier; }
+                if (current != start && h < (visibleTarget ? 1.4f : .45f) &&
+                    PursuitClear(Point(current), target, false))
+                {
+                    best = current;
+                    break;
+                }
+                for (int k = 0; k < 4; ++k)
+                {
+                    int d = (k + Id) % 4;
+                    int x = current % PursuitSide + (d == 0 ? 1 : d == 1 ? -1 : 0),
+                        z = current / PursuitSide + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                    if (x < 0 || z < 0 || x >= PursuitSide || z >= PursuitSide) continue;
+                    int next = z * PursuitSide + x;
+                    if (_pursuitVisit[next] == 2 || _pursuitCost[current] + PursuitCell >= _pursuitCost[next]) continue;
+                    if (_pursuitWalkable[next] == 0)
+                    {
+                        bool failed = DTime.Now < _failedUntil &&
+                            Flat(Point(next) - _failedPoint).sqrMagnitude < .4f * .4f;
+                        _pursuitWalkable[next] = (byte)(!failed && PursuitNodeClear(Point(next), visibleTarget) ? 1 : 2);
+                    }
+                    if (_pursuitWalkable[next] == 2 || !PursuitClear(Point(current), Point(next))) continue;
+                    _pursuitCost[next] = _pursuitCost[current] + PursuitCell;
+                    _pursuitParent[next] = current;
+                    _pursuitVisit[next] = 1;
+                }
+            }
+            for (int i = best; i != start && i >= 0; i = _pursuitParent[i]) _pursuitPath.Add(Point(i));
+            _pursuitPath.Reverse();
+            if (_pursuitPath.Count != 0) return;
+
+            // A coarse grid can be unavailable while touching a wall or another body.
+            // Try a small safe lateral/backward departure, but retain the same plan cooldown.
+            Vector3 direct = Flat(target - origin).normalized;
+            float sign = Id % 2 == 0 ? 1f : -1f;
+            foreach (float distance in PursuitExitDistances)
+            foreach (float angle in PursuitExitAngles)
+            {
+                Vector3 p = origin + Quaternion.AngleAxis(angle * sign, Vector3.up) * direct * distance;
+                if (DTime.Now < _failedUntil && Flat(p - _failedPoint).sqrMagnitude < .22f * .22f) continue;
+                if (!PursuitNodeClear(p, visibleTarget) || !PursuitClear(origin, p)) continue;
+                _pursuitPath.Add(p);
+                return;
+            }
+        }
+
+        void FailedPursuit(Vector3 p)
+        {
+            _failedPoint = p;
+            _failedUntil = DTime.Now + 1.5f;
+            _directRetry = DTime.Now + 1f;
+            _nextPlan = Mathf.Max(_nextPlan, DTime.Now + .18f);
+            _pursuitPath.Clear();
+            _pathIndex = 0;
+        }
+
+        bool StepPursuit(Vector3 target, float dt)
+        {
+            Vector3 d = Flat(target - transform.position);
+            if (d.sqrMagnitude < .0001f) return true;
+            d.Normalize();
+            Face(d, dt, ChaseTurnSpeed);
+            float facing = Vector3.Dot(transform.forward, d);
+            if (facing <= .3f) return true; // Rotate the shield into approach, no sideways slide.
+            float speed = chaseSpeed * ChasePace * Mathf.Lerp(.65f, 1f, Mathf.InverseLerp(.3f, .8f, facing));
+            return PursuitGround(transform.position + d * (speed * dt)) && Move(d, speed, dt);
+        }
+
+        void FollowObserved(Vector3 target, float dt, bool visibleTarget)
+        {
+            Vector3 direct = Flat(target - transform.position);
+            if (direct.sqrMagnitude < .0001f) return;
+            while (_pathIndex < _pursuitPath.Count &&
+                Flat(_pursuitPath[_pathIndex] - transform.position).sqrMagnitude < .18f * .18f) _pathIndex++;
+            if (_pathIndex < _pursuitPath.Count && DTime.Now >= _nextPlan &&
+                Flat(target - _planTarget).sqrMagnitude > 1.8f * 1.8f)
+            {
+                _pursuitPath.Clear();
+                _pathIndex = 0;
+            }
+            if (_pathIndex < _pursuitPath.Count)
+            {
+                // Keep a waypoint until reached or blocked instead of oscillating to direct
+                // movement on each intermittent line-of-sight/clearance change.
+                Vector3 waypoint = _pursuitPath[_pathIndex];
+                if (!StepPursuit(waypoint, dt)) FailedPursuit(waypoint);
+                return;
+            }
+            if (DTime.Now >= _directRetry && PursuitClear(transform.position, target))
+            {
+                if (!StepPursuit(target, dt)) FailedPursuit(transform.position + direct.normalized * .65f);
+                return;
+            }
+            if (DTime.Now >= _nextPlan) BuildPursuitPath(target, visibleTarget);
         }
 
         void SetSafeSwordPose(Vector3 position, Quaternion rotation)
@@ -587,6 +883,12 @@ namespace Podz
 
         protected override void OnStateChanged(string from, string to)
         {
+            if (to == "Патруль" || to == "Спит")
+            {
+                _hasObservation = false;
+                ResetPursuitRoute();
+            }
+            else if (to == "Замах" || to == "На колене") ResetPursuitRoute();
             if (from == "Меч застрял" || from == "Открыт после взмаха" || from == "Пауза" ||
                 (from == "Замах" && to != "Меч застрял" && to != "Открыт после взмаха" && to != "Пауза"))
                 ResetSwordPose();

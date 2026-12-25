@@ -7,7 +7,7 @@ namespace Podz
 {
     // One static view per floor. Never modifies a collider, navmesh, room, light or post-processing setting.
     // Install only after gameplay generation. Scene owns all temporary meshes and material copies.
-    public sealed class DungeonScenicVista : MonoBehaviour
+    public sealed partial class DungeonScenicVista : MonoBehaviour
     {
         public const int RoomIndex = 4;
         const string AuthoredRuinsRoom = "F2_Room_4_6_13x13_Ports6";
@@ -59,6 +59,20 @@ namespace Podz
             var view = host.AddComponent<DungeonScenicVista>();
             try
             {
+                if(view.MountPreparedScenic(level,wall,courses))
+                {
+                    if(!cave)view.InstallRuinsWind(room);
+                    view.SetSceneryVisible(true);
+                    return view;
+                }
+                // The fixed visual geometry is authored once in the Editor. A stale
+                // catalog never creates a parallel runtime copy.
+                if(!PreparedScenicVista.CaptureRequested)
+                {
+                    Debug.LogWarning("[Prepared scenic vista] Missing/stale catalog; original wall retained, floor "+level);
+                    Destroy(host);
+                    return null;
+                }
                 // A high, blind stone sill remains, starting at ground and continuing above hand reach.
                 // There must never be a visible doorway behind an invisible collision plane.
                 // Plane convention: positive distance points INSIDE the cut-out prism.
@@ -81,6 +95,9 @@ namespace Podz
                     Destroy(host);
                     return null;
                 }
+#if UNITY_EDITOR
+                view.CapturePreparedScenic(level);
+#endif
                 if (!cave) view.InstallRuinsWind(room);
                 view.SetSceneryVisible(true);
                 return view;
@@ -256,7 +273,7 @@ namespace Podz
             _meshes.Add(m);
             m.SetVertices(v); m.SetNormals(n); m.SetTangents(tg); m.SetUVs(0, uv);
             m.SetTriangles(output,0);
-            m.UploadMeshData(true);
+            m.UploadMeshData(!PreparedScenicVista.CaptureRequested);
             _edits.Add((f,original,m));
             RenderShellTrianglesBefore += input.Length/3;
             RenderShellTrianglesAfter += output.Count/3;
@@ -345,7 +362,7 @@ namespace Podz
             _meshes.Add(m);
             m.SetVertices(source.Vertices); m.SetUVs(0,source.Uvs); m.SetTriangles(source.Faces,0);
             m.RecalculateNormals();
-            m.UploadMeshData(true);
+            m.UploadMeshData(!PreparedScenicVista.CaptureRequested);
             var mat = new Material(material) { name = name + " (opaque)" };
             _materials.Add(mat);
             mat.SetColor("_BaseColor",tint);
@@ -469,4 +486,5 @@ namespace Podz
         }
     }
 }
+
 
