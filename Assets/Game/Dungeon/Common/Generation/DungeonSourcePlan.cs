@@ -15,7 +15,7 @@ namespace Podz
         {
             var state=UnityEngine.Random.state;
             try {
-                if(floor==3 && requestedRooms!=0 && (requestedRooms<6 || requestedRooms>9))throw new InvalidOperationException("Крепость: число комнат 0 (как в игре) или 6–9. Этажи1/2 сохраняют восемь исходных комнат.");
+                if(floor==3 && requestedRooms!=0 && requestedRooms!=8)throw new InvalidOperationException("Крепость: фиксированные восемь комнат (0 или 8). Этажи 1/2 сохраняют исходные планировки.");
                 UnityEngine.Random.InitState(seed); var p=new DungeonSourcePlan {Floor=floor};
                 if(floor==1)UpperCaves.DescribeBlocksForEditor(p);
                 else if(floor==2)OvergrownRuins.DescribeBlocksForEditor(p);

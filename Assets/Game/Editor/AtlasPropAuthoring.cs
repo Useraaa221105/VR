@@ -44,9 +44,15 @@ namespace Podz.EditorTools
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Выключи Play Mode перед сохранением модулей крепости.");
             int count = 0;
-            foreach (var size in new [] {new Vector2(8,8),new Vector2(12,8),new Vector2(8,11)})
-                foreach (var hall in new [] {false,true})
+            var plan = DungeonSourcePlan.Read(3, 0, 8);
+            if (plan.Rooms.Count != 8 || plan.Edges.Count != 8) throw new InvalidOperationException("Wrong fixed fortress plan.");
+            var required = new System.Collections.Generic.HashSet<(Vector2, bool)>();
+            for (int room = 0; room < plan.Rooms.Count; room++)
                 {
+                    var bounds = plan.Rooms[room];
+                    var size = new Vector2(bounds.size.x, bounds.size.z);
+                    bool hall = plan.RoomTypes[room] == 3;
+                    if (!required.Add((size, hall))) continue;
                     var name = $"Vault_{size.x:00}x{size.y:00}_{(hall ? "Hall" : "Room")}";
                     string dir = "Assets/Game/Dungeon/Locations/Resources/Locations/FortressVaults/" + name;
                     if (AssetDatabase.IsValidFolder(dir)) continue; // never overwrite hand edits

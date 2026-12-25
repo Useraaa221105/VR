@@ -67,7 +67,11 @@ namespace Podz
                 if(floor==3) b.RepairFortressContinuity(view);
                 if(floor==4) b.DressDragonMasonry(view);
                 b.Flush(view);
-                view.Level=floor; view.ClearCaveAir=floor>=2 || b.OpenFirstFloor; view.Switch(true);
+                view.Level=floor; view.ClearCaveAir=floor>=2 || b.OpenFirstFloor;
+#if UNITY_EDITOR
+                PreparedFixedFortress.EditorRememberBeforeSwitch(view);
+#endif
+                view.Switch(true);
                 if(!b.HasF1Exterior) BlueVistas.Install(world,layout,floor);
                 return view;
             }

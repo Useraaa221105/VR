@@ -539,35 +539,72 @@ namespace Podz.EditorLab
                 frame.left = VrInputFrame.Neutral().left;
             }
 
-            IEnumerator SlimeStroke(Slime slime, Tool tool, BoxCollider body, string label, float until)
+            static bool SlimeHitGeometry(HitInfo hit, Tool tool, Slime slime, bool edge)
+            {
+                if (hit.Tool != tool || hit.Collider == null ||
+                    !hit.Collider.TryGetComponent<HitZone>(out var zone) || zone.Owner != slime ||
+                    !hit.Down || hit.Speed < Slime.MinimumSpatulaSpeed)
+                    return false;
+                float vertical = Mathf.Abs(Vector3.Dot(hit.BladeNormal.normalized, Vector3.up));
+                return edge ? hit.Edge && vertical <= .45f : hit.Flat && vertical >= Mathf.Cos(45f * Mathf.Deg2Rad);
+            }
+
+            IEnumerator SlimeStroke(Slime slime, Tool tool, BoxCollider body, string label, float until, bool edge, SlimeObservation obs)
             {
                 var localTip = tool.transform.InverseTransformPoint(tool.Tip.position);
                 var initialTip = tool.Tip.position;
+                var initialRotation = tool.transform.rotation;
+                float start = Time.time, priorHit = Tool.LastHitTime;
                 StickL(Vector2.zero);
-                // Raise above the live box, settle, then lower .42 m over 12 virtual frames.
-                // The settled timing avoids diluting the velocity sample with an earlier upward lift.
-                for (int i = 1; i <= 30 && SlimeLive && Time.realtimeSinceStartup < until; i++)
+                // Raise, roll above the target, settle, then swing down. The input
+                // drives the real hand; no tool transform writes or direct OnHit.
+                for (int i = 0; i < 100 && SlimeLive && Time.realtimeSinceStartup < until; i++)
                 {
                     if (slime == null || slime.Dead || body == null || !body.enabled || P.Right.HeldTool != tool) yield break;
                     if (slime.State == "Прыжок" || slime.State == "На лице" || slime.State == "Падает") yield break;
+                    if (edge && (slime.State != "Оглушён" || slime.StateAge >= Slime.StunTime)) yield break;
+                    float elapsed = Time.time - start;
                     var b = body.bounds;
                     var high = new Vector3(b.center.x, b.max.y + .34f, b.center.z);
-                    var tip = i <= 8 ? Vector3.Lerp(initialTip, high, i / 8f) :
-                        high - Vector3.up * (.42f * Mathf.Clamp01((i - 18) / 12f));
                     var direction = Flat(b.center - P.Feet);
                     if (direction.sqrMagnitude < .025f) direction = Flat(P.HeadForward);
                     var rot = Quaternion.LookRotation(direction, Vector3.up);
+                    if (edge) rot *= Quaternion.AngleAxis(90f, Vector3.forward);
+                    if (elapsed < .10f) rot = initialRotation;
+                    else if (elapsed < .20f) rot = Quaternion.Slerp(initialRotation, rot, (elapsed - .10f) / .10f);
+                    bool descent = elapsed >= .32f;
+                    if (descent)
+                    {
+                        float bladeVertical = Mathf.Abs(Vector3.Dot(tool.BladeNormal.normalized, Vector3.up));
+                        if ((edge && bladeVertical > .45f) || (!edge && bladeVertical < Mathf.Cos(45f * Mathf.Deg2Rad)))
+                        {
+                            Debug.Log($"[Slime QA] Refused {label}: tracked blade vertical={bladeVertical:F2}, edge requested={edge}.");
+                            yield break;
+                        }
+                    }
+                    var tip = elapsed < .10f ? Vector3.Lerp(initialTip, high, elapsed / .10f) :
+                        high - Vector3.up * (.42f * Mathf.Clamp01((elapsed - .32f) / .13f));
                     var handPosition = tip - rot * localTip;
                     if (Vector3.Distance(handPosition, P.HeadPos - Vector3.up * .27f) > .95f) yield break;
                     var hand = frame.right;
                     hand.pose = VirtualVrInput.FromWorldPose(handPosition, rot);
                     hand.grip = 1f; hand.trigger = 0f; frame.right = hand;
                     SlimeLook(b.center);
-                    SlimeInput(label + (i <= 18 ? "-raise-hold" : "-flat-down"));
+                    SlimeInput(label + (!descent ? "-raise-roll-hold" : edge ? "-edge-down" : "-flat-down"));
                     yield return null;
+                    // Validate the observed production contact, not the requested pose.
+                    if (!edge && slime != null && slime.State == "Оглушён" &&
+                        slime.LastHuntDecision == "slime-stunned" && Tool.LastHitTime > priorHit &&
+                        SlimeHitGeometry(Tool.LastHit, tool, slime, false))
+                    {
+                        obs.flatStun = true; obs.flatSpeed = Tool.LastHit.Speed;
+                        obs.flatVertical = Mathf.Abs(Vector3.Dot(Tool.LastHit.BladeNormal.normalized, Vector3.up));
+                        Shot("slime-first-flat-hit");
+                        yield break;
+                    }
+                    if (elapsed >= .45f) yield break;
                 }
             }
-
             sealed class SlimeObservation
             {
                 public DeathReason? defeat;
@@ -575,14 +612,14 @@ namespace Podz.EditorLab
                 public int id;
                 public Vector3 drop;
                 public int freshJelly;
-                public bool heldAtCapture, flatStun, dodge, face, inputAttack;
+                public bool heldAtCapture, flatStun, edgeCut, dodge, face, inputAttack;
                 public string decision = "-", state = "-";
-                public float distance, hp;
+                public float distance, hp, flatSpeed, edgeSpeed, flatVertical, edgeVertical;
                 public bool Success => defeat == DeathReason.Captured && freshJelly > 0 && heldAtCapture && inputAttack &&
-                    decision == "jelly-released";
+                    decision == "jelly-released" && flatStun && edgeCut;
                 public string Detail =>
                     $"slime={id}; state={state}; decision={decision}; death={defeat}; jelly={freshJelly}; drop={drop}; " +
-                    $"real-grip={heldAtCapture}; stroke={inputAttack}; flat-stun={flatStun}; side-step={dodge}; face={face}; distance={distance:F2}; HP={hp:F1}";
+                    $"real-grip={heldAtCapture}; stroke={inputAttack}; flat-stun={flatStun} ({flatSpeed:F2}m/s, vertical={flatVertical:F2}); edge-cut={edgeCut} ({edgeSpeed:F2}m/s, vertical={edgeVertical:F2}); side-step={dodge}; face={face}; distance={distance:F2}; HP={hp:F1}";
             }
 
             IEnumerator FightOrdinarySlime(Slime slime, Tool tool, SlimeObservation obs, float deadline)
@@ -597,6 +634,12 @@ namespace Podz.EditorLab
                     if (target == null || target.Id != obs.id) return;
                     obs.defeat = reason; obs.decision = target.LastHuntDecision; obs.state = target.State;
                     obs.heldAtCapture = P != null && P.Right.HeldTool == tool && SlimeLive;
+                    if (reason == DeathReason.Captured && target is Slime captured &&
+                        SlimeHitGeometry(Tool.LastHit, tool, captured, true))
+                    {
+                        obs.edgeCut = true; obs.edgeSpeed = Tool.LastHit.Speed;
+                        obs.edgeVertical = Mathf.Abs(Vector3.Dot(Tool.LastHit.BladeNormal.normalized, Vector3.up));
+                    }
                     foreach (var loot in DungeonLoot.All)
                     {
                         if (loot == null || loot.Id != ItemId.SlimeJelly || loot.Amount <= 0 ||
@@ -641,10 +684,8 @@ namespace Podz.EditorLab
                         if (clearHand && (open || first) && swipes < 8 && Time.frameCount >= nextSwipe)
                         {
                             obs.inputAttack = true;
-                            yield return SlimeStroke(slime, tool, body, "slime-stroke-" + (++swipes), until);
+                            yield return SlimeStroke(slime, tool, body, "slime-stroke-" + (++swipes), until, stunned, obs);
                             if (obs.defeat.HasValue || slime == null || slime.Dead) break;
-                            if (!stunned && slime.State == "Оглушён" && slime.LastHuntDecision == "slime-stunned")
-                            { obs.flatStun = true; Shot("slime-first-flat-hit"); }
                             nextSwipe = Time.frameCount + 7;
                             continue;
                         }
@@ -719,10 +760,39 @@ namespace Podz.EditorLab
 
                 var h = frame.head; h.position.y = .93f; frame.head = h;
                 yield return Frames(Key("jelly-crouch-and-settle"), 18);
-                var col = jelly == null ? null : jelly.GetComponent<Collider>() ?? jelly.GetComponentInChildren<Collider>();
-                if (!Active() || col == null || !col.enabled)
+                // SlimeSplitVisual intentionally hides its one legitimate reward, including
+                // colliders and CanGrab, for .92 seconds of gameplay time. The lab can use
+                // a fixed simulation step, so a fixed wall-clock/frame delay is not proof
+                // that this presentation finished. Keep observing the very same reward.
+                Collider LivePickupCollider()
                 {
-                    check(Key("jelly-left-grip"), false, "same drop has no live pickup collider");
+                    if (jelly == null || jelly.Amount <= 0) return null;
+                    var rootCollider = jelly.GetComponent<Collider>();
+                    if (rootCollider != null && rootCollider.enabled && rootCollider.gameObject.activeInHierarchy)
+                        return rootCollider;
+                    foreach (var candidate in jelly.GetComponentsInChildren<Collider>(true))
+                        if (candidate.enabled && candidate.gameObject.activeInHierarchy) return candidate;
+                    return null;
+                }
+                var col = LivePickupCollider();
+                float presentationStarted = Time.time, realStarted = Time.realtimeSinceStartup;
+                while (Active() && jelly != null && jelly.Amount > 0 &&
+                    (col == null || !jelly.CanGrab(P.Left)) &&
+                    Time.time - presentationStarted < 2f && Time.realtimeSinceStartup - realStarted < 6f)
+                {
+                    StickL(Vector2.zero);
+                    var left = frame.left; left.grip = left.trigger = 0f; left.stick = Vector2.zero; frame.left = left;
+                    var right = frame.right; right.grip = right.trigger = 0f; right.stick = Vector2.zero; frame.right = right;
+                    SlimeLook(jelly.transform.position);
+                    yield return Frames(Key("jelly-wait-real-capture-presentation"), 1);
+                    col = LivePickupCollider();
+                }
+                bool pickupReady = Active() && jelly != null && col != null && jelly.CanGrab(P.Left);
+                check(Key("jelly-original-reward-ready"), pickupReady,
+                    $"same captured drop; waited={Time.time - presentationStarted:F2}s game/{Time.realtimeSinceStartup - realStarted:F2}s real; live collider={col != null}");
+                if (!pickupReady)
+                {
+                    check(Key("jelly-left-grip"), false, "same drop did not become grabbable after its presentation; no forced enable or replacement");
                     Shot(Key("jelly-pickup-missing")); yield break;
                 }
                 var delta = Flat(col.bounds.center - P.Feet);
@@ -832,33 +902,82 @@ namespace Podz.EditorLab
 
             IEnumerator MushroomDownstroke(Mushroom m, BoxCollider cap, Tool net, float deadline)
             {
+                const float armLimit = .94f;
                 var localTip = net.transform.InverseTransformPoint(net.Tip.position);
-                var startPalm = P.Right.transform.position; var startRotation = P.Right.transform.rotation;
                 StickL(Vector2.zero);
-                var crouch = frame.head; crouch.position.y = 1.11f; frame.head = crouch;
-                // The net hoop must cross the cap's CENTER plane, not merely touch the top.
-                // Keep its normal straight up and build genuine downward velocity in the tracking samples.
-                for (int i = 1; i <= 33 && SlimeLive && Time.realtimeSinceStartup < deadline; i++)
+                // The old pose at 1.11 m and a 1.23 m approach could not reach the cap plane.
+                // Deep crouch is sent through the HMD input first, not through a Transform write.
+                var crouch = frame.head; crouch.position.y = .88f; frame.head = crouch;
+                for (int i = 0; i < 7 && SlimeLive && Time.realtimeSinceStartup < deadline; i++)
                 {
                     if (m == null || m.Dead || cap == null || !cap.enabled ||
                         !MushroomOpen(m.State) || P.Right.HeldTool != net) yield break;
+                    SlimeLook(cap.transform.TransformPoint(cap.center));
+                    SlimeInput("mushroom-settle-deep-crouch");
+                    yield return null;
+                }
+                if (m == null || m.Dead || cap == null || !cap.enabled ||
+                    !MushroomOpen(m.State) || P.Right.HeldTool != net) yield break;
+                var capCenter = cap.transform.TransformPoint(cap.center);
+                var aim = Flat(capCenter - P.Feet);
+                if (aim.sqrMagnitude < .04f) yield break;
+                var facing = Quaternion.LookRotation(aim, Vector3.up);
+                var shoulder = P.HeadPos - Vector3.up * .27f;
+                var upperPalm = capCenter + Vector3.up * .32f - facing * localTip;
+                var lowerPalm = capCenter - Vector3.up * .08f - facing * localTip;
+                if (P.HeadPos.y - P.Feet.y > 1.03f ||
+                    Vector3.Distance(upperPalm, shoulder) > armLimit - .02f ||
+                    Vector3.Distance(lowerPalm, shoulder) > armLimit - .02f)
+                {
+                    Debug.Log($"[Mushroom QA] Reach rejected BEFORE stroke: eye={P.HeadPos.y-P.Feet.y:F2}; " +
+                        $"high={Vector3.Distance(upperPalm,shoulder):F2}m; low={Vector3.Distance(lowerPalm,shoulder):F2}m; limit={armLimit:F2}m");
+                    yield break;
+                }
+
+                var initialTip = net.Tip.position;
+                var initialRotation = net.transform.rotation;
+                float started = Time.time;
+                bool beganDown = false;
+                // Raise and align, then hold for longer than the production 100 ms velocity buffer.
+                // The input drives the real grip with a timed downward 40 cm stroke crossing the cap center.
+                for (int i = 0; i < 100 && SlimeLive && Time.realtimeSinceStartup < deadline; i++)
+                {
+                    if (m == null || m.Dead || cap == null || !cap.enabled ||
+                        !MushroomOpen(m.State) || P.Right.HeldTool != net) yield break;
+                    float elapsed = Time.time - started;
                     var center = cap.transform.TransformPoint(cap.center);
-                    var high = center + Vector3.up * .39f;
-                    var tip =
-                        high - Vector3.up * (.54f * Mathf.Clamp01((i - 18) / 15f));
                     var direction = Flat(center - P.Feet);
                     if (direction.sqrMagnitude < .04f) yield break;
                     var goalRotation = Quaternion.LookRotation(direction, Vector3.up);
-                    var goalPalm = tip - goalRotation * localTip;
-                    var palm = i <= 8 ? Vector3.Lerp(startPalm, goalPalm, i / 8f) : goalPalm;
-                    var rot = i <= 8 ? Quaternion.Slerp(startRotation, goalRotation, i / 8f) : goalRotation;
-                    if (Vector3.Distance(palm, P.HeadPos - Vector3.up * .27f) > .94f) yield break;
+                    var high = center + Vector3.up * .32f;
+                    bool down = elapsed >= .30f;
+                    if (down && !beganDown)
+                    {
+                        float normalY = Vector3.Dot(net.BladeNormal.normalized, Vector3.up);
+                        float above = Vector3.Dot(net.Tip.position - center, net.BladeNormal.normalized);
+                        if (normalY < .9f || above < .20f)
+                        {
+                            Debug.Log($"[Mushroom QA] Refused descent: actual hoop up={normalY:F2}, height={above:F2}m.");
+                            yield break;
+                        }
+                        beganDown = true;
+                    }
+                    var tip = elapsed < .16f ? Vector3.Lerp(initialTip, high, elapsed / .16f) :
+                        high - Vector3.up * (.40f * Mathf.Clamp01((elapsed - .30f) / .18f));
+                    var rot = elapsed < .16f ? Quaternion.Slerp(initialRotation, goalRotation, elapsed / .16f) : goalRotation;
+                    var palm = tip - rot * localTip;
+                    if (Vector3.Distance(palm, P.HeadPos - Vector3.up * .27f) > armLimit)
+                    {
+                        Debug.Log($"[Mushroom QA] Reach limit mid-stroke ({elapsed:F2}s), no capture credit.");
+                        yield break;
+                    }
                     var hand = frame.right;
                     hand.pose = VirtualVrInput.FromWorldPose(palm, rot);
                     hand.grip = 1f; hand.trigger = 0f; frame.right = hand;
                     SlimeLook(center);
-                    SlimeInput(i <= 18 ? "mushroom-hoop-above-cap" : "mushroom-hoop-sweeps-down-across-cap");
+                    SlimeInput(down ? "mushroom-hoop-sweeps-down-across-cap" : "mushroom-hoop-above-cap");
                     yield return null;
+                    if (elapsed >= .49f) yield break;
                 }
             }
 
@@ -886,7 +1005,7 @@ namespace Podz.EditorLab
                 void RestNet()
                 {
                     var r = frame.right;
-                    r.pose = new VrPose(new Vector3(.30f, 1.24f, .20f), Quaternion.identity);
+                    r.pose = new VrPose(new Vector3(.30f, Mathf.Min(1.24f, frame.head.position.y + .15f), .20f), Quaternion.identity);
                     r.grip = 1f; r.trigger = 0f; frame.right = r;
                 }
                 RestNet();
@@ -979,8 +1098,9 @@ namespace Podz.EditorLab
                             {
                                 windowSeen = true; SlimeLook(center); Shot("mushroom-natural-catch-window-" + attempt);
                             }
-                            if (window && m.StateAge < 2.38f && distance >= .93f && distance < 1.48f &&
-                                swings < 7 && Time.frameCount >= nextSwing && !Rays.Blocked(P.HeadPos, center, P.transform))
+                            if (window && m.StateAge < 2.23f && distance >= .82f && distance <= 1.10f &&
+                                P.HeadPos.y - P.Feet.y <= 1.03f && swings < 7 &&
+                                Time.frameCount >= nextSwing && !Rays.Blocked(P.HeadPos, center, P.transform))
                             {
                                 swings++;
                                 yield return MushroomDownstroke(m, cap, net, until);
@@ -990,18 +1110,20 @@ namespace Podz.EditorLab
                             }
 
                             var upright = frame.head;
-                            upright.position.y = window ? 1.23f : 1.52f;
+                            upright.position.y = window ? .88f : 1.52f;
                             frame.head = upright;
                             SlimeLook(center);
-                            if (distance > 1.25f)
+                            float nearLimit = window ? 1.07f : 1.25f;
+                            float desired = window ? 1.00f : 1.19f;
+                            if (distance > nearLimit)
                             {
-                                var goal = P.Feet + to.normalized * (distance - 1.19f);
+                                var goal = P.Feet + to.normalized * (distance - desired);
                                 if (Time.frameCount >= repath)
                                 { detour = SlimeDetour(goal, D.RoomIndexAt(P.Feet)); repath = Time.frameCount + 18; }
                                 if (detour.HasValue && Flat(detour.Value - P.Feet).magnitude < .25f) detour = null;
                                 SlimeSteer(Flat((detour ?? goal) - P.Feet), distance < 1.65f ? .53f : .98f);
                             }
-                            else if (distance < .95f && to.sqrMagnitude > .025f) SlimeSteer(-to, .58f);
+                            else if (distance < (window ? .82f : .95f) && to.sqrMagnitude > .025f) SlimeSteer(-to, .58f);
                             else StickL(Vector2.zero);
                             RestNet();
                             SlimeInput(window ? "mushroom-close-during-natural-window" : "mushroom-chase-left-stick");

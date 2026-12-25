@@ -18,6 +18,14 @@ namespace Podz
         public int RoomAccents { get; private set; }
         public int PassageAccents { get; private set; }
 
+        internal static DungeonAtmosphereOverlay AttachPrepared(Transform host, Transform visual,int roomAccents,int passageAccents,int triangles)
+        {
+            if (host == null || visual == null) throw new InvalidOperationException("Incomplete fixed fortress atmosphere");
+            var overlay = host.gameObject.AddComponent<DungeonAtmosphereOverlay>();
+            overlay._visual=visual; overlay.RoomAccents=roomAccents; overlay.PassageAccents=passageAccents;
+            overlay.TriangleCount=triangles;
+            return overlay;
+        }
         public static DungeonAtmosphereOverlay Install(Transform world, FloorLayout layout, int floor, DragonArenaLayout arena)
         {
             if (!Application.isPlaying || world == null || world.name != "Dungeon_L" + floor ||
@@ -42,7 +50,7 @@ namespace Podz
                 }
                 if(!capture&&PreparedAtmosphereOverlay.FixedFloor(floor))
                     Debug.LogWarning("[Prepared atmosphere] Missing/stale catalog; retaining legacy visible fallback, floor "+floor);
-                bool ok = layer.Build(world, layout, floor, arena, stock, capture);
+                bool ok = layer.Build(world, layout, floor, arena, stock, capture || (floor == 3 && PreparedFixedFortress.EditorCaptureRequested));
                 if (ok)
                 {
 #if UNITY_EDITOR

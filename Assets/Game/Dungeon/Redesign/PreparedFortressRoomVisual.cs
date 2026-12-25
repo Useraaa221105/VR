@@ -69,8 +69,17 @@ namespace Podz
         }
         internal static IEnumerable<string> Keys()
         {
-            foreach(var size in new[]{new Vector2Int(8,8),new Vector2Int(12,8),new Vector2Int(8,11)})
-                for(int type=0;type<8;type++)yield return FortressRoomVisual.Id(size.x,size.y,type);
+            var plan = DungeonSourcePlan.Read(3, 0, 8);
+            if (plan.Rooms.Count != 8 || plan.Edges.Count != 8)
+                throw new InvalidOperationException("Wrong fixed fortress plan.");
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < plan.Rooms.Count; i++)
+            {
+                var size = plan.Rooms[i].size;
+                string id = FortressRoomVisual.Id(Mathf.RoundToInt(size.x), Mathf.RoundToInt(size.z), plan.RoomTypes[i]);
+                if (!keys.Add(id)) throw new InvalidOperationException("Duplicate fixed room source " + id);
+                yield return id;
+            }
         }
 #endif
     }
@@ -247,19 +256,18 @@ namespace Podz
                         throw new InvalidOperationException("Missing or stale prepared fortress room "+id);
                     count++;
                 }
-                Debug.Log($"[Prepared fortress rooms] {count}/24 room keys, 360/360 opening masks validated");
+                if (count != 8) throw new InvalidOperationException("Expected eight fixed source keys.");
+                Debug.Log($"[Legacy prepared fortress room derivative] {count}/8 fixed source keys, legacy 15-mask storage per source; not required by fixed runtime");
             }
 #endif
         }
     }
 #if UNITY_EDITOR
-    internal sealed class PreparedFortressRoomBuildCheck : UnityEditor.Build.IPreprocessBuildWithReport
+    internal static class PreparedFortressRoomLegacyAuthor
     {
-        public int callbackOrder=>-79;
-        public void OnPreprocessBuild(UnityEditor.Build.Reporting.BuildReport report)=>RHEnvironment.Backdrop.ValidatePreparedFortressRooms();
-        [MenuItem("Tools/Podz/Fortress/Bake prepared static room geometry")]
+        [MenuItem("Tools/Podz/Fortress/Legacy only/Bake optional visibility derivatives")]
         internal static void Bake()=>RHEnvironment.Backdrop.BakePreparedFortressRooms();
-        [MenuItem("Tools/Podz/Fortress/Validate prepared static room geometry")]
+        [MenuItem("Tools/Podz/Fortress/Legacy only/Validate optional visibility derivatives")]
         internal static void Check()=>RHEnvironment.Backdrop.ValidatePreparedFortressRooms();
     }
 #endif

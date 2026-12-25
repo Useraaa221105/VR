@@ -155,6 +155,179 @@ namespace Podz.EditorTools
             return "[DungeonOverview] " + string.Join("; ", result);
         }
 
+        [MenuItem(Menu + "Обновить фиксированный обзор Крепости")]
+        static void RebuildFixedFortressMenu() => Debug.Log(RebuildFixedFortressOverview());
+
+        public static string RebuildFixedFortressOverview()
+        {
+            RequireEdit();
+            if (EditorApplication.isCompiling) throw new InvalidOperationException("Сначала дождитесь компиляции.");
+            const int floor = 3;
+            string path = ScenePath(floor);
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            if (!File.Exists(path) || string.IsNullOrEmpty(guid)) throw new IOException("Нет существующей сцены " + path);
+            var opened = SceneManager.GetSceneByPath(path);
+            if (opened.IsValid() && opened.isLoaded)
+                throw new InvalidOperationException("Закройте сохранённый обзор Крепости; Main должен оставаться открытым.");
+            var previous = SceneManager.GetActiveScene();
+            if (!previous.IsValid() || !previous.isLoaded || previous.path != Main)
+                throw new InvalidOperationException("Ожидается Main в Edit Mode.");
+            var registry = RequireRegistry();
+            var untouched = new[] { Main, ScenePath(1), ScenePath(2), ScenePath(4), path + ".meta" }
+                .ToDictionary(x => x, File.ReadAllBytes);
+            var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            try
+            {
+                var roots = scene.GetRootGameObjects();
+                if (scene.isDirty || roots.Length != 2 || roots.Count(g => g.name.StartsWith(DomainLabel, StringComparison.Ordinal)) != 1 ||
+                    roots.Count(g => g.name == LookoutName) != 1 || roots.Any(g => g.GetComponentInChildren<GameBootstrap>(true) != null))
+                    throw new InvalidOperationException("Обзор отличается от штатной структуры; ручная проверка перед перезаписью.");
+                if (EditorPrefs.HasKey(PlanStateKey(scene)))
+                    throw new InvalidOperationException("Сначала выключите режим скрытия дальнего фона для старого обзора.");
+                foreach (var old in roots) UnityEngine.Object.DestroyImmediate(old);
+                var assembly = new AssemblyView(scene, floor);
+                assembly.Build(registry);
+                if (!SceneManager.SetActiveScene(scene)) throw new InvalidOperationException("Нельзя применить свет только к F3.");
+                assembly.ApplyAmbient();
+                string report = Inspect(scene, floor);
+                VerifyFixedFortressSources(scene, registry);
+                if (!EditorSceneManager.SaveScene(scene, path)) throw new IOException("Не удалось сохранить " + path);
+                if (AssetDatabase.AssetPathToGUID(path) != guid || untouched.Any(x => !File.ReadAllBytes(x.Key).SequenceEqual(x.Value)))
+                    throw new InvalidOperationException("GUID или файл вне F3 изменился; разберите diff до дальнейших действий.");
+                return "[DungeonOverview] обновлена только F3, GUID=" + guid + "; " + report + "; ссылки фиксированных 8 комнат/8 проходов проверены";
+            }
+            finally
+            {
+                if (previous.IsValid() && previous.isLoaded) SceneManager.SetActiveScene(previous);
+                if (scene.IsValid() && scene.isLoaded) EditorSceneManager.CloseScene(scene, true);
+            }
+        }
+
+        static void VerifyFixedFortressSources(Scene scene, SavedDungeonAssets registry)
+        {
+            var plan = DungeonSourcePlan.Read(3, FortressSeed, 8);
+            if (plan.Rooms.Count != 8 || plan.Edges.Count != 8) throw new InvalidOperationException("Ожидается фиксированный план 8/8.");
+            var root = scene.GetRootGameObjects().Single(g => g.name.StartsWith(DomainLabel, StringComparison.Ordinal)).transform;
+            var shell = root.Find(ShellsName);
+            var art = root.Find("02 · Отдельные модели декора");
+            void Check(Transform node, GameObject expected, Vector3 pos, Quaternion yaw)
+            {
+                if (node == null || expected == null || PrefabUtility.GetPrefabInstanceStatus(node.gameObject) != PrefabInstanceStatus.Connected ||
+                    PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(node.gameObject) != AssetDatabase.GetAssetPath(expected) ||
+                    (node.localPosition - pos).sqrMagnitude > 1e-7f || Quaternion.Angle(node.localRotation, yaw) > .02f)
+                    throw new InvalidOperationException("Неверный действующий источник/трансформация: " + (node != null ? node.name : "не найден"));
+            }
+            if (shell == null || shell.childCount != 16 || art == null || art.childCount != 16)
+                throw new InvalidOperationException("Неполная структура фиксированного обзора.");
+            for (int i = 0; i < 8; i++)
+            {
+                var size = plan.Rooms[i].size; int type = plan.RoomTypes[i], openings = 0;
+                foreach (var dir in plan.Exits(i)) openings |= dir.z > .5f ? 1 : dir.x > .5f ? 2 : dir.z < -.5f ? 4 : 8;
+                var geometry = registry.FortressRooms.Single(r => r != null && r.RoomSize == new Vector2(size.x, size.z) && r.Openings == openings);
+                string label = $"{i + 1:00} · {RoomTypes.Names[3][type]}";
+                var pos = Ground(plan.Rooms[i].center);
+                Check(shell.Find(label), geometry.gameObject, pos, Quaternion.identity);
+                string key = FortressRoomVisual.Id((int)size.x, (int)size.z, type);
+                Check(art.Find(label), Load($"{FortressRoomAuthoring.Folder}/{key}/{key}.prefab"), pos, Quaternion.identity);
+                Check(art.Find(label + " · мебель"), registry.FindFortressDecor(type, size), pos, Quaternion.identity);
+            }
+            for (int i = 0; i < 8; i++)
+            {
+                var edge = plan.Edges[i];
+                var module = registry.FortressPassages.Single(p => p != null && Mathf.Abs(p.PassageLength - plan.Length(i)) < .001f);
+                Check(shell.Find($"Проход {edge.x + 1:00}↔{edge.y + 1:00}"), module.gameObject, plan.PassageCenter(i),
+                    Quaternion.LookRotation(Ground(plan.Rooms[edge.y].center) - Ground(plan.Rooms[edge.x].center)));
+            }
+        }
+
+        // Removes only unused references, not assets. The array of decor keeps
+        // the historical 24 address slots because FindFortressDecor indexes them.
+        // The caller must verify runtime and authoring dependencies before deletion.
+        public static string NarrowFixedFortressRuntimeReferences()
+        {
+            RequireEdit();
+            if (EditorApplication.isCompiling) throw new InvalidOperationException("Сначала дождитесь компиляции.");
+            const string path = "Assets/_Project/Configs/Original/RuntimeAssets.asset";
+            var registry = RequireRegistry();
+            if (AssetDatabase.GetAssetPath(registry) != path || EditorUtility.IsDirty(registry))
+                throw new InvalidOperationException("Нужен чистый подключённый к Main RuntimeAssets.");
+            var plan = DungeonSourcePlan.Read(3, FortressSeed, 8);
+            if (plan.Rooms.Count != 8 || plan.Edges.Count != 8) throw new InvalidOperationException("Неверный план.");
+            var keepRooms = new HashSet<FortressGeometryBlock>();
+            var keepPassages = new HashSet<FortressGeometryBlock>();
+            var keepDecor = new HashSet<int>();
+            for (int i = 0; i < plan.Rooms.Count; i++)
+            {
+                var size = plan.Rooms[i].size; int type = plan.RoomTypes[i], mask = 0;
+                foreach (var d in plan.Exits(i)) mask |= d.z > .5f ? 1 : d.x > .5f ? 2 : d.z < -.5f ? 4 : 8;
+                keepRooms.Add(registry.FortressRooms.Single(r => r != null && r.RoomSize == new Vector2(size.x, size.z) && r.Openings == mask));
+                int slot = (size.x == 12f ? 1 : size.z == 11f ? 2 : 0) * 8 + type;
+                if (!keepDecor.Add(slot) || registry.FindFortressDecor(type, size) == null) throw new InvalidOperationException("Неверный декор " + slot);
+            }
+            for (int i = 0; i < plan.Edges.Count; i++)
+                keepPassages.Add(registry.FortressPassages.Single(p => p != null && Mathf.Abs(p.PassageLength - plan.Length(i)) < .001f));
+            if (keepRooms.Count != 7 || keepPassages.Count != 3 || keepDecor.Count != 8 || registry.FortressDecor.Length != 24)
+                throw new InvalidOperationException("Ожидаются 7/3/8 модулей, 24 адреса декора.");
+
+            var target = new SerializedObject(registry);
+            string[] names = { "FortressRooms", "FortressPassages", "FortressDecor" };
+            UnityEngine.Object[] Read(string name)
+            {
+                var a = target.FindProperty(name);
+                if (a == null || !a.isArray) throw new InvalidOperationException("Потеряно поле " + name);
+                return Enumerable.Range(0, a.arraySize).Select(i => a.GetArrayElementAtIndex(i).objectReferenceValue).ToArray();
+            }
+            void Set(string name, UnityEngine.Object[] values)
+            {
+                var a = target.FindProperty(name); a.arraySize = values.Length;
+                for (int i = 0; i < values.Length; i++) a.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
+            }
+            target.Update();
+            var before = names.Select(Read).ToArray();
+            var after = new[] {
+                before[0].Where(o => o is FortressGeometryBlock r && keepRooms.Contains(r)).ToArray(),
+                before[1].Where(o => o is FortressGeometryBlock p && keepPassages.Contains(p)).ToArray(),
+                before[2].Select((o,i) => keepDecor.Contains(i) ? o : null).ToArray()
+            };
+            if (after[0].Length != 7 || after[1].Length != 3 || after[2].Length != 24 || after[2].Count(o => o != null) != 8)
+                throw new InvalidOperationException("Расхождение планируемого размера каталога.");
+            // Unity YAML direct reference arrays begin at two spaces with a dash.
+            // Preserve every other line verbatim, including all protected kitchen references.
+            string OtherFields()
+            {
+                var lines = new List<string>(); bool skip = false;
+                foreach (var line in File.ReadAllLines(path))
+                {
+                    bool header = names.Any(n => line.StartsWith("  " + n + ":", StringComparison.Ordinal));
+                    if (header) { skip = true; continue; }
+                    if (skip && line.StartsWith("  - ", StringComparison.Ordinal)) continue;
+                    skip = false; lines.Add(line);
+                }
+                return string.Join("\n", lines);
+            }
+            string unaffected = OtherFields();
+            byte[] meta = File.ReadAllBytes(path + ".meta");
+            try
+            {
+                for (int i = 0; i < names.Length; i++) Set(names[i], after[i]);
+                target.ApplyModifiedPropertiesWithoutUndo();
+                AssetDatabase.SaveAssetIfDirty(registry); // not SaveAssets: other dirty assets are out of scope
+                target.Update();
+                if (names.Where((n, i) => !Read(n).SequenceEqual(after[i])).Any() || OtherFields() != unaffected ||
+                    !File.ReadAllBytes(path + ".meta").SequenceEqual(meta))
+                    throw new InvalidOperationException("Сериализация затронула данные вне трёх полей либо не сохранила ссылки.");
+            }
+            catch
+            {
+                target.Update();
+                for (int i = 0; i < names.Length; i++) Set(names[i], before[i]);
+                target.ApplyModifiedPropertiesWithoutUndo(); AssetDatabase.SaveAssetIfDirty(registry);
+                if (OtherFields() != unaffected) Debug.LogError("[Fortress catalogue] outside fields differ after rollback; audit before continuing.");
+                throw;
+            }
+            return "[Fortress catalogue] 7 shells, 3 passages, 8/24 decor; all other YAML lines and meta unchanged; no assets deleted";
+        }
+
         public static string Verify()
         {
             RequireEdit();
@@ -400,7 +573,7 @@ namespace Podz.EditorTools
                 plan = DungeonSourcePlan.Read(floor, FortressSeed, floor == 3 ? FortressRooms : 0);
                 bounds = plan.Rooms.Aggregate(new Bounds(Ground(plan.Rooms[0].center), Ground(plan.Rooms[0].size)),
                     (box, next) => { box.Encapsulate(new Bounds(Ground(next.center), Ground(next.size))); return box; });
-                string seed = floor == 3 ? $" · образец seed {FortressSeed}" : "";
+                string seed = floor == 3 ? " · постоянная планировка" : "";
                 root = Group(null, $"{DomainLabel} −{floor} · {FloorNames[floor - 1]}{seed}");
                 root.position = DungeonManager.Origin; // Matches the world-space coordinates baked into the atlas material.
                 surfaces = Group(root, "01 · Рельеф, вода и дальний план");
@@ -619,12 +792,12 @@ namespace Podz.EditorTools
                 float half = Mathf.Abs(dir.x) > .5f ? extent.x : extent.z;
                 var doorway = centre - dir * (half + (floor == 3 ? FloorGenerator.Thick * .5f : 0));
                 Place(a.Doors[floor - 1].LastPrefab, entry, doorway, Quaternion.LookRotation(dir), $"Дверь на −{floor + 1}");
-                var landing = floor == 3 ? centre : centre + dir * (extent.z - 2.1f);
+                var landing = floor == 3 ? centre + dir * (half - 1.9f) : centre + dir * (extent.z - 2.1f);
                 var anchor = Group(entry, StairAnchor);
                 anchor.localPosition = landing;
                 var stairsAsset = AssetDatabase.LoadAssetAtPath<GameObject>(StairAsset);
                 if (stairsAsset != null) MountStairs(scene, anchor, Quaternion.LookRotation(dir), floor, stairsAsset);
-                Place(a.DescentPortal.LastPrefab, entry, landing + dir * 1.15f + Vector3.up * .60f, Quaternion.identity, $"Портал на −{floor + 1}");
+                Place(a.DescentPortal.LastPrefab, entry, landing + dir * (floor == 3 ? .95f : 1.15f) + Vector3.up * .60f, Quaternion.identity, $"Портал на −{floor + 1}");
             }
         }
 
@@ -638,7 +811,7 @@ namespace Podz.EditorTools
                 throw new InvalidOperationException("Обзор не должен запускать Main или содержать посторонние корни.");
             var shell = root.transform.Find(ShellsName);
             int roomCount = floor == 4 ? 1 : 8;
-            int corridorCount = floor == 2 ? 8 : floor == 4 ? 0 : 7;
+            int corridorCount = floor == 2 || floor == 3 ? 8 : floor == 4 ? 0 : 7;
             var rooms = shell.Cast<Transform>().Where(t => !t.name.StartsWith("Проход", StringComparison.Ordinal)).ToArray();
             if (rooms.Length != roomCount || shell.childCount != roomCount + corridorCount)
                 throw new InvalidOperationException($"Неверное число блоков −{floor}: {rooms.Length}/{shell.childCount}");

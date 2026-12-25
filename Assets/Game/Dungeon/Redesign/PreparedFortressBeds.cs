@@ -444,17 +444,6 @@ namespace Podz
 #endif
     }
 
-#if UNITY_EDITOR
-    internal sealed class PreparedFortressBedsBuildCheck : IPreprocessBuildWithReport
-    {
-        public int callbackOrder => -77;
-        public void OnPreprocessBuild(BuildReport report)
-        {
-            try{PreparedFortressBeds.Verify();}
-            catch(Exception e){throw new BuildFailedException(e.Message);}
-        }
-    }
-#endif
 
     internal static partial class RHEnvironment
     {

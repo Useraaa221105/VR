@@ -77,8 +77,12 @@ namespace Podz
             ApplyPreview(4, 0);
         }
 
+        // Legacy broad template audit remains opt-in for editing; normal fixed
+        // authoring checks only the room's actual doorway mask and foundation slot.
         public static int CheckTemplate(FortressRoomVisual module, int width, int depth, int type)
             => RHEnvironment.Backdrop.CheckFortressRoom(module, width, depth, type);
+        public static int CheckFixedTemplate(FortressRoomVisual module, int width, int depth, int type, int openings, int index)
+            => RHEnvironment.Backdrop.CheckFortressRoom(module, width, depth, type, openings, index);
 #endif
     }
 
@@ -248,8 +252,11 @@ namespace Podz
 
             // Compare all valid door masks with the original builder. This is a geometric
             // regression check for pristine templates, not a repair or reset of edits.
-            internal static int CheckFortressRoom(FortressRoomVisual module, int w, int d, int type)
+            internal static int CheckFortressRoom(FortressRoomVisual module, int w, int d, int type, int openingOnly = 0, int indexOnly = -1)
             {
+                if (openingOnly < 0 || openingOnly > 15 || (openingOnly == 0 && indexOnly != -1) ||
+                    (openingOnly != 0 && (indexOnly < 0 || indexOnly >= 9)))
+                    throw new ArgumentOutOfRangeException(nameof(openingOnly));
                 var b = MakeRoomBuilder(module.transform, w, d, module.Preview);
                 var room = b.Rooms[0];
                 int Take()
@@ -275,10 +282,12 @@ namespace Podz
                 for (int variant = 0; variant < 3; variant++)
                 {
                     int index = variant * 3 + (w == 12 ? 1 : d == 11 ? 2 : 0);
+                    if (indexOnly >= 0 && index != indexOnly) continue;
                     b.FortressFoundation(room, index);
                     int lower = Take();
                     for (int mask = 1; mask < 16; mask++)
                     {
+                        if (openingOnly != 0 && mask != openingOnly) continue;
                         int result = 0, expected = core + lower;
                         int feature = FortressRoomVisual.Showcase(mask);
                         for (int face = 0; face < 4; face++)
@@ -291,6 +300,8 @@ namespace Podz
                         checkedStates++;
                     }
                 }
+                if (openingOnly != 0 && checkedStates != 1)
+                    throw new InvalidOperationException("No matching fixed foundation size/index: " + module.Key + "/" + indexOnly);
                 return checkedStates;
             }
 #endif

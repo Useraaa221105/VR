@@ -181,7 +181,8 @@ namespace Podz
             if (hint != null && (accepted || Time.unscaledTime >= muteRefusalUntil)) Hints.Show(hint, accepted ? HintPri.Window : HintPri.Error, 1.5f);
             if (!accepted) return;
             muteRefusalUntil = Time.unscaledTime + .28f;
-            Sfx.Play(SfxId.Hit, hit.Point, .38f);
+            if (Kind == MonsterKind.Slime) SlimeAudio.Play(SlimeAudio.Cue.Hit, hit.Point);
+            else Sfx.Play(SfxId.Hit, hit.Point, .38f);
             var color = new Color(.93f, .79f, .32f);
             var spark = Prim.Sphere("HuntImpact", null, hit.Point, Vector3.one * .075f, color);
             Prim.SetEmission(spark.GetComponent<Renderer>(), color);
@@ -612,7 +613,8 @@ namespace Podz
 
         protected void DamagePlayer(float dmg, string src)
         {
-            if (P != null && !Rays.Blocked(Center, CoverAwarePlayerTarget(), transform) && AttackGate.MayHurt(this)) P.Health.Damage(dmg, src);
+            if (P != null && !Rays.Blocked(Center, CoverAwarePlayerTarget(), transform) && AttackGate.MayHurt(this))
+                P.Health.Damage(dmg, src, Kind == MonsterKind.Slime);
         }
 
         // ---------- результат охоты ----------
@@ -624,7 +626,8 @@ namespace Podz
             Banner.Captured(Kind, loot, count);
             if (!shown) FX.Sparkle(Center, new Color(.9f,.8f,.3f));
             if (!shown) CaptureVanish = FX.Vanish(Center, Mathf.Max(0.5f, Height), _colors.Count > 0 ? _colors[0] : Color.white); // монстр исчезает в облачке
-            Sfx.Play(SfxId.Capture, Center, 0.4f);
+            if (Kind == MonsterKind.Slime) SlimeAudio.Play(SlimeAudio.Cue.Win, Center);
+            else Sfx.Play(SfxId.Capture, Center, 0.4f);
             CapturedTotal++; LastCapturedName = name; LastCapturedPos = Center;
             Die(DeathReason.Captured);
         }
@@ -633,7 +636,8 @@ namespace Podz
         {
             if (Dead) return;
             Banner.Ruined(Kind, why);
-            Sfx.Play(SfxId.Ruin, transform.position, 0.5f);
+            if (Kind == MonsterKind.Slime) SlimeAudio.Play(SlimeAudio.Cue.Hit, Center);
+            else Sfx.Play(SfxId.Ruin, transform.position, 0.5f);
             FX.Splat(transform.position, _colors.Count > 0 ? _colors[0] : Color.gray);
             FX.Vanish(Center, Mathf.Max(0.5f, Height), Color.gray);
             RuinedTotal++;

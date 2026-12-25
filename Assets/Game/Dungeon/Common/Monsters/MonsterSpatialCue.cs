@@ -32,9 +32,10 @@ namespace Podz
             switch (kind)
             {
                 case MonsterKind.Slime:
-                    if (to == "Готовится") Play(kind, Event.Warning, at);
-                    else if (to == "Прыжок" || to == "На лице") Play(kind, Event.Contact, at);
-                    else if (from == "Покой" && to == "Преследует") Play(kind, Event.Notice, at);
+                    if (to == "Готовится") SlimeAudio.Play(SlimeAudio.Cue.Warning, at);
+                    else if (to == "Прыжок") SlimeAudio.Play(SlimeAudio.Cue.Jump, at);
+                    else if (to == "На лице") SlimeAudio.Play(SlimeAudio.Cue.Attack, at);
+                    else if (from == "Покой" && to == "Преследует") SlimeAudio.Play(SlimeAudio.Cue.Move, at);
                     break;
                 case MonsterKind.Mushroom:
                     if (to == "Бегство") Play(kind, Event.Notice, at);
@@ -124,7 +125,7 @@ namespace Podz
             float randomLow = 0f, last = 0f, phase = 0f;
             float root = kind switch
             {
-                MonsterKind.Slime => 132f, MonsterKind.Mushroom => 246f, MonsterKind.Mandrake => 186f,
+                MonsterKind.Mushroom => 246f, MonsterKind.Mandrake => 186f,
                 MonsterKind.Basilisk => 322f, MonsterKind.Armor => 307f, MonsterKind.Mimic => 113f, _ => 54f
             };
             for (int i = 0; i < samples.Length; i++)
@@ -139,7 +140,6 @@ namespace Podz
                 last = white;
                 float shape = kind switch
                 {
-                    MonsterKind.Slime => (ring * .48f + rasp * .41f) * (.44f + .56f * Mathf.Pow(Mathf.Cos(phase * .035f), 2f)),
                     MonsterKind.Mushroom => (ring * .29f + air * .45f + rasp * .31f) * (.8f + .2f * Mathf.Sin(t * 177f)),
                     MonsterKind.Mandrake => air * .32f + rasp * .59f + ring * .10f,
                     MonsterKind.Basilisk => ring * .37f + Mathf.Sin(phase * 2.79f) * .18f + rasp * .4f,

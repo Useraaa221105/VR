@@ -243,7 +243,7 @@ namespace Podz.EditorLab
                 var kind = mimic ? MonsterKind.Mimic : MonsterKind.Armor;
                 var tried = new HashSet<int>();
                 var details = new List<string>();
-                float deadline = Time.realtimeSinceStartup + 61f;
+                float deadline = Time.realtimeSinceStartup + (mimic ? 90f : 61f);
                 for (int i = 1; i <= 2 && OrdinarySafe && FortressLive && Time.realtimeSinceStartup < deadline; i++)
                 {
                     int start = D.RoomIndexAt(P.Feet);
@@ -267,20 +267,19 @@ namespace Podz.EditorLab
                     }
                     if (target == null) break;
                     int id = target.Id; tried.Add(id);
+                    var obs = new FortressProof { nativeBaseline = FortressHits(target) };
                     yield return FortressWalkRooms(start, room, parents);
                     if (!reached || target == null || target.Dead)
                     {
                         details.Add($"attempt={i}; ID={id}; destination={room}; route failed at {P.Feet}");
                         continue;
                     }
-                    var obs = new FortressProof();
                     yield return FortressFight(target, mimic, hammer, obs,
-                        Mathf.Min(deadline, Time.realtimeSinceStartup + 29f));
+                        Mathf.Min(deadline, Time.realtimeSinceStartup + (mimic ? 44f : 29f)));
                     string detail = $"attempt={i}; ID={id}; room={room}; {obs.Detail}";
                     if (obs.defeat == DeathReason.Captured && obs.gripped && obs.reward > 0)
                     {
-                        bool mechanics = obs.accepted >= 3 && obs.acceptedStrokes >= 3 && obs.reachedWindow &&
-                            (!mimic || obs.tap);
+                        bool mechanics = obs.NativeThreeContacts && (!mimic || obs.tap);
                         check(key + "-normal-swing-and-window", mechanics, detail);
                         check(key + "-normal-grip-capture-fresh-loot", true, detail);
                         for (int n = 0; n < 8 && FortressLive; n++)

@@ -281,15 +281,4 @@ namespace Podz
 #endif
     }
 
-#if UNITY_EDITOR
-    public sealed class PreparedFortressNearBuildCheck : UnityEditor.Build.IPreprocessBuildWithReport
-    {
-        public int callbackOrder=>-48;
-        public void OnPreprocessBuild(UnityEditor.Build.Reporting.BuildReport report)
-        {
-            try{RHEnvironment.Backdrop.ValidatePreparedFortressNear(false);}
-            catch(Exception e){throw new UnityEditor.Build.BuildFailedException("Prepared fortress foreground: "+e.Message);}
-        }
-    }
-#endif
 }

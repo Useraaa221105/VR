@@ -27,6 +27,7 @@ namespace Podz
         // Префаб в пустой сцене можно осмотреть; для AI нужны существующие игровые сервисы и Init.
         protected override bool BindSavedModel()
         {
+            SlimeAudio.Preload();
             if (_savedBody == null && _savedVisual == null) return false;
             if (!HasSavedModel || !_savedBody.transform.IsChildOf(transform) || !_savedVisual.IsChildOf(transform))
                 throw new System.InvalidOperationException("Slime: повреждены ссылки сохранённой модели. Проверьте prefab.");
@@ -72,6 +73,7 @@ namespace Podz
         internal bool IsFaceGrip(MonsterGrabPoint point) => point == _faceGrip && State == "На лице";
         const float DetachTravel = .18f;
         float _stunnedAt = -10f;
+        float _nextMovementCue;
         public const float StunTime = 2f;
         public const float MinimumSpatulaSpeed = 1.5f;
         const float JumpCueAtStart = .12f, JumpCueAtPeak = .28f;
@@ -88,6 +90,7 @@ namespace Podz
 
         protected override void Tick(float dt)
         {
+            var beforeMove = transform.position;
             AnimateBody(dt);
             switch (State)
             {
@@ -202,6 +205,14 @@ namespace Podz
                     WindowTimer(StunTime - StateTime, StunTime);
                     if (StateTime > StunTime) SetState("Преследует");
                     break;
+            }
+            // Audio is tied to actual horizontal motion, not every frame or an animation loop.
+            if ((State == "Покой" || State == "Преследует") &&
+                Time.unscaledTime >= _nextMovementCue &&
+                Flat(transform.position - beforeMove).sqrMagnitude > .0000005f)
+            {
+                _nextMovementCue = Time.unscaledTime + .78f + (Id % 4) * .11f;
+                SlimeAudio.Play(SlimeAudio.Cue.Move, Center);
             }
         }
 
@@ -503,7 +514,7 @@ namespace Podz
                 if (_col != null) _col.enabled = true;
             }
             // Необязательный назначенный звук только нового префаба; старый путь/баланс не меняется.
-            if (to == "Оглушён" && _stunAudio != null && _stunSound != null) _stunAudio.PlayOneShot(_stunSound);
+            if (to == "Оглушён" && _stunAudio != null && _stunSound != null) _stunAudio.PlayOneShot(_stunSound, .75f);
         }
 
         protected override void CancelAttack()

@@ -14,7 +14,23 @@ namespace Podz.EditorTools
     {
         public const string Folder = "Assets/Game/Dungeon/Locations/Resources/Locations/FortressRooms";
         const string Geometry = "Assets/Game/Dungeon/Locations/FortressRoomGeometry.asset";
-        static readonly Vector2Int[] Sizes = { new(8,8), new(12,8), new(8,11) };
+        // Read the very same fixed room list that Main and the overview use.
+        static IEnumerable<(Vector2Int size, int type, int openings, int index)> FixedRooms()
+        {
+            var plan = DungeonSourcePlan.Read(3, 0, 8);
+            if (plan.Rooms.Count != 8 || plan.Edges.Count != 8)
+                throw new InvalidOperationException("Expected the fixed eight-room fortress plan.");
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < plan.Rooms.Count; i++)
+            {
+                var r = plan.Rooms[i]; int type = plan.RoomTypes[i], openings = 0;
+                foreach (var d in plan.Exits(i)) openings |= d.z > .5f ? 1 : d.x > .5f ? 2 : d.z < -.5f ? 4 : 8;
+                var size = new Vector2Int(Mathf.RoundToInt(r.size.x), Mathf.RoundToInt(r.size.z));
+                if (openings == 0 || !keys.Add(FortressRoomVisual.Id(size.x, size.y, type)))
+                    throw new InvalidOperationException("Invalid or duplicate fixed fortress room key: " + i);
+                yield return (size, type, openings, i);
+            }
+        }
 
         [MenuItem("Podz/Окружение/Крепость/Создать недостающие комнаты")]
         static void BakeMenu() => BakeMissing();
@@ -51,9 +67,9 @@ namespace Podz.EditorTools
                 if (library.Count == 0) throw new InvalidOperationException("Неизвестный файл: " + Geometry);
             }
             int count = 0, reused = 0;
-            foreach (var size in Sizes)
-                for (int type = 0; type < RoomTypes.Names[3].Length; type++)
+            foreach (var room in FixedRooms())
                 {
+                    var size = room.size; int type = room.type;
                     string key = FortressRoomVisual.Id(size.x, size.y, type);
                     string target = PathFor(key);
                     if (File.Exists(target))
@@ -76,6 +92,7 @@ namespace Podz.EditorTools
                         SceneManager.MoveGameObjectToScene(source, scene);
                         var module = source.AddComponent<FortressRoomVisual>();
                         module.GenerateSource(size.x, size.y, type, shell.PreviewMaterial);
+                        module.ApplyPreview(room.openings, room.index);
                         foreach (var mf in source.GetComponentsInChildren<MeshFilter>(true))
                         {
                             var mesh = mf.sharedMesh;
@@ -127,19 +144,20 @@ namespace Podz.EditorTools
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Проверка проводится без Play Mode.");
             int states = 0;
-            foreach (var size in Sizes)
-                for (int type = 0; type < RoomTypes.Names[3].Length; type++)
+            foreach (var room in FixedRooms())
                 {
+                    var size = room.size; int type = room.type;
                     var id = FortressRoomVisual.Id(size.x, size.y, type);
                     var template = AssetDatabase.LoadAssetAtPath<GameObject>(PathFor(id));
                     if (template == null || !template.TryGetComponent<FortressRoomVisual>(out var visual) ||
                         visual.Key != id || template.GetComponentInChildren<Collider>(true) != null)
                         throw new InvalidOperationException(id + ": неверный префаб или лишняя коллизия.");
                     SavedModelResources.Validate(template);
-                    states += FortressRoomVisual.CheckTemplate(visual, size.x, size.y, type);
+                    states += FortressRoomVisual.CheckFixedTemplate(visual, size.x, size.y, type, room.openings, room.index);
                 }
             FortressPanoramaAuthoring.VerifyPristine();
-            Debug.Log($"[Fortress authoring] Edit Mode: {states} combinations matched the original triangle counts.");
+            if (states != 8) throw new InvalidOperationException("Expected exactly eight occupied room/mask/index combinations.");
+            Debug.Log($"[Fortress authoring] Edit Mode: {states}/8 fixed room/mask/index combinations matched the original triangle counts.");
             return states;
         }
     }

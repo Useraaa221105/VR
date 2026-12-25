@@ -38,8 +38,8 @@ namespace Podz
     }
 
     /// <summary>
-    /// Генератор этажа: сетка 4×4, 6–9 комнат случайным обходом (дерево → все комнаты связаны),
-    /// коридоры с проёмами, стены 3,5 м, потолки. Самая дальняя комната — лестница, стартовая — портал.
+    /// Постоянные планировки этажей. Крепость: восемь связанных подготовленных комнат,
+    /// фиксированные проёмы и переходы. Стартовая комната — портал, последняя — лестница.
     /// </summary>
     public static class FloorGenerator
     {
@@ -62,9 +62,8 @@ namespace Podz
         {
             if (b.Level == 1) return UpperCaves.Build(root, origin);
             if (b.Level == 2) return OvergrownRuins.Build(root, origin);
-            // Every possible physical module is authored. Validate the complete catalogue
-            // before selecting a random plan or instantiating any partial floor.
-            ValidateFortressCatalogue(SavedDungeonAssets.Active);
+            // Validate the authored physical catalogue before instantiating the fixed floor.
+            ValidateFixedFortressCatalogue(SavedDungeonAssets.Active);
             var L = PlanFortress(origin, b.Level, out var links);
             var cells = L.Cells; int best = L.Stairs;
 
@@ -72,9 +71,7 @@ namespace Podz
             {
                 var c = cells[i];
                 var size = L.Rooms[i].size;
-                int openings = 0;
-                for (int side = 0; side < Dirs.Length; side++)
-                    if (links.Contains((c, c + Dirs[side]))) openings |= 1 << side;
+                int openings = FixedFortressOpenings(i);
 
                 var prefab = SavedDungeonAssets.Active.FindFortressRoom(new Vector2(size.x, size.z), openings);
                 if(prefab==null)throw new System.InvalidOperationException($"Missing prepared fortress shell {size.x}x{size.z} mask {openings}");
@@ -82,11 +79,13 @@ namespace Podz
                 instance.name = $"Room_{c.x}_{c.y}";
                 RemoveLegacyRoomPosts(instance.transform);
             }
-            foreach (var l in links)
+            // Fixed authored order, independent of HashSet enumeration or random state.
+            foreach (var edge in FortressEdges)
             {
-                if (l.Item1.x > l.Item2.x || l.Item1.y > l.Item2.y) continue; // каждый коридор один раз
-                L.RememberPassage(cells.IndexOf(l.Item1), cells.IndexOf(l.Item2));
-                BuildCorridor(root, origin, l.Item1, l.Item2, b, L);
+                int a = edge.x, z = edge.y;
+                if (cells[a].x > cells[z].x || cells[a].y > cells[z].y) (a, z) = (z, a);
+                L.RememberPassage(a, z);
+                BuildCorridor(root, origin, cells[a], cells[z], b, L);
             }
             var tc=cells[best];
             foreach(var d in Dirs) if(links.Contains((tc,tc+d))) {
@@ -97,7 +96,75 @@ namespace Podz
             return L;
         }
 
-        internal static void ValidateFortressCatalogue(SavedDungeonAssets assets)
+        // Validate only the modules the fixed eight-room floor actually uses.
+        // During migration the legacy supersets may still exist; exact=true is
+        // the additional post-prune assertion (run only after dependencies pass).
+        internal static void ValidateFixedFortressCatalogue(SavedDungeonAssets assets, bool exact = false)
+        {
+            if (assets == null || assets.FortressRooms == null || assets.FortressPassages == null ||
+                assets.FortressDecor == null || assets.FortressDecor.Length != 24)
+                throw new System.InvalidOperationException("Missing fixed fortress catalogue or 24 indexed decor slots");
+            var shells = new HashSet<(Vector2, int)>();
+            var lengths = new HashSet<int>();
+            for (int i = 0; i < FortressCells.Length; i++)
+            {
+                var size = FortressSizes[i]; int openings = FixedFortressOpenings(i);
+                if (shells.Add((size, openings)))
+                {
+                    int matches = 0;
+                    foreach (var block in assets.FortressRooms)
+                        if (block != null && block.RoomSize == size && block.Openings == openings) matches++;
+                    if (matches != 1)
+                        throw new System.InvalidOperationException($"Fixed fortress shell {size.x}x{size.y} mask {openings}: expected one, found {matches}");
+                }
+                // Fixed room index is its old type ID. Preserve sparse size*8+type slots.
+                if (assets.FindFortressDecor(i, new Vector3(size.x, 0, size.y)) == null)
+                    throw new System.InvalidOperationException($"Missing fixed fortress decor room {i}, size {size.x}x{size.y}");
+            }
+            foreach (var edge in FortressEdges)
+            {
+                var a = FortressCells[edge.x]; var z = FortressCells[edge.y];
+                var sa = FortressSizes[edge.x]; var sz = FortressSizes[edge.y];
+                bool xAxis = a.x != z.x;
+                float length = Cell - ((xAxis ? sa.x + sz.x : sa.y + sz.y) * .5f + Thick * 2f);
+                int key = Mathf.RoundToInt(length * 10f);
+                if (!lengths.Add(key)) continue;
+                int matches = 0;
+                foreach (var block in assets.FortressPassages)
+                    if (block != null && Mathf.Abs(block.PassageLength - length) < .001f) matches++;
+                if (matches != 1)
+                    throw new System.InvalidOperationException($"Fixed fortress passage {length}: expected one, found {matches}");
+            }
+            if (shells.Count != 7 || lengths.Count != 3)
+                throw new System.InvalidOperationException("Fixed fortress physical keys changed; review authored catalogue");
+            if (exact)
+            {
+                int decor = 0;
+                foreach (var block in assets.FortressDecor) if (block != null) decor++;
+                if (assets.FortressRooms.Length != shells.Count || assets.FortressPassages.Length != lengths.Count || decor != FortressCells.Length)
+                    throw new System.InvalidOperationException($"Unused fortress variants remain: shells={assets.FortressRooms.Length}, passages={assets.FortressPassages.Length}, decor={decor}");
+            }
+        }
+
+        static int FixedFortressOpenings(int index)
+        {
+            int mask = 0;
+            foreach (var edge in FortressEdges)
+            {
+                int other = edge.x == index ? edge.y : edge.y == index ? edge.x : -1;
+                if (other < 0) continue;
+                var direction = FortressCells[other] - FortressCells[index];
+                for (int side = 0; side < Dirs.Length; side++)
+                    if (direction == Dirs[side]) mask |= 1 << side;
+            }
+            return mask;
+        }
+
+#if UNITY_EDITOR
+        // Historical full-catalogue authoring tools still call this entry point.
+        // They are deliberately kept separate from normal Build and release validation.
+        internal static void ValidateFortressCatalogue(SavedDungeonAssets assets) => ValidateLegacyFortressCatalogue(assets);
+        internal static void ValidateLegacyFortressCatalogue(SavedDungeonAssets assets)
         {
             if(assets==null || assets.FortressRooms==null || assets.FortressRooms.Length!=45 ||
                assets.FortressPassages==null || assets.FortressPassages.Length!=5 ||
@@ -116,65 +183,77 @@ namespace Podz
                 if(assets.FindFortressPassage(length)==null)
                     throw new System.InvalidOperationException($"Missing fortress passage length {length}");
         }
+#endif
 
-        static FloorLayout PlanFortress(Vector3 origin, int level, out HashSet<(Vector2Int, Vector2Int)> links, int requestedRooms = 0)
+        // Fixed room indices are also the existing room/decor type IDs. No Unity RNG is
+        // consumed by the architecture; gameplay remains free to choose monsters and loot.
+        // North is +Z. The central ring has two routes and the eastern gallery branches
+        // towards the chapel and the leaf room with the descent to the dragon.
+        static readonly Vector2Int[] FortressCells = {
+            new Vector2Int(1, 0), new Vector2Int(1, 1), new Vector2Int(0, 1), new Vector2Int(0, 2),
+            new Vector2Int(1, 2), new Vector2Int(2, 2), new Vector2Int(2, 1), new Vector2Int(2, 3)
+        };
+        static readonly Vector2Int[] FortressEdges = {
+            new Vector2Int(0, 1), new Vector2Int(1, 2), new Vector2Int(2, 3), new Vector2Int(3, 4),
+            new Vector2Int(1, 4), new Vector2Int(4, 5), new Vector2Int(5, 6), new Vector2Int(5, 7)
+        };
+        static readonly Vector2[] FortressSizes = {
+            new Vector2(8, 8), new Vector2(12, 8), new Vector2(8, 11), new Vector2(8, 8),
+            new Vector2(12, 8), new Vector2(8, 11), new Vector2(8, 8), new Vector2(12, 8)
+        };
+
+        static FloorLayout PlanFortress(Vector3 origin, int level, out HashSet<(Vector2Int, Vector2Int)> links)
         {
-            float height = FortressReference.HeightFor(level);
-            var L = new FloorLayout { Origin = origin };
-            int target = Random.Range(6, 10);
-            if (requestedRooms != 0) target = requestedRooms; // editor opt-in, runtime always default0; consume the same original random draw
-            var cells = new List<Vector2Int>();
+            var layout = new FloorLayout { Origin = origin, Start = 0, Stairs = 7 };
             links = new HashSet<(Vector2Int, Vector2Int)>();
-            var start = new Vector2Int(Random.Range(0, Grid), 0);
-            cells.Add(start);
-            int guard = 0;
-            while (cells.Count < target && guard++ < 1000)
+            foreach (var edge in FortressEdges)
             {
-                var from = cells[Random.Range(0, cells.Count)];
-                var to = from + Dirs[Random.Range(0, 4)];
-                if (to.x < 0 || to.y < 0 || to.x >= Grid || to.y >= Grid || cells.Contains(to)) continue;
-                cells.Add(to);
-                links.Add((from, to)); links.Add((to, from));
+                var a = FortressCells[edge.x]; var b = FortressCells[edge.y];
+                links.Add((a, b)); links.Add((b, a));
             }
-            // BFS — глубина от старта, самая дальняя комната = лестница
-            var depth = new Dictionary<Vector2Int, int> { [start] = 0 };
-            var q = new Queue<Vector2Int>(); q.Enqueue(start);
+            // Preserve the depth metadata used by scenery selection, using shortest
+            // distances on the fixed graph rather than the old random tree order.
+            var depth = new Dictionary<Vector2Int, int> { [FortressCells[layout.Start]] = 0 };
+            var q = new Queue<Vector2Int>(); q.Enqueue(FortressCells[layout.Start]);
             while (q.Count > 0)
             {
                 var c = q.Dequeue();
                 foreach (var d in Dirs)
                 {
                     var n = c + d;
-                    if (links.Contains((c, n)) && !depth.ContainsKey(n)) { depth[n] = depth[c] + 1; q.Enqueue(n); }
+                    if (links.Contains((c, n)) && !depth.ContainsKey(n))
+                    { depth[n] = depth[c] + 1; q.Enqueue(n); }
                 }
             }
-            int best = 0;
-            for (int i = 0; i < cells.Count; i++)
+            float height = FortressReference.HeightFor(level);
+            for (int i = 0; i < FortressCells.Length; i++)
             {
-                L.Cells.Add(cells[i]);
-                L.Depth.Add(depth[cells[i]]);
-                var center = CellCenter(origin, cells[i]);
-                float w=i%3==1?12f:8f, d=i%3==2?11f:8f;
-                L.Rooms.Add(new Bounds(center + Vector3.up * height * 0.5f, new Vector3(w, height, d)));
-                if (depth[cells[i]] > depth[cells[best]]) best = i;
+                var cell = FortressCells[i]; var size = FortressSizes[i];
+                layout.Cells.Add(cell);
+                layout.Depth.Add(depth[cell]);
+                layout.Rooms.Add(new Bounds(CellCenter(origin, cell) + Vector3.up * height * .5f,
+                    new Vector3(size.x, height, size.y)));
             }
-            L.Start = 0; L.Stairs = best;
-
-            return L;
+            return layout;
         }
 #if UNITY_EDITOR
         public static void DescribeFortressForEditor(DungeonSourcePlan plan, int requestedRooms)
         {
-            var layout = PlanFortress(Vector3.zero, 3, out var links, requestedRooms);
+            if (requestedRooms != 0 && requestedRooms != FortressCells.Length)
+                throw new System.InvalidOperationException("Крепость: фиксированные восемь комнат (0 или 8).");
+            var layout = PlanFortress(Vector3.zero, 3, out _);
             plan.Rooms.AddRange(layout.Rooms);
             int order=0;
             for(int i=0;i<layout.Rooms.Count;i++) {
                 plan.RoomTypes.Add(RoomTypes.Assign(i,layout.Start,layout.Stairs,order));
                 if(i!=layout.Start && i!=layout.Stairs)order++;
             }
-            foreach(var edge in links)
-                if(edge.Item1.x<edge.Item2.x || (edge.Item1.x==edge.Item2.x && edge.Item1.y<edge.Item2.y))
-                    plan.Edges.Add(new Vector2Int(layout.Cells.IndexOf(edge.Item1),layout.Cells.IndexOf(edge.Item2)));
+            foreach (var edge in FortressEdges)
+            {
+                int a = edge.x, z = edge.y;
+                if (layout.Cells[a].x > layout.Cells[z].x || layout.Cells[a].y > layout.Cells[z].y) (a, z) = (z, a);
+                plan.Edges.Add(new Vector2Int(a, z));
+            }
         }
         public static void BuildFortressRoomForEditor(Transform root, DungeonSourcePlan plan, int index)
         {
@@ -305,8 +384,8 @@ namespace Podz
         [UnityEditor.MenuItem("Tools/Podz/Fortress/Validate physical catalogue")]
         internal static void Validate()
         {
-            FloorGenerator.ValidateFortressCatalogue(UnityEditor.AssetDatabase.LoadAssetAtPath<SavedDungeonAssets>(RuntimePath));
-            Debug.Log("[Fortress physical] catalogue complete: 45 shell masks, 5 passage lengths, 24 decor types; no runtime generation fallback");
+            FloorGenerator.ValidateFixedFortressCatalogue(UnityEditor.AssetDatabase.LoadAssetAtPath<SavedDungeonAssets>(RuntimePath));
+            Debug.Log("[Fortress physical] fixed catalogue complete: 7 shell keys, 3 passage lengths, 8 decor slots; no runtime generation fallback");
         }
     }
 #endif

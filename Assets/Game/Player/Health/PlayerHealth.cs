@@ -82,11 +82,19 @@ namespace Podz
         public void ProtectEntry(float seconds) { _entryUntil = DTime.Now + seconds; AttackGate.Clear(); }
         float _pendingDamage;
 
-        public void Damage(float amount, string source)
+        public void Damage(float amount, string source) => Damage(amount, source, false);
+        // The Slime's continuous choke still applies real damage on every eligible frame;
+        // only the audible cue is rate-limited, using its wet dedicated voice.
+        internal void Damage(float amount, string source, bool slimeContactSound)
         {
             if (amount <= 0 || HP <= 0 || EntryProtected || (DebugOverlay.TestMode && Guide.God)) return;
             HP -= amount;
-            Sfx.Play(SfxId.Hurt);
+            if (slimeContactSound)
+            {
+                var rig = PlayerRig.I;
+                if (rig != null) SlimeAudio.Play(SlimeAudio.Cue.Attack, rig.HeadPos - .2f * Vector3.up);
+            }
+            else Sfx.Play(SfxId.Hurt);
             TotalDamage += amount; LastSource = source;
             if (Time.unscaledTime >= _nextFlash)
             {

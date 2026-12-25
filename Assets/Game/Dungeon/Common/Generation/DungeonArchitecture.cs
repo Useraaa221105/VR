@@ -37,6 +37,11 @@ namespace Podz {
                 string n=r.name;
                 bool surface=n.StartsWith("Wall") || n=="Floor" || n=="Ceiling" || n.StartsWith("Vault") || n.StartsWith("Arch") || n.StartsWith("Step_") || n=="FlatUpperPlatform" || n=="Pillar" || n.StartsWith("Stone");
                 if(!surface) continue;
+                if (level == 3 && n == "Wall-mounted iron suspension" && Application.isPlaying && !PreparedFixedFortress.EditorCaptureRequested)
+                {
+                    if (!PreparedFixedFortress.TryApplySuspension(r)) throw new System.InvalidOperationException("Missing fixed fortress suspension mesh");
+                    continue;
+                }
                 r.sharedMaterial=StoneMaterial(level);
                 Color c=level==1?new Color(.48f,.48f,.43f):level==2?new Color(.58f,.55f,.44f):new Color(.51f,.48f,.44f);
                 if(n=="Floor")c*=.8f;

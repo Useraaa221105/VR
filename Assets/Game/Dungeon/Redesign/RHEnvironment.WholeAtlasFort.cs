@@ -36,8 +36,10 @@ namespace Podz
                             continue;
                         }
 #if UNITY_EDITOR
-                        // Explicit, isolated A/B comparison only, not a regular Play fallback.
-                        if(UnityEditor.SessionState.GetBool("Podz.UseLegacyFortressRoomAppend",false))
+                        // Explicit editor capture can rebuild from the eight original editable
+                        // rooms after redundant per-mask derivative assets are retired.
+                        // Normal gameplay mounts PreparedFixedFortress and never takes this path.
+                        if(PreparedFixedFortress.EditorCaptureRequested || UnityEditor.SessionState.GetBool("Podz.UseLegacyFortressRoomAppend",false))
                         {
                             int slot=i;
                             objects+=AppendPrefabMeshes(module.transform,module.Preview,room.center,

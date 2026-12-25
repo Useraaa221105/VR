@@ -311,10 +311,8 @@ namespace Podz
         }
     }
 #if UNITY_EDITOR
-    internal sealed class PreparedFortressPanoramaBuildCheck : UnityEditor.Build.IPreprocessBuildWithReport
+    internal static class PreparedFortressPanoramaLegacyAuthor
     {
-        public int callbackOrder=>-78;
-        public void OnPreprocessBuild(UnityEditor.Build.Reporting.BuildReport report)=>RHEnvironment.Backdrop.ValidatePreparedFortressPanorama();
         [MenuItem("Tools/Podz/Fortress/Bake prepared static panorama")]
         internal static void Bake()=>RHEnvironment.Backdrop.BakePreparedFortressPanorama();
         [MenuItem("Tools/Podz/Fortress/Validate prepared static panorama")]

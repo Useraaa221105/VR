@@ -118,6 +118,12 @@ namespace Podz.EditorLab
             {
                 public bool tap, windup, missed, reachedWindow, gripped;
                 public int swings, accepted, acceptedStrokes, reward, contacts;
+                // The native counter is authoritative even when a hit occurs during
+                // real locomotion/rest pose instead of a scripted swing coroutine.
+                public int nativeBaseline = -1, nativeFinal = -1;
+                public string nativeCaptureState = "-";
+                public bool NativeThreeContacts => nativeBaseline == 0 && nativeFinal >= 3 && reachedWindow &&
+                    (nativeCaptureState == "На колене" || nativeCaptureState == "Треснул");
                 public float tapSpeed, maxSpeed, motionMax, damage, pull, swordHp;
                 public string state = "-", decision = "-";
                 public DeathReason? defeat;
@@ -125,7 +131,8 @@ namespace Podz.EditorLab
                 public string Detail =>
                     $"state={state}; decision={decision}; tap={tap}; tap-speed={tapSpeed:F2}; " +
                     $"sword-windup={windup}; sword-missed={missed}; attempted-swings={swings}; " +
-                    $"hits={accepted}; separate-accepted-swings={acceptedStrokes}; monitored-contacts={contacts}; " + $"max-contact={maxSpeed:F2} m/s; max-tip-motion={motionMax:F2} m/s; " +
+                    $"scripted-swing-hits={accepted}; separate-accepted-scripted-swings={acceptedStrokes}; monitored-contacts={contacts}; " +
+                    $"native-Hits={nativeBaseline}->{nativeFinal}; state-at-capture={nativeCaptureState}; native-three={NativeThreeContacts}; " + $"max-contact={maxSpeed:F2} m/s; max-tip-motion={motionMax:F2} m/s; " +
                     $"grab-window={reachedWindow}; Left Grip owner={gripped}; hand delta={pull:F2} m; " +
                     $"defeat={defeat}; fresh physical loot={reward}; damage-taken={damage:F1}; God OFF";
             }
@@ -153,7 +160,7 @@ namespace Podz.EditorLab
                     var latest = Tool.LastHit;
                     if (Tool.LastHitTime >= begun && latest.Tool == hammer &&
                         latest.Collider != null && latest.Collider.TryGetComponent<HitZone>(out var hit) &&
-                        hit.Owner == target && hit.GetComponent<Collider>() == zone)
+                        hit.Owner == target && (target is Mimic ? hit.Zone == Zone.Lid : hit.Zone == Zone.Body || hit.Zone == Zone.Head))
                     {
                         proof.contacts++;
                         proof.maxSpeed = Mathf.Max(proof.maxSpeed, latest.Speed);
@@ -162,6 +169,68 @@ namespace Podz.EditorLab
                     }
                 }
                 StickL(Vector2.zero);
+                if (vertical)
+                {
+                    // The production VR hammer sweeps its two physical caps, not the
+                    // centre of the head. For a downward tap align +right with down.
+                    var b = zone.bounds;
+                    var roof = new Vector3(b.center.x, b.max.y, b.center.z);
+                    if (zone is MeshCollider) roof = zone.ClosestPoint(roof + Vector3.up * .40f);
+                    var ahead = Flat(roof - P.Feet).normalized;
+                    if (ahead.sqrMagnitude < .1f) yield break;
+                    var aim = Quaternion.LookRotation(ahead, Vector3.Cross(ahead, Vector3.down));
+                    var capLocal = localTip + Vector3.right * .103f;
+                    var safePalm = roof + Vector3.up * reset - aim * capLocal;
+                    float high = Mathf.Max(from.y, roof.y + .25f + capLocal.magnitude);
+                    var lifted = new Vector3(from.x, high, from.z);
+                    var horizontal = new Vector3(safePalm.x, high, safePalm.z);
+                    var palm = from;
+                    var rotation = oldRot;
+                    bool Valid() => FortressLive && target != null && !target.Dead && zone != null &&
+                        zone.enabled && hammer.Holder == P.Right && !finished() && Time.realtimeSinceStartup < deadline;
+                    // Lift both caps clear, roll outside the roof, align and settle.
+                    for (int step = 0; step < 4 && Valid(); step++)
+                    {
+                        Vector3 goal = step < 2 ? lifted : step == 2 ? horizontal : safePalm;
+                        Quaternion goalRot = step == 0 ? oldRot : aim;
+                        for (int j = 0; j < 180 && Valid() &&
+                            (Vector3.Distance(palm, goal) > .004f || Quaternion.Angle(rotation, goalRot) > .5f); j++)
+                        {
+                            float dt = Mathf.Clamp(Time.deltaTime, .005f, .033f);
+                            palm = Vector3.MoveTowards(palm, goal, .95f * dt);
+                            rotation = Quaternion.RotateTowards(rotation, goalRot, 360f * dt);
+                            if (Vector3.Distance(palm, P.HeadPos - Vector3.up * .23f) > 1.035f) yield break;
+                            FortressHead(stand, roof);
+                            FortressHand(false, palm, rotation, 1f);
+                            FortressSend("mimic-clear-lift-roll-align");
+                            yield return null; Observe();
+                        }
+                    }
+                    if (!Valid()) yield break;
+                    float settleStart = Time.time;
+                    while (Valid() && Time.time - settleStart < .18f)
+                    {
+                        FortressHand(false, safePalm, aim, 1f);
+                        FortressSend("mimic-cap-settle-above-roof");
+                        yield return null; Observe();
+                    }
+                    if (!Valid() || Vector3.Dot(hammer.transform.right, Vector3.down) < .95f ||
+                        hammer.TipVelocity.magnitude > .12f) yield break;
+                    float depth = 0, goalDepth = tap ? reset - .021f : reset + .065f;
+                    while (Valid() && depth < goalDepth)
+                    {
+                        depth = Mathf.Min(goalDepth, depth + speed * Mathf.Clamp(Time.deltaTime, .005f, .033f));
+                        FortressHand(false, safePalm + Vector3.down * depth, aim, 1f);
+                        FortressSend(tap ? "mimic-real-cap-tap-.33mps" : "mimic-real-cap-strike-3.65mps");
+                        yield return null; Observe();
+                    }
+                    for (int j = 0; j < 3 && Valid(); j++)
+                    {
+                        FortressSend("mimic-await-native-cap-contact");
+                        yield return null; Observe();
+                    }
+                    yield break;
+                }
                 for (int i = 1; i < 145 && FortressLive && Time.realtimeSinceStartup < deadline; i++)
                 {
                     if (target == null || target.Dead || zone == null || !zone.enabled || hammer.Holder != P.Right || finished()) yield break;
@@ -324,6 +393,8 @@ namespace Podz.EditorLab
                     if (who == null || who.Id != id) return;
                     proof.defeat = why;
                     proof.state = who.State;
+                    proof.nativeFinal = FortressHits(who);
+                    proof.nativeCaptureState = who.State;
                     foreach (var drop in DungeonLoot.All)
                     {
                         if (drop == null || drop.Id != reward || drop.Amount < 1 || previously.Contains(drop) ||
@@ -390,7 +461,8 @@ namespace Podz.EditorLab
                             proof.accepted += Mathf.Max(0, after - before);
                             if (after > before) proof.acceptedStrokes++;
                             proof.decision = enemy.LastHuntDecision ?? "-";
-                            if (tap && proof.decision == "mimic-revealed" && enemy.State != "Маскировка")
+                            if (tap && proof.decision == "mimic-revealed" && enemy.State != "Маскировка" &&
+                                proof.tapSpeed >= .15f && proof.tapSpeed < .5f)
                             {
                                 proof.tap = true;
                                 Shot("mimic-revealed-by-gentle-hammer");
@@ -451,7 +523,7 @@ namespace Podz.EditorLab
 
                 var wantKind = mimic ? MonsterKind.Mimic : MonsterKind.Armor;
                 var attempted = new HashSet<int>();
-                float totalUntil = Time.realtimeSinceStartup + 64f;
+                float totalUntil = Time.realtimeSinceStartup + (mimic ? 90f : 64f);
                 var failures = new List<string>();
                 string detail = "No eligible monster reachable through the generated corridors.";
                 for (int attempt = 1; attempt <= 2 && FortressLive && Time.realtimeSinceStartup < totalUntil; attempt++)
@@ -476,6 +548,7 @@ namespace Podz.EditorLab
                     }
                     if (enemy == null) break;
                     int id = enemy.Id; attempted.Add(id);
+                    var proof = new FortressProof { nativeBaseline = FortressHits(enemy) };
                     yield return FortressWalkRooms(start, room, parents);
                     if (!reached || enemy == null || enemy.Dead)
                     {
@@ -483,10 +556,9 @@ namespace Podz.EditorLab
                         failures.Add(detail); Shot(subject + "-route-blocked-" + attempt); continue;
                     }
 
-                    var proof = new FortressProof();
-                    yield return FortressFight(enemy, mimic, hammer, proof, Mathf.Min(totalUntil, Time.realtimeSinceStartup + 29f));
+                    yield return FortressFight(enemy, mimic, hammer, proof, Mathf.Min(totalUntil, Time.realtimeSinceStartup + (mimic ? 44f : 29f)));
                     detail = $"attempt={attempt}; target={id}; room={room}; {proof.Detail}";
-                    bool verifiedStrikes = proof.accepted >= 3 && proof.acceptedStrokes >= 3 && proof.reachedWindow;
+                    bool verifiedStrikes = proof.NativeThreeContacts;
                     if (proof.defeat == DeathReason.Captured && proof.gripped && proof.reward > 0)
                     {
                         if (mimic) check("mimic-gentle-reveal", proof.tap, detail);

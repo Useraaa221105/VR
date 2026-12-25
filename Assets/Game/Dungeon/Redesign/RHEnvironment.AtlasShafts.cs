@@ -14,6 +14,11 @@ namespace Podz
                 if(floor==1 && (!OpenFirstFloor || Rooms.Length!=8))return;
                 var shader=Resources.Load<Shader>("DungeonRedesign/AtlasLightShafts");
                 if(shader==null||!shader.isSupported)return;
+                if (floor == 1)
+                {
+                    PreparedF1Shafts.Mount(_host, Rooms, shader);
+                    return;
+                }
                 if(floor==3){
                     bool centreExists=false;
                     foreach(var room in Rooms) if((room.center-_atlasHall).sqrMagnitude<1.25f)centreExists=true;
@@ -53,21 +58,7 @@ namespace Podz
                         triangles.Add(a);triangles.Add(b+1);triangles.Add(b);
                     }
                 }
-                if(floor==1){
-                    // Local volumetric shafts terminate within the existing room footprint.
-                    // Geometry and sky stay untouched; the shader supports both XR eyes.
-                    for(int i=0;i<Rooms.Length;i++){
-                        if(i==4 || i==5 || i==6) continue;
-                        var roomBounds=Rooms[i];
-                        var foot=roomBounds.center+new Vector3(-.18f*roomBounds.extents.x,.04f,.24f*roomBounds.extents.z);
-                        var top=foot+new Vector3(-2.50f,4.80f,1.50f);
-                        float energy=i==0 || i==7 ? .060f : .042f;
-                        Shaft(top,foot,.16f,.92f,new Color(1f,.83f,.52f,energy));
-                        if(i==0 || i==2 || i==7)
-                            Shaft(top+new Vector3(.30f,0,.24f),foot+new Vector3(.88f,0,.54f),.085f,.37f,
-                                new Color(1f,.90f,.64f,energy*.68f));
-                    }
-                }else if(floor==2){
+                if(floor==2){
                     Vector3 P(float x,float y,float z)=>_atlasHall+new Vector3(x,y,z);
                     // Slant each pair towards the same world-space breaks
                     // in the canopy as the patterned light on the paving.
@@ -87,7 +78,7 @@ namespace Podz
                     Shaft(P(.04f,7.19f,1.0f),P(-1.9f,.06f,2.7f),.18f,.76f,new Color(.35f,.61f,1f,.105f));
                     Shaft(P(.50f,7.20f,.75f),P(-.28f,.06f,2.2f),.13f,.46f,new Color(.61f,.72f,1f,.083f));
                 }
-                var mesh=new Mesh{name=floor==1?"F1 interior - warm volumetric shafts":"Atlas - anchored light shafts"};
+                var mesh=new Mesh{name="Atlas - anchored light shafts"};
                 mesh.SetVertices(points);mesh.SetNormals(normals);mesh.SetUVs(0,uv);mesh.SetColors(colors);
                 mesh.SetTriangles(triangles,0);view?.Meshes.Add(mesh);
                 var go=new GameObject(mesh.name);

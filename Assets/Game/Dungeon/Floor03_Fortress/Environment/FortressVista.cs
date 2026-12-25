@@ -40,6 +40,20 @@ namespace Podz
             public float Across, Along, Score;
         }
 
+        // Attach only the baked frame and scenery. Persistent resources are not owned
+        // by this component and must survive floor teardown.
+        internal static FortressVista AttachPrepared(Transform host, MeshFilter shell, Mesh original, Mesh frame,
+            Transform scenery, int roomIndex, float width, int extraTriangles, int frameTriangles, Collider barrier)
+        {
+            if (host == null || shell == null || original == null || frame == null || scenery == null || barrier == null)
+                throw new InvalidOperationException("Incomplete fixed fortress watch vista");
+            var view = host.gameObject.AddComponent<FortressVista>();
+            view.RoomIndex=roomIndex; view.Width=width; view.ExtraTriangles=extraTriangles;
+            view._frameTriangles=frameTriangles; view.Barrier=barrier; view._shell=shell;
+            view._original=original; view._frame=frame; view._scenery=scenery;
+            view.SetSceneryVisible(true);
+            return view;
+        }
         public static FortressVista Install(Transform world, FloorLayout layout)
         {
             if (!Application.isPlaying || world == null || world.name != "Dungeon_L3" ||
@@ -200,7 +214,7 @@ namespace Podz
             _frame.SetVertices(pts);
             _frame.RecalculateNormals();
             _frame.RecalculateBounds();
-            if(!_authoring)_frame.UploadMeshData(true);
+            if(!_authoring && !PreparedFixedFortress.EditorCaptureRequested)_frame.UploadMeshData(true);
         }
 
         void Compose(Material stock)
@@ -274,7 +288,7 @@ namespace Podz
         void Show(string name,Batch b,Material stock,Color baseColor,Color emission)
         {
             var mesh=Make(name,b);
-            if(!_authoring)mesh.UploadMeshData(true);
+            if(!_authoring && !PreparedFixedFortress.EditorCaptureRequested)mesh.UploadMeshData(true);
             var mat=CreateSceneryMaterial(name+" [opaque]",stock,baseColor,emission);
             _materials.Add(mat);
             var go=new GameObject(name);

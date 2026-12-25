@@ -272,9 +272,13 @@ namespace Podz
             if (level >= 4) startPos = BuildLair(b);
             else startPos = BuildFloor(level, b);
             if (level == 1 || level == 2) DungeonScenicVista.Install(_root, _layout, level);
-            if (level == 3) FortressVista.Install(_root, _layout);
-            DungeonAtmosphereOverlay.Install(_root, _layout, level, Arena);
-            RHEnvironment.Install(_root, _layout, level, startPos);
+            if (level != 3 || !PreparedFixedFortress.TryMount(_root, _layout))
+            {
+                // Only the explicit editor capture path builds the old F3 art.
+                if (level == 3) FortressVista.Install(_root, _layout);
+                DungeonAtmosphereOverlay.Install(_root, _layout, level, Arena);
+                RHEnvironment.Install(_root, _layout, level, startPos);
+            }
             if(level==1) TryMountCaveFallingStone();
             BackpackView.ClosePanel();
             PlayerRig.I.Teleport(startPos, 0f);
@@ -453,12 +457,18 @@ namespace Podz
                     if (type == 4) HealPickup.Create(_root, c + new Vector3(0, 0, 1.5f), 25f, HealKind.Well);
                     break;
                 case 3:
-                    if (type == 1 || type == 2) FakeArmor.Create(_root, Vector3.zero, 0).transform.position = c + new Vector3(UnityEngine.Random.Range(-3f, 3f), 0, 3.4f);
-                    if (type == 4 || type == 5) Chest.Create(_root, Vector3.zero, 180f).transform.position = c + new Vector3(UnityEngine.Random.Range(-3f, 3f), 0, -3.3f);
-                    if (type == 3) PlaceFortressTrap(room, Rnd(), "маятник", new Color(0.9f, 0.9f, 1f), 1.0f, Dmg.TrapPendulum);
-                    else if (type == 2) PlaceFortressTrap(room, Rnd(), "дротики", new Color(1f, 0.3f, 0.2f), 0.9f, Dmg.TrapDarts);
-                    else if (type == 1 || UnityEngine.Random.value < 0.4f) PlaceFortressTrap(room, Rnd(), "огненная решётка", new Color(1f, 0.4f, 0.1f), 0.9f, Dmg.TrapFireGrate);
-                    if (type == 6) HealPickup.Create(_root, c + new Vector3(0, 0, 2.5f), 30f, HealKind.Well); // пункт 11: вместо свечи — колодец
+                    // Fixed authored anchors. The existing wall/ground safety checks
+                    // still validate the trap envelope; chest contents and trap phase
+                    // stay gameplay-driven, never fixed by the architecture seed.
+                    if (type == 1) FakeArmor.Create(_root, Vector3.zero, 0).transform.position = c + new Vector3(-3.6f,0,2.5f);
+                    if (type == 2) FakeArmor.Create(_root, Vector3.zero, 0).transform.position = c + new Vector3(1.65f,0,-3.1f);
+                    if (type == 4) Chest.Create(_root, Vector3.zero, 180f).transform.position = c + new Vector3(2f,0,1.6f);
+                    if (type == 5) Chest.Create(_root, Vector3.zero, 0f).transform.position = c + new Vector3(1.55f,0,-2.8f);
+                    if (type == 3) PlaceFortressTrap(room, c + new Vector3(0,0,2.05f), "маятник", new Color(0.9f, 0.9f, 1f), 1.0f, Dmg.TrapPendulum);
+                    else if (type == 2) PlaceFortressTrap(room, c + new Vector3(-2.15f,0,1.784f), "дротики", new Color(1f, 0.3f, 0.2f), 0.9f, Dmg.TrapDarts);
+                    else if (type == 1) PlaceFortressTrap(room, c + new Vector3(3.4f,0,1.65f), "огненная решётка", new Color(1f, 0.4f, 0.1f), 0.9f, Dmg.TrapFireGrate);
+                    else if (type == 5) PlaceFortressTrap(room, c + new Vector3(2.8903f,0,1.96f), "огненная решётка", new Color(1f, 0.4f, 0.1f), 0.9f, Dmg.TrapFireGrate);
+                    if (type == 6) HealPickup.Create(_root, c + new Vector3(-.6f,0,-2.4f), 30f, HealKind.Well);
                     break;
             }
             // пункт 11: случайного сухпайка больше нет — лечат только колодец и эликсир
@@ -550,75 +560,25 @@ namespace Podz
 
         // The layout and room type rolls stay untouched. Only the decoration
         // site is checked; retries are deterministic and draw no random values.
-        void PlaceFortressTrap(Bounds room, Vector3 preferred, string name, Color color, float radius, float damage)
+        // The four sites were checked in the final fixed layout, including their
+        // swept footprint, floor support and wall anchor. Do not search or pick
+        // a new position at runtime. A changed room must be repaired in Editor.
+        void PlaceFortressTrap(Bounds room, Vector3 site, string name, Color color, float radius, float damage)
         {
             Physics.SyncTransforms();
             bool pendulum=name=="маятник", dart=name=="дротики", wallMounted=pendulum||dart;
             Vector2 half=pendulum?new Vector2(2.25f,.48f):new Vector2(radius,.82f);
             float reach=pendulum?1.2f:radius;
-            var candidates=new List<(Vector3 point,Quaternion yaw,Vector3 outward,float score)>();
-            var center=new Vector3(room.center.x,Origin.y,room.center.z);
-            if(wallMounted)
-            {
-                // Can use a masonry segment beside a door, but prefer an entire
-                // solid wall. The ray below rejects the door opening itself.
-                for(int side=0;side<4;side++)
-                {
-                    var outward=Quaternion.Euler(0,side*90f,0)*Vector3.forward;
-                    var tangent=Vector3.Cross(Vector3.up,outward);
-                    float normalHalf=Mathf.Abs(outward.x)*room.extents.x+Mathf.Abs(outward.z)*room.extents.z;
-                    float tangentHalf=Mathf.Abs(tangent.x)*room.extents.x+Mathf.Abs(tangent.z)*room.extents.z;
-                    float limit=tangentHalf-(pendulum?half.x+.14f:radius+.14f);
-                    if(limit<0f) continue;
-                    var wall=center+outward*normalHalf;
-                    bool open=false;
-                    foreach(var mouth in _layout.Mouths)
-                        if((mouth.Center-wall).sqrMagnitude<.1f){open=true;break;}
-                    var yaw=pendulum?Quaternion.LookRotation(outward):Quaternion.LookRotation(Vector3.Cross(outward,Vector3.up));
-                    // Check multiple real inset distances and near corners; no
-                    // retry can add a random draw or alter the chosen room.
-                    foreach(float inset in pendulum?new[]{1.55f,1.95f,2.35f,2.65f}:new[]{1.47f,1.85f,2.2f})
-                    {
-                        for(int a=0;a<=10;a++)
-                        {
-                            float offset=Mathf.Lerp(-limit,limit,a/10f);
-                            var p=wall-outward*inset+tangent*offset;
-                            float score=(p-preferred).sqrMagnitude+(open?12f:0f)+inset*.05f;
-                            candidates.Add((p,yaw,outward,score));
-                        }
-                    }
-                }
-            }
-            else
-            {
-                candidates.Add((preferred,Quaternion.identity,Vector3.zero,-1f));
-                for(float x=room.min.x+half.x+.14f;x<=room.max.x-half.x-.14f;x+=.65f)
-                    for(float z=room.min.z+half.y+.14f;z<=room.max.z-half.y-.14f;z+=.65f)
-                    {
-                        var p=new Vector3(x,Origin.y,z);
-                        candidates.Add((p,Quaternion.identity,Vector3.zero,(p-preferred).sqrMagnitude));
-                    }
-            }
-            candidates.Sort((a,b)=>a.score.CompareTo(b.score));
-            foreach(var site in candidates)
-            {
-                if(!TrapGround(site.point,room,site.yaw,half,reach,out var grounded))continue;
-                float span=0f;
-                if(wallMounted && !TrapWall(grounded,site.outward,pendulum?3.4f:1.2f,out span))continue;
-                var trap=Hazard.Create(_root,grounded,name,color,radius,damage);
-                if(wallMounted)trap.ConfigureFortressMount(site.yaw,span);
-                return;
-            }
-            // A scene that genuinely has no legal site is reported, never
-            // silently populated with an inaccessible trap inside a wall.
-            Debug.LogWarning("[Dungeon] не найдено безопасное место для ловушки "+name+" в комнате "+room.center);
-            // The original saved-prefab path drew three values: period, phase,
-            // GlowRing phase. Preserve downstream monster RNG on rejection.
-            float discardedPeriod=UnityEngine.Random.Range(4f,6f);
-            _=UnityEngine.Random.Range(0f,discardedPeriod-1.2f);
-            _=UnityEngine.Random.value;
+            Vector3 outward=pendulum?Vector3.forward:dart?Vector3.left:Vector3.zero;
+            Quaternion yaw=pendulum?Quaternion.identity:dart?Quaternion.Euler(0,180f,0):Quaternion.identity;
+            if(!TrapGround(site,room,yaw,half,reach,out var grounded))
+                throw new InvalidOperationException("Fixed fortress trap ground/clearance mismatch: "+name+" at "+site);
+            float span=0f;
+            if(wallMounted && !TrapWall(grounded,outward,pendulum?3.4f:1.2f,out span))
+                throw new InvalidOperationException("Fixed fortress trap wall mismatch: "+name+" at "+site);
+            var trap=Hazard.Create(_root,grounded,name,color,radius,damage);
+            if(wallMounted)trap.ConfigureFortressMount(yaw,span);
         }
-
         bool TrapGround(Vector3 p,Bounds room,Quaternion rot,Vector2 half,float reach,out Vector3 grounded)
         {
             grounded=p;
