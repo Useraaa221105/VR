@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 
 namespace Podz
 {
-    // Only Ingredient.Spawn opts in. DungeonLoot and the UI keep their own models.
+    // The kitchen and fridge share food art; dungeon loot keeps its own model.
     // The Blender export has a single indexed, watertight hull per edible item.
     [DisallowMultipleComponent]
     public sealed class TavernFoodArt : MonoBehaviour
@@ -30,7 +30,8 @@ namespace Podz
         sealed class Food
         {
             public Mesh mesh;
-            public Material skin, cut, clean, cracked;
+            public Material skin, cut, clean, cracked, preview;
+            public float displaySpan;
         }
 
         static readonly Dictionary<ItemId, Food> Foods = new Dictionary<ItemId, Food>();
@@ -83,7 +84,14 @@ namespace Podz
                 ColorUtility.TryParseHtmlString("#" + entry.inside, out var flesh);
                 cut.SetColor("_BaseColor", flesh);
                 cut.SetFloat("_Smoothness", Mathf.Clamp(entry.smoothness + .1f, .23f, .7f));
-                var food = new Food { mesh = mesh, skin = skin, cut = cut };
+                // Fit using the radial footprint, not just an axis-aligned width:
+                // the four copies on each shelf have different headings.
+                Vector3 c = mesh.bounds.center;
+                float radius2 = 0f;
+                foreach (var v in vertices)
+                    radius2 = Mathf.Max(radius2, (v.x-c.x)*(v.x-c.x) + (v.z-c.z)*(v.z-c.z));
+                var food = new Food { mesh = mesh, skin = skin, cut = cut,
+                    displaySpan = Mathf.Max(mesh.bounds.size.y, 2f * Mathf.Sqrt(radius2), .001f) };
                 // The five extra atlas tiles are adjacent to the eleven skins.
                 switch (id)
                 {
@@ -97,6 +105,66 @@ namespace Podz
                 }
                 Foods[id] = food;
             }
+        }
+
+        // A display is art only: the slot, not an individual miniature, handles grabs.
+        // Keep old authored models only as an edit-time or missing-resource fallback.
+        internal static Transform FridgeDisplay(ItemId id, Transform parent, float size,
+            bool preview = false, Transform previous = null)
+        {
+            if (Application.isPlaying)
+            {
+                Load();
+                if (Foods.TryGetValue(id, out var food))
+                {
+                    var root = new GameObject("Food_" + id).transform;
+                    root.SetParent(parent, false);
+                    if (previous != null)
+                    {
+                        root.SetLocalPositionAndRotation(previous.localPosition, previous.localRotation);
+                        root.gameObject.SetActive(previous.gameObject.activeSelf);
+                        previous.gameObject.SetActive(false);
+                        Destroy(previous.gameObject);
+                    }
+                    var surface = new GameObject("DisplayMesh").transform;
+                    surface.SetParent(root, false);
+                    var b = food.mesh.bounds;
+                    float k = size / food.displaySpan;
+                    surface.localScale = Vector3.one * k;
+                    // Slot origin is 10 mm above the shelf. The optional new-stock
+                    // highlight is another millimetre higher; sit on that surface.
+                    surface.localPosition = preview
+                        ? Vector3.up * .035f - b.center * k
+                        : new Vector3(-b.center.x*k, -.009f - b.min.y*k, -b.center.z*k);
+                    surface.gameObject.AddComponent<MeshFilter>().sharedMesh = food.mesh;
+                    var r = surface.gameObject.AddComponent<MeshRenderer>();
+                    r.sharedMaterial = food.skin;
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                    if (preview)
+                    {
+                        if (!food.preview)
+                        {
+                            var shader = Resources.Load<Shader>("TavernFood/FridgePreview");
+                            if (shader && shader.isSupported)
+                            {
+                                food.preview = new Material(shader) { name = food.mesh.name + "_preview" };
+                                food.preview.SetTexture("_BaseMap", food.skin.GetTexture("_BaseMap"));
+                                food.preview.SetTextureOffset("_BaseMap", food.skin.GetTextureOffset("_BaseMap"));
+                                food.preview.SetTextureScale("_BaseMap", food.skin.GetTextureScale("_BaseMap"));
+                            }
+                        }
+                        if (food.preview)
+                        {
+                            r.sharedMaterial = food.preview;
+                            // Above the row background, below its text. Prim.OnTop
+                            // leaves renderers with an explicit HUD order untouched.
+                            r.sortingOrder = Prim.OnTopOrder + 92;
+                        }
+                    }
+                    return root;
+                }
+            }
+            return previous ? previous : FoodModels.Build(id, parent, size);
         }
 
         public static MeshFilter Install(ItemId id, Transform model)

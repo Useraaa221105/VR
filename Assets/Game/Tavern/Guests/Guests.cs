@@ -95,8 +95,7 @@ namespace Podz
             var gf = GameFlow.I;
             float r = Random.value;
             if (Stage >= 3 && gf.Save.dragonDefeated && r < 0.3f) return GuestType.VIP;
-            if (Stage >= 3 && r < 0.45f) return GuestType.Critic;
-            if (Stage >= 2 && r < 0.6f) return GuestType.Knight;
+            // Normal service only seats visitors with authored walking and seated models.
             return _ordinary[_ordinaryIndex];
         }
 

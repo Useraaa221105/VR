@@ -27,7 +27,7 @@ namespace Podz
             // до 4 фигурок: 2 спереди, 2 сзади
             for (int i = 0; i < 4; i++)
             {
-                var m = FoodModels.Build(id, go.transform, sz);
+                var m = TavernFoodArt.FridgeDisplay(id, go.transform, sz);
                 m.localPosition = new Vector3((i % 2 == 0 ? -1 : 1) * width * 0.2f, 0, i < 2 ? 0.06f : -0.1f);
                 m.localRotation = Quaternion.Euler(0, 180 + (i * 37) % 50 - 25, 0);
                 s._models.Add(m);
@@ -45,8 +45,13 @@ namespace Podz
             return s;
         }
 
-        bool _savedModels;
-        internal void Bind(Fridge owner) { _f = owner; _savedModels = true; }
+        internal void Bind(Fridge owner)
+        {
+            _f = owner;
+            float size = Items.Get(Id).Monster ? .12f : .13f;
+            for (int i = 0; i < _models.Count; ++i)
+                _models[i] = TavernFoodArt.FridgeDisplay(Id, transform, size, previous: _models[i]);
+        }
 
         void Refresh(bool force = false)
         {
@@ -60,17 +65,31 @@ namespace Podz
             VisibleModels = vis;
             for (int i = 0; i < _models.Count; i++) _models[i].gameObject.SetActive(i < Mathf.Max(1, vis));
             // пусто — одна «призрачная» тёмная фигурка
-            if (!inf && n == 0) foreach (var r in _models[0].GetComponentsInChildren<Renderer>()) Prim.SetColor(r, new Color(0.25f, 0.3f, 0.35f));
-            else if (!inf && n > 0 && _wasEmpty && _savedModels)
-                foreach (var r in _models[0].GetComponentsInChildren<Renderer>()) r.SetPropertyBlock(null);
-            else if (!inf && n > 0 && _wasEmpty) { var p = _models[0].localPosition; var rot = _models[0].localRotation; Destroy(_models[0].gameObject); _models[0] = FoodModels.Build(Id, transform, Items.Get(Id).Monster ? 0.12f : 0.13f); _models[0].localPosition = p; _models[0].localRotation = rot; }
-            _wasEmpty = !inf && n == 0;
+            bool empty = !inf && n == 0;
+            if (empty && !_wasEmpty)
+            {
+                foreach (var r in _models[0].GetComponentsInChildren<Renderer>())
+                {
+                    var original = new MaterialPropertyBlock();
+                    r.GetPropertyBlock(original);
+                    _originalColors[r] = original.isEmpty ? null : original;
+                    Prim.SetColor(r, new Color(.25f, .30f, .35f));
+                }
+            }
+            else if (!empty && _wasEmpty)
+            {
+                foreach (var pair in _originalColors)
+                    if (pair.Key) pair.Key.SetPropertyBlock(pair.Value);
+                _originalColors.Clear();
+            }
+            _wasEmpty = empty;
             _count.text = inf ? "∞" : "×" + n;
             // «×100» шире прежнего счётчика: оставить зазор у длинных названий.
             float width = Mathf.Abs(_name.transform.localPosition.x - _count.transform.localPosition.x);
             Prim.FitWidth(_name, width - HudPanel.TextWidth(_count) - .008f);
             _count.color = inf ? new Color(1f, 0.9f, 0.6f) : n > 0 ? new Color(0.6f, 1f, 0.7f) : new Color(1f, 0.45f, 0.4f);
         }
+        readonly Dictionary<Renderer, MaterialPropertyBlock> _originalColors = new Dictionary<Renderer, MaterialPropertyBlock>();
         bool _wasEmpty;
 
         void Update()

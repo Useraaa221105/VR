@@ -118,7 +118,10 @@ namespace Podz
             Vector2 sole;
             switch (type)
             {
+                // Late-game roles keep their own orders, names and rewards; only their art is shared.
+                case GuestType.King:
                 case GuestType.Miner: key = "Dwarf"; hip = .723f; sole = new Vector2(-.086f, .192f); break;
+                case GuestType.VIP:
                 case GuestType.Elf: key = "Elf"; hip = .90f; sole = new Vector2(-.086f, .200f); break;
                 case GuestType.Orc: key = "Orc"; hip = .935f; sole = new Vector2(-.091f, .209f); break;
                 case GuestType.Goblin: key = "Goblin"; hip = .69f; sole = new Vector2(-.043f, .1155f); break;

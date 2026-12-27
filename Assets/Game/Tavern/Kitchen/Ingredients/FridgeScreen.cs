@@ -65,6 +65,11 @@ namespace Podz
                 if (label.text.StartsWith("Закрыть: Enter"))
                     label.text = ControlHints.ForMode("Закрыть: Enter / Пробел / отойти", "Закрыть: A / X или Trigger на кнопке");
             }
+            if (saved)
+            {
+                for (int i = 0; i < _i._spin.Count && i < Fridge.Order.Length; ++i)
+                    _i._spin[i] = TavernFoodArt.FridgeDisplay(Fridge.Order[i], go.transform, .078f, true, _i._spin[i]);
+            }
             _i.Bind();
             Prim.OnTop(go.transform); // пункт 6: экран ледника поверх всего
             Opened++;
@@ -117,7 +122,7 @@ namespace Podz
             bool veg = !info.Monster;
             _rowBackgrounds.Add(Prim.Cube("RowBg", root, new Vector3(x + w / 2, y - 0.05f, 0.012f),
                 new Vector3(w, 0.115f, 0.005f), new Color(0.1f, 0.16f, 0.2f), false).GetComponent<Renderer>());
-            var icon = FoodModels.Build(id, root, 0.07f);
+            var icon = TavernFoodArt.FridgeDisplay(id, root, .078f, true);
             icon.localPosition = new Vector3(x + 0.06f, y - 0.085f, -0.03f);
             icon.localRotation = Quaternion.Euler(-15, 160, 0);
             _spin.Add(icon);
