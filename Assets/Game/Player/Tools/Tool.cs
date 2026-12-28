@@ -11,7 +11,18 @@ namespace Podz
     {
         [field: SerializeField] public ToolType Type { get; private set; }
         [field: SerializeField] public Transform Tip { get; private set; }
-        public Transform Home { get; private set; }
+        // Avatar sockets always align the original equipment mount, never a stationary kitchen slot.
+        Transform _originalHome, _rackHome;
+        public Transform Home => _rackHome != null ? _rackHome : _originalHome;
+        internal Transform AvatarHome { get; private set; }
+        public bool IsOnKitchenRack => _rackHome != null;
+
+        internal void SetKitchenHome(Transform socket)
+        {
+            if (_rackHome == socket) return;
+            _rackHome = socket;
+            ReturnHome(); // clears held/drop state, but keeps the tool, its durability and combat state
+        }
         public HandController Holder { get; private set; }
         public bool IsHome => Home != null && Holder == null && transform.parent == Home;
         public const float HolsterReturnRadius = .40f;
@@ -95,11 +106,12 @@ namespace Podz
             if (prefab != null && prefab.Tip != null)
             {
                 var saved = Instantiate(prefab, home, false);
-                saved.Home = home;
+                saved._originalHome = home;
+                if (!worldTool) saved.AvatarHome = home;
                 if ((int)t >= (int)ToolType.Spatula && (int)t <= (int)ToolType.Shield)
                 {
                     // Include any renderer added/replaced in the authored hunting prefab, but not
-                    // the tavern model that KitchenToolBelt adds later. The asset owns normal colours.
+                    // the tavern model that KitchenToolRack adds later. The asset owns normal colours.
                     saved._rends = saved.GetComponentsInChildren<Renderer>(true);
                     saved._restoreAuthoredMaterials = true;
                 }
@@ -112,7 +124,8 @@ namespace Podz
             var go = new GameObject("Tool_" + t);
             var tool = go.AddComponent<Tool>();
             tool.Type = t;
-            tool.Home = home;
+            tool._originalHome = home;
+            if (!worldTool) tool.AvatarHome = home;
             tool.Build();
             tool.ReturnHome();
             if (worldTool) _worldTools.Add(tool);
@@ -259,7 +272,7 @@ namespace Podz
             RestoreRuinsPresentation();
             ResetHitTracking();
             var player = PlayerRig.I;
-            if (ToolRules.IsKitchenTool(Type) || (player != null && !player.IsXR))
+            if (IsOnKitchenRack || ToolRules.IsKitchenTool(Type) || (player != null && !player.IsXR))
             {
                 if (Home != null) DungeonToolCue.Play(Type, DungeonToolCue.Event.Stow, Home.position);
                 ReturnHome();

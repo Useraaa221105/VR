@@ -11,6 +11,7 @@ namespace Podz
     public class Kitchen : MonoBehaviour
     {
         public static Kitchen I;
+        internal Transform ToolRack { get; private set; }
         public readonly Hearth Hearth = new Hearth();
         public float FloorY => 0f;
         public Vector3 Spawn => new Vector3(0, 0, 0.3f);
@@ -145,13 +146,13 @@ namespace Podz
             Board = KitchenBoard.Install(prepArt);
             KitchenArt.Facing(prepArt, "KitchenGrill", new Vector3(KitchenPreparation.GrillX, .9f, 2.55f), 180f, "Grill");
             SpiceShaker.Install(t);
+            ToolRack = KitchenToolRack.BuildStation(t);
             BuildTaps(t);
             StationLabel(t, _board.center, "ДОСКА");
             StationLabel(t, _grill.center, "ГРИЛЬ");
             // Запасная точка выдачи из ледника, если обе руки заняты: перед
             // кранами и в стороне от посуды, струи и бортика доски.
             _ingredientSpot = new Vector3(-1.65f, 1.05f, 2.43f);
-            // Нож и половник появляются на поясе при создании PlayerRig.
 
             // ЛЕДНИК — шкаф со стеклянными дверцами у северо-восточной стены: вся добыча фигурками на полках + кладовая овощей
             var pantry = Fridge.Create(t, new Vector3(2.95f, 0, 2.95f), 180f, _ingredientSpot);

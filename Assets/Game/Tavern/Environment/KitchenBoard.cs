@@ -57,6 +57,93 @@ namespace Podz
                    Mathf.Abs(p.x) <= HalfWidth && Mathf.Abs(p.z) <= HalfDepth;
         }
 
+        internal static float CutGap(bool cleaver) => cleaver ? .018f : .015f;
+        internal static float CutDuration(bool cleaver) => cleaver ? .09f : .13f;
+        internal static float CutAngle(bool cleaver) => cleaver ? 2.2f : 1.6f;
+
+        // Только для самого реза. Смахивать куски через передний край по-прежнему можно.
+        internal static float CutRoom(Vector3 center, Vector3 extents, Vector3 direction, float travel)
+        {
+            if (Mathf.Abs(direction.x) > .00001f)
+                travel = Mathf.Min(travel, (Mathf.Sign(direction.x) * (HalfWidth - extents.x) - center.x) / direction.x);
+            if (Mathf.Abs(direction.z) > .00001f)
+                travel = Mathf.Min(travel, (Mathf.Sign(direction.z) * (HalfDepth - extents.z) - center.z) / direction.z);
+            return Mathf.Max(0, travel);
+        }
+
+        // Если одной половине тесно, остаток зазора открывает другая.
+        internal static Vector2 CutTravel(float roomA, float roomB, float gap)
+        {
+            float a = Mathf.Min(roomA, Mathf.Max(gap * .5f, gap - roomB));
+            return new Vector2(a, Mathf.Min(roomB, gap - a));
+        }
+
+        static readonly Collider[] cutHits = new Collider[32];
+
+        // Board-local swept AABBs. The padded starting box can already touch a
+        // neighbour (which a cast alone need not report). In that case only
+        // travel away from the nearest side, never farther into the neighbour.
+        internal static float CutPastNeighbour(Vector3 offset, Vector3 combined, Vector3 direction, float travel)
+        {
+            if (Mathf.Abs(offset.y) > combined.y) return travel;
+            float px = combined.x - Mathf.Abs(offset.x), pz = combined.z - Mathf.Abs(offset.z);
+            if (px >= 0 && pz >= 0)
+            {
+                // Part rotation may move a corner up to 24% of the centre's travel.
+                bool away = (px <= pz && offset.x * direction.x < 0 && Mathf.Abs(direction.x) > .24f) ||
+                            (pz <= px && offset.z * direction.z < 0 && Mathf.Abs(direction.z) > .24f);
+                return away ? travel : 0;
+            }
+            float enter = 0, exit = travel;
+            bool Intersects(float c, float e, float v)
+            {
+                if (Mathf.Abs(v) < .00001f) return Mathf.Abs(c) <= e;
+                float a = (c - e) / v, b = (c + e) / v;
+                enter = Mathf.Max(enter, Mathf.Min(a, b));
+                exit = Mathf.Min(exit, Mathf.Max(a, b));
+                return enter <= exit;
+            }
+            return Intersects(offset.x, combined.x, direction.x) && Intersects(offset.z, combined.z, direction.z)
+                ? enter : travel;
+        }
+
+        internal float CutClearance(Ingredient source, Vector3 center, Vector3 extents, Vector3 direction,
+            float travel, KitchenPiece first = null, KitchenPiece second = null)
+        {
+            extents += Vector3.one * .003f;
+            float room = CutRoom(center, extents, direction, travel);
+            if (room <= 0) return 0;
+            var halfSweep = direction * (.5f * room);
+            var reach = extents + new Vector3(Mathf.Abs(halfSweep.x), 0, Mathf.Abs(halfSweep.z));
+            int count = Physics.OverlapBoxNonAlloc(transform.TransformPoint(center + halfSweep), reach,
+                cutHits, transform.rotation, ~0, QueryTriggerInteraction.Collide);
+            if (count == cutHits.Length) return 0; // Overflow: no speculative displacement.
+            var inverse = Quaternion.Inverse(transform.rotation);
+            for (int i = 0; i < count && room > 0; i++)
+            {
+                var c = cutHits[i];
+                var item = c.GetComponentInParent<KitchenGrabItem>();
+                if (!item || item == source || item == first || item == second) continue;
+                Vector3 other, size;
+                if (c is BoxCollider box)
+                {
+                    var t = box.transform;
+                    other = transform.InverseTransformPoint(t.TransformPoint(box.center));
+                    var scale = t.lossyScale;
+                    scale = new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z));
+                    size = KitchenLoad.ProjectedExtents(inverse * t.rotation, Vector3.Scale(box.size * .5f, scale));
+                }
+                else
+                {
+                    var bounds = c.bounds;
+                    other = transform.InverseTransformPoint(bounds.center);
+                    size = KitchenLoad.ProjectedExtents(inverse, bounds.extents);
+                }
+                room = CutPastNeighbour(other - center, extents + size, direction, room);
+            }
+            return room;
+        }
+
         internal bool SupportsCut(KitchenGrabItem item)
         {
             // Attached may mean board OR ladle. Only the former supports a cut.
@@ -245,6 +332,7 @@ namespace Podz
                 }
                 if (swipe && load.Pushed)
                 {
+                    if (load.Item is KitchenPiece pushed) pushed.StopCutMotion();
                     load.Pushed = false;
                     if (DTime.Now - _lastSwipe > .2f)
                         InteractionFeedback.Emit(transform.TransformPoint(load.Local.position), Holder.IsLeft ? rig.Right : rig.Left);
@@ -256,6 +344,11 @@ namespace Podz
                         _loads.RemoveAt(i);
                         continue;
                     }
+                    _loads[i] = load;
+                }
+                else if (active && load.Item is KitchenPiece piece && piece.AdvanceCut(dt, ref load.Local))
+                {
+                    load.Extents = piece.Extents(load.Local.rotation);
                     _loads[i] = load;
                 }
                 load.Place(transform);

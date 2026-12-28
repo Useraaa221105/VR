@@ -362,9 +362,30 @@ namespace Podz
                 else if (distance < second) second = distance;
             }
 
+            // Wall pegs have fixed, separate handles. Preview and Grip resolve to the same
+            // nearest handle; ties follow the order on the rail, not the order of purchases.
+            Tool rackTool = null;
+            float rackDistance = float.PositiveInfinity;
             foreach (var tool in _rig.Tools.Values)
-                if (tool.IsHome && tool.CanGrab(this))
+            {
+                if (!tool.IsHome || !tool.CanGrab(this)) continue;
+                if (!tool.IsOnKitchenRack)
+                {
                     Consider(tool, tool.Home.position, EquipReach);
+                    continue;
+                }
+                float d = Vector3.Distance(transform.position, tool.Home.position);
+                if (d >= EquipReach) continue;
+                bool tie = rackTool != null && Mathf.Abs(d - rackDistance) <= .00001f;
+                if (tie ? System.Array.IndexOf(Tools.KitchenOrder, tool.Type) <
+                          System.Array.IndexOf(Tools.KitchenOrder, rackTool.Type) : d < rackDistance)
+                {
+                    rackTool = tool;
+                    rackDistance = d;
+                }
+            }
+            // Body holsters still compete with one another and with the rail as before.
+            if (rackTool != null) Consider(rackTool, rackTool.Home.position, EquipReach);
 
             var bag = BackpackView.I;
             if (bag != null && bag.CanGrab(this))
@@ -388,18 +409,24 @@ namespace Podz
         void UpdateEquipmentCue()
         {
             string label = null;
+            bool onRack = false;
             Vector3 target = default;
             var heldTool = HeldTool;
             if (heldTool != null && heldTool.Home != null &&
                 Vector3.Distance(heldTool.transform.position, heldTool.Home.position) < Tool.HolsterReturnRadius)
             {
                 target = heldTool.Home.position;
+                onRack = heldTool.IsOnKitchenRack;
                 label = "Вернуть: " + Tools.Name(heldTool.Type);
             }
             else if (Held == null && !ElixirOut && !CanSupport(OtherHand.HeldTool))
             {
                 var equipment = NearbyEquipment(out target, out _);
-                if (equipment is Tool tool) label = "Взять: " + Tools.Name(tool.Type);
+                if (equipment is Tool tool)
+                {
+                    onRack = tool.IsOnKitchenRack;
+                    label = "Взять: " + Tools.Name(tool.Type);
+                }
                 else if (equipment is BackpackView)
                 {
                     target = transform.position + Vector3.up * .025f;
@@ -426,7 +453,26 @@ namespace Podz
             _equipmentCue.position = target;
             _equipmentCue.gameObject.SetActive(true);
             if (_equipmentCueText.text != label) _equipmentCueText.text = label;
-            Prim.FaceTo(_equipmentCueText.transform, _rig.HeadPos);
+            var caption = _equipmentCueText.transform;
+            if (onRack)
+            {
+                // Keep text above the grip and in front of the hardware, regardless of wrist roll.
+                var anchor = target + Vector3.up * .075f;
+                var eyes = _rig.Cam.transform;
+                var away = anchor - eyes.position;
+                if (away.sqrMagnitude > .0001f)
+                {
+                    away.Normalize();
+                    caption.position = anchor - away * .045f;
+                    var up = Mathf.Abs(Vector3.Dot(away, eyes.up)) < .98f ? eyes.up : eyes.forward;
+                    caption.rotation = Quaternion.LookRotation(away, up);
+                }
+            }
+            else
+            {
+                caption.localPosition = Vector3.up * .06f;
+                Prim.FaceTo(caption, _rig.HeadPos);
+            }
         }
 
         void TryGrabNear()

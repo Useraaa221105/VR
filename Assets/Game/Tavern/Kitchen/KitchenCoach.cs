@@ -189,7 +189,12 @@ namespace Podz
                     bool cut = info.Prep == PrepKind.Knife || info.Prep == PrepKind.Cleaver || info.Prep == PrepKind.Hammer || (info.Prep == PrepKind.WashThenKnife && lying.Washed);
                     if (cut && k.OnBoard(lying.FoodPosition))
                     {
-                        if (P.Right.HeldTool?.Type != need && P.Left.HeldTool?.Type != need) return head + $"возьми {Tools.Name(need).ToLower()} {ControlHints.ForMode(" (" + Tools.KitchenKey(need) + ")", "")}";
+                        if (P.Right.HeldTool?.Type != need && P.Left.HeldTool?.Type != need)
+                        {
+                            string toolName = Tools.Name(need).ToLower();
+                            if (!P.Has(need)) return head + $"купи {toolName} у торговца";
+                            return head + $"возьми {toolName}" + ControlHints.ForMode(" (" + Tools.KitchenKey(need) + ")", " со стойки справа от гриля (Grip)");
+                        }
                         if (id == ItemId.MushroomLegs && !lying.Cleaned)
                             return head + ControlHints.ForMode("наведи нож на ножки гриба и нажми ПКМ для очистки",
                                 "проведи ножом плашмя 15 см по ножкам гриба");

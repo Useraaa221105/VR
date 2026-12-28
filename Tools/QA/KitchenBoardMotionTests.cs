@@ -15,6 +15,45 @@ static class BoardMotionCheck
         new KitchenLoad { Local = new Pose(new Vector3(x, .042f, z), Quaternion.identity), Extents = new Vector3(.021f, .023f, .03f) };
     static void Main()
     {
+        foreach (bool cleaver in new[] {false, true})
+        {
+            float gap = KitchenBoard.CutGap(cleaver);
+            var half = new Vector3(.025f, .035f, .05f);
+            Check(gap >= .01f && gap <= .02f, "visible gap " + gap);
+            var centered = KitchenBoard.CutTravel(gap, gap, gap);
+            Check(Math.Abs(centered.x - centered.y) < 1e-6f && Math.Abs(centered.x * 2 - gap) < 1e-6f,
+                "symmetric cut in free space");
+            foreach (var dir in new[] {Vector3.forward, Vector3.back, Vector3.right, Vector3.left})
+            {
+                var center = dir * ((dir.x == 0 ? .2f - half.z : .3f - half.x) - .002f);
+                float near = KitchenBoard.CutRoom(center, half, dir, gap);
+                float far = KitchenBoard.CutRoom(center, half, -dir, gap);
+                var travel = KitchenBoard.CutTravel(near, far, gap);
+                Check(Math.Abs(near - .002f) < 1e-6f && travel.x <= near && travel.y <= far &&
+                      Math.Abs(travel.x + travel.y - gap) < 1e-6f, "edge redirects separation inward");
+            }
+            var tight = KitchenBoard.CutTravel(.001f, .002f, gap);
+            Check(tight.x <= .001f && tight.y <= .002f && tight.x + tight.y > 0, "crowded cut reduces gap");
+        }
+        Check(KitchenBoard.CutDuration(true) < KitchenBoard.CutDuration(false), "cleaver opens faster");
+        var sum = new Vector3(.06f, .04f, .03f);
+        foreach (float sign in new[]{-1f, 1f})
+        {
+            var forward = Vector3.right * sign;
+            float Room(float x, float z, Vector3 dir) =>
+                KitchenBoard.CutPastNeighbour(new Vector3(x * sign, 0, z), sum, dir, .018f);
+            Check(Math.Abs(Room(.065f,0,forward) - .005f) < 1e-6f, "stop 5 mm before neighbour");
+            Check(Room(.058f,0,forward) == 0, "do not push an already touching neighbour");
+            Check(Room(.058f,0,-forward) == .018f, "can retreat from a touching neighbour");
+            Check(Room(-.050f,.029f,Vector3.forward) == 0, "offset neighbour blocks motion into its closest face");
+            Check(Room(-.050f,.029f,forward) == 0, "no yaw into a neighbour alongside");
+            Check(Room(.065f,.034f,forward) == .018f, "clear parallel row does not block");
+            var diag = new Vector3(.6f * sign, 0, .8f);
+            Check(Math.Abs(Room(.065f,.034f,diag) - .005f/.6f) < 1e-5f, "diagonal swept contact");
+            Check(Room(.065f,.034f,new Vector3(.6f*sign,0,-.8f)) == .018f, "diagonal near miss");
+        }
+        Check(KitchenBoard.CutPastNeighbour(new Vector3(.061f,.05f,0),sum,Vector3.right,.018f)==.018f,
+            "food above the moving slice does not block it");
         foreach (var theta in new double[] { 0, 12, 30, 49.99, 50, 50.01, 75, 90, 180 })
             Check(KitchenBoard.Tilted(Up(theta)) == (theta >= 50), "release angle " + theta);
         Check(KitchenBoard.NearRim(new Vector3(.3f,.02f,0)), "right edge can be held");

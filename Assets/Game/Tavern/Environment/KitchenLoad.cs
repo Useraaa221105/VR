@@ -33,9 +33,7 @@ namespace Podz
             // Высота нижней грани ориентированной коробки, а не мирового AABB.
             var e = Vector3.Scale(box.size * .5f, t.lossyScale);
             load._center = Vector3.Scale(box.center, t.lossyScale);
-            load.Extents = Abs(rotation * Vector3.right) * e.x +
-                           Abs(rotation * Vector3.up) * e.y +
-                           Abs(rotation * Vector3.forward) * e.z;
+            load.Extents = ProjectedExtents(rotation, e);
             float gap = local.y - load.Extents.y - KitchenBoard.Top;
 
             load._body = box.attachedRigidbody;
@@ -50,6 +48,11 @@ namespace Podz
             Mathf.Abs(gap) <= .018f && Mathf.Abs(normalSpeed) <= .45f;
 
         static Vector3 Abs(Vector3 v) => new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+
+        internal static Vector3 ProjectedExtents(Quaternion rotation, Vector3 e) =>
+            Abs(rotation * Vector3.right) * e.x +
+            Abs(rotation * Vector3.up) * e.y +
+            Abs(rotation * Vector3.forward) * e.z;
 
         public bool Touched(Vector3 start, Vector3 direction, Vector3 extent)
         {
@@ -84,6 +87,7 @@ namespace Podz
         public void Drop(Vector3 velocity, Vector3 spin)
         {
             if (Item == null) return;
+            if (Item is KitchenPiece piece) piece.StopCutMotion();
             Mark(false);
             if (_body == null || Item.IsHeld) return;
             _body.position = Item.transform.position;

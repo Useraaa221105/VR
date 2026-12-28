@@ -54,6 +54,8 @@ namespace Podz
         {
             KitchenBoard.Forget(this);
             Portion = portion;
+            _slices?.Dispose(); // the independent XR portion now owns all visible pieces
+            _slices = null;
             _model.gameObject.SetActive(false);
             _label.gameObject.SetActive(false);
             GetComponent<Collider>().enabled = false;
@@ -65,7 +67,7 @@ namespace Podz
         {
             ++_hits;
             bool hammer = h.Type == ToolType.Hammer;
-            if (hammer) TavernFoodArt.UpdatePrep(_model, Id, Mathf.Clamp01((float)_hits / _info.Hits));
+            if (hammer) TavernFoodArt.UpdatePrep(_model, Id, Mathf.Clamp01((float)_hits / _info.Hits), h.Point);
             Sfx.Play(hammer ? SfxId.Strike : SfxId.Chop, h.Point);
             InteractionFeedback.Pulse(h.Point, h.Tool?.Holder);
             if (!Prepared && _hits >= _info.Hits)

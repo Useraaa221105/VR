@@ -227,6 +227,7 @@ namespace Podz
 
         void ApplySleeveMask(Hand hand, Renderer[] renderers, Vector3 eye)
         {
+            var fit = cuffFits[hand == left ? 0 : 1];
             // Derive endpoints from the solved (including late visual presentation) arm,
             // not the controller target, which can extend beyond the visual cuff.
             Vector3 shoulder = hand.upper.TransformPoint(Vector3.down * .15f);
@@ -248,7 +249,7 @@ namespace Podz
                     float clearance = nearBodyDistance + (wasMasked ? .025f : 0f);
                     near = (eye - part.bounds.ClosestPoint(eye)).sqrMagnitude < clearance * clearance;
                 }
-                int layer = near ? CloseViewLayer : avatarLayers[part];
+                int layer = near || !fit.Tracked || fit.Detached ? CloseViewLayer : avatarLayers[part];
                 if (part.gameObject.layer != layer) part.gameObject.layer = layer;
             }
         }
@@ -328,8 +329,8 @@ namespace Podz
             bool move=rig.IsXR && useAvatarMounts;
             if (sockets != null)
                 foreach (var socket in sockets)
-                    if (socket != null && rig.Tools.TryGetValue(socket.tool, out var tool) && tool != null && tool.Home != null)
-                        AlignMount(tool.Home, socket.mount, move && socket.mount != null);
+                    if (socket != null && rig.Tools.TryGetValue(socket.tool, out var tool) && tool != null && tool.AvatarHome != null)
+                        AlignMount(tool.AvatarHome, socket.mount, move && socket.mount != null);
             if(packHome!=null)AlignMount(packHome,packMount,move);
         }
 
@@ -611,7 +612,8 @@ namespace Podz
 
         void SetWristVisibility(bool show)
         {
-            bool l = show && !hideRuinsLeft, r = show && !hideRuinsRight;
+            bool l = show && !hideRuinsLeft && cuffFits[0].Tracked;
+            bool r = show && !hideRuinsRight && cuffFits[1].Tracked;
             if (left.wrist.gameObject.activeSelf != l) left.wrist.gameObject.SetActive(l);
             if (right.wrist.gameObject.activeSelf != r) right.wrist.gameObject.SetActive(r);
         }
@@ -666,6 +668,9 @@ namespace Podz
             }
             else pose.valid = false;
             ruinsArms = pose;
+            bool xr = rig != null && rig.IsXR && l == rig.Left.transform && r == rig.Right.transform;
+            cuffFits[0].UpdateTracking(xr, !xr || rig.Left.TrackingAvailable);
+            cuffFits[1].UpdateTracking(xr, !xr || rig.Right.TrackingAvailable);
             DrawArm(left,-1,l,pose.leftGrip,pose.leftTrigger,pose.leftProfile,pose.scale,0,pose.leftTool,ls,pose.dt);
             DrawArm(right,1,r,pose.rightGrip,pose.rightTrigger,pose.rightProfile,pose.scale,15,pose.rightTool,rs,pose.dt);
         }
@@ -746,6 +751,19 @@ namespace Podz
             var reach=wrist-shoulder;
             Vector3 along=reach.sqrMagnitude>.0001f?reach.normalized:transform.forward;
             float upper=.305f*armLength*scale, lower=.292f*armLength*scale;
+            var fit = cuffFits[cache/15];
+            if (fit.XR)
+            {
+                // The gloved wrist stays on the controller. Share excess reach between
+                // shoulder travel and both sleeve segments, never across the glove.
+                float extra = Mathf.Max(0, reach.magnitude - upper - lower + .006f);
+                float travel = Mathf.Min(extra * .30f, .085f * scale);
+                shoulder += along * travel;
+                reach = wrist - shoulder;
+                float extension = Mathf.Min((extra - travel) * .5f, forearmReachAllowance * scale);
+                upper += extension;
+                lower += extension;
+            }
             float length=Mathf.Clamp(reach.magnitude,.08f,upper+lower-.006f);
             Vector3 elbowBias = Vector3.ProjectOnPlane(-transform.up + side * transform.right * .72f - transform.forward * .20f, along);
             if (elbowBias.sqrMagnitude < .04f)
@@ -756,11 +774,10 @@ namespace Podz
             var end=shoulder+along*length;
             // Keep the approved fingers, wrist, tools and controller roots unchanged. For
             // cleaver only, resolve cuff interference with a bounded IK elbow-pole change.
-            var cuffEnd=end+Vector3.ClampMagnitude(wrist-end,forearmReachAllowance);
-            var elbow = cuffFits[cache/15].Solve(arm, tool, center, radial, along, cuffEnd, presentationShift, dt);
+            var cuffEnd=end+Vector3.ClampMagnitude(wrist-end,fit.XR ? .05f : forearmReachAllowance);
+            var elbow = fit.Solve(arm, tool, center, radial, along, cuffEnd, presentationShift, dt);
             arm.elbow.position=elbow;
-            Point(arm.upper,shoulder,elbow,.30f);
-            Point(arm.lower,elbow,cuffEnd,.285f);
+            fit.PoseSleeve(arm, shoulder, elbow, cuffEnd, transform.rotation);
 
             float closedGrip = profile == 1 ? .68f : profile == 3 ? .76f : .91f;
             if (tool != null && (tool.Type == ToolType.Knife || tool.Type == ToolType.Ladle))
@@ -813,6 +830,58 @@ namespace Podz
         // No per-frame mesh baking, edits, physics, or allocation.
         sealed class CuffClearance
         {
+            Transform cuff;
+            SkinnedMeshRenderer glove;
+            Transform[] originalBones, trackedBones;
+            Quaternion bindRotation, upperRest, lowerRest;
+            Vector3 bindOffset;
+            float lastTracked = float.NegativeInfinity;
+            public bool XR { get; private set; }
+            public bool Tracked { get; private set; } = true;
+            public bool Detached { get; private set; }
+
+            public void UpdateTracking(bool xr, bool valid)
+            {
+                if (XR != xr)
+                {
+                    XR = xr;
+                    lastTracked = float.NegativeInfinity;
+                    if (glove != null) glove.bones = xr ? trackedBones : originalBones;
+                }
+                if (xr && valid) lastTracked = Time.unscaledTime;
+                // Brief losses retain the last pose. Do not display an uninitialised
+                // controller at the origin, or keep a stale arm after tracking stops.
+                Tracked = !xr || Time.unscaledTime - lastTracked < .35f;
+            }
+
+            public void PoseSleeve(Hand arm, Vector3 shoulder, Vector3 elbow, Vector3 end, Quaternion body)
+            {
+                Point(arm.upper, shoulder, elbow, .30f);
+                Point(arm.lower, elbow, end, .285f);
+                Detached = XR && (end - arm.wrist.position).sqrMagnitude > .025f * .025f;
+                if (!XR) return;
+                // Swing from the authored hanging pose, avoiding the 180° singularity
+                // of rotating world up to a hanging arm.
+                var upper = body * upperRest;
+                var lower = body * lowerRest;
+                arm.upper.rotation = Quaternion.FromToRotation(upper * Vector3.up, elbow - shoulder) * upper;
+                arm.lower.rotation = Quaternion.FromToRotation(lower * Vector3.up, end - elbow) * lower;
+                PoseCuff(arm, end - elbow);
+            }
+
+            void PoseCuff(Hand arm, Vector3 direction)
+            {
+                if (cuff == null) return;
+                // Preserve the bind length and remove forearm roll. Limit the swing
+                // so opposing controller poses cannot invert the blended cuff rings.
+                var axis = bindRotation * Vector3.up;
+                var target = arm.wrist.InverseTransformDirection(direction).normalized;
+                var swing = Quaternion.FromToRotation(axis, target);
+                float limit = 65f * Mathf.InverseLerp(-1f, -.86f, Vector3.Dot(axis, target));
+                swing = Quaternion.RotateTowards(Quaternion.identity, swing, limit);
+                cuff.SetLocalPositionAndRotation(swing * bindOffset, swing * bindRotation);
+            }
+
             struct Sample { public Vector3 lower, wrist; public float weight; }
             Sample[] samples = System.Array.Empty<Sample>();
             float angle;
@@ -820,14 +889,32 @@ namespace Podz
             static readonly float[] candidates = { 0, -12,12,-24,24,-36,36,-48,48 };
             public void Bind(Hand arm)
             {
+                upperRest = arm.upper.localRotation;
+                lowerRest = arm.lower.localRotation;
                 var list = new System.Collections.Generic.List<Sample>();
                 foreach (var m in arm.wrist.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
                     var mesh = m.sharedMesh;
-                    if (mesh == null || !mesh.isReadable) continue;
-                    int l = System.Array.IndexOf(m.bones,arm.lower), w = System.Array.IndexOf(m.bones,arm.wrist);
+                    if (mesh == null) continue;
+                    var bones = m.bones;
+                    int l = System.Array.IndexOf(bones,arm.lower), w = System.Array.IndexOf(bones,arm.wrist);
                     if (l < 0 || w < 0) continue;
-                    var vertices=mesh.vertices;var weights=mesh.boneWeights;var poses=mesh.bindposes;
+                    var poses=mesh.bindposes;
+                    if (glove == null)
+                    {
+                        glove = m;
+                        originalBones = bones;
+                        trackedBones = (Transform[])bones.Clone();
+                        var bind = poses[w] * poses[l].inverse;
+                        bindOffset = bind.GetColumn(3);
+                        bindRotation = bind.rotation;
+                        cuff = new GameObject("XR Cuff").transform;
+                        cuff.SetParent(arm.wrist, false);
+                        cuff.localScale = bind.lossyScale;
+                        trackedBones[l] = cuff;
+                    }
+                    if (!mesh.isReadable) continue;
+                    var vertices=mesh.vertices;var weights=mesh.boneWeights;
                     for (int i=0;i<vertices.Length;i++)
                     {
                         var b=weights[i];
@@ -843,7 +930,7 @@ namespace Podz
             }
             float Score(Hand arm, Matrix4x4 worldToTool, float hx, float hy, float z0, float z1)
             {
-                var ml = worldToTool * arm.lower.localToWorldMatrix;
+                var ml = worldToTool * (XR && cuff != null ? cuff : arm.lower).localToWorldMatrix;
                 var mw = worldToTool * arm.wrist.localToWorldMatrix;
                 float max=0, sum=0;
                 foreach(var s in samples)
@@ -873,7 +960,8 @@ namespace Podz
                         foreach(var a in candidates)
                         {
                             var e=center+Quaternion.AngleAxis(a,axis)*radial;
-                            Point(arm.lower,e,cuffEnd,.285f);
+                            if (XR && cuff != null) PoseCuff(arm, cuffEnd - e);
+                            else Point(arm.lower,e,cuffEnd,.285f);
                             float score=Score(arm,m,hx,hy,z0,z1)+Mathf.Abs(a)*.00000012f;
                             if(score<best){best=score;target=a;}
                             if(a==0 && score<.00000025f)break;

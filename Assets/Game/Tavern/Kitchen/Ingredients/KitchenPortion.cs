@@ -112,6 +112,7 @@ namespace Podz
             if (piece != null) piece.Recycle();
             portion.parts[slot] = KitchenPiece.Spawn(food, slot, a, portion.materials, matrix, rotation, axes, boundsA, mass * ratio);
             portion.parts[next] = KitchenPiece.Spawn(food, next, b, portion.materials, matrix, rotation, axes, boundsB, mass * (1f - ratio));
+            KitchenPiece.Separate(portion.parts[slot], portion.parts[next], worldPlane.normal, hit.Type == ToolType.Cleaver);
             food.RegisterVrHit(hit);
             return true;
         }

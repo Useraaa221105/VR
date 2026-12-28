@@ -30,14 +30,20 @@ namespace Podz
         sealed class Food
         {
             public Mesh mesh;
-            public Material skin, cut, clean, cracked, preview;
+            public Material skin, cut, clean, cracked, preview, prepared;
             public float displaySpan;
         }
 
         static readonly Dictionary<ItemId, Food> Foods = new Dictionary<ItemId, Food>();
-        static Mesh _chip;
+        static readonly int Stage = Shader.PropertyToID("_Stage");
+        static readonly int Strike = Shader.PropertyToID("_Strike");
+        static readonly int Grate = Shader.PropertyToID("_Grate");
+        static MaterialPropertyBlock _block;
         MeshRenderer _surface;
         Food _food;
+        ItemId _id;
+        Vector4 _strike, _grate;
+        float _nextSmoke;
         float _progress = -1;
 
         static Material Skin(Texture2D atlas, int index, string name, float smoothness)
@@ -62,6 +68,7 @@ namespace Podz
                 Debug.LogError("Tavern ingredient mesh or texture export missing.");
                 return;
             }
+            var prepShader = Resources.Load<Shader>("TavernFood/PrepSurface");
             var shapes = JsonUtility.FromJson<Export>(source.text).shapes;
             for (int i = 0; i < shapes.Length; i++)
             {
@@ -80,10 +87,19 @@ namespace Podz
                 mesh.RecalculateNormals();
                 mesh.RecalculateBounds();
                 var skin = Skin(atlas, i, mesh.name, entry.smoothness);
-                var cut = new Material(GameAssets.I.lit) { name = mesh.name + "_cut" };
+                var cut = new Material(prepShader && prepShader.isSupported ? prepShader : GameAssets.I.lit.shader)
+                    { name = mesh.name + "_cut" };
                 ColorUtility.TryParseHtmlString("#" + entry.inside, out var flesh);
                 cut.SetColor("_BaseColor", flesh);
-                cut.SetFloat("_Smoothness", Mathf.Clamp(entry.smoothness + .1f, .23f, .7f));
+                if (cut.shader == prepShader)
+                {
+                    cut.SetFloat("_Mode", 4);
+                    // The slicer gives each newly closed face its own planar UVs.
+                    int grain = id == ItemId.SlimeJelly ? 2 : id == ItemId.BasiliskMeat || id == ItemId.DragonMeat ||
+                        id == ItemId.MimicMeat || id == ItemId.ShellfishMeat ? 1 : 0;
+                    cut.SetFloat("_Grain", grain);
+                }
+                else cut.SetFloat("_Smoothness", Mathf.Clamp(entry.smoothness + .1f, .23f, .7f));
                 // Fit using the radial footprint, not just an axis-aligned width:
                 // the four copies on each shelf have different headings.
                 Vector3 c = mesh.bounds.center;
@@ -187,12 +203,18 @@ namespace Podz
             if (!model.TryGetComponent<MeshFilter>(out var filter)) filter = model.gameObject.AddComponent<MeshFilter>();
             if (!model.TryGetComponent<MeshRenderer>(out var renderer)) renderer = model.gameObject.AddComponent<MeshRenderer>();
             filter.sharedMesh = food.mesh;
-            renderer.sharedMaterial = food.skin;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
-            renderer.SetPropertyBlock(null);
+            if (art._id != id) art._progress = -1;
+            art._id = id;
             art._food = food;
             art._surface = renderer;
-            art._progress = -1;
+            // Reinstalling the regular art must preserve the work done on this ingredient.
+            if (art._progress > 0) art.Draw(art._progress);
+            else
+            {
+                renderer.sharedMaterial = food.skin;
+                renderer.SetPropertyBlock(null);
+            }
             return filter;
         }
 
@@ -202,81 +224,103 @@ namespace Podz
             return Foods.TryGetValue(id, out var food) ? food.cut : GameAssets.I.lit;
         }
 
-        public static void UpdatePrep(Transform model, ItemId id, float progress)
+        public static void UpdatePrep(Transform model, ItemId id, float progress, Vector3? hitPoint = null)
         {
-            if (!model || !model.TryGetComponent<TavernFoodArt>(out var art) || art._food == null) return;
+            if (!model || !model.TryGetComponent<TavernFoodArt>(out var art) || art._food == null || art._id != id) return;
             progress = Mathf.Clamp(progress, 0, 2);
-            float previous = art._progress;
+            float previous = Mathf.Max(0, art._progress);
             if (Mathf.Approximately(progress, previous)) return;
             art._progress = progress;
-            var food = art._food;
-            var surface = art._surface;
             if (id == ItemId.DragonMeat)
             {
-                var roast = new Color(.64f, .56f, .40f);
-                Prim.SetColor(surface, progress <= 1
-                    ? Color.Lerp(Color.white, roast, progress)
-                    : Color.Lerp(roast, new Color(.075f, .055f, .045f), progress - 1));
+                // Record the bars in meat space so the sear stays on the steak when lifted.
+                if (previous == 0 && Kitchen.I != null)
+                {
+                    var across = Kitchen.I.transform.right;
+                    var axis = model.InverseTransformDirection(across);
+                    art._grate = new Vector4(axis.x, axis.y, axis.z, Vector3.Dot(model.position - Kitchen.I.GrillPos, across));
+                }
+                if (progress > 1.35f && DTime.Now >= art._nextSmoke)
+                {
+                    art._nextSmoke = DTime.Now + Mathf.Lerp(.14f, .055f, progress - 1);
+                    PrepParticles.Smoke(art._surface.bounds.center, progress - 1);
+                }
             }
             else if (id == ItemId.MimicMeat)
             {
-                var skin = progress >= 1 ? food.clean : progress >= .5f ? food.cracked : food.skin;
-                if (surface.sharedMaterial == skin) return;
-                surface.sharedMaterial = skin;
-                if (progress > previous && model.gameObject.activeInHierarchy)
-                    art.StartCoroutine(art.FlyingShell(progress >= 1 ? 6 : 3));
+                var p = model.InverseTransformPoint(hitPoint ?? art._surface.bounds.center);
+                p.x = Mathf.Clamp(p.x, -.044f, .044f);
+                p.z = Mathf.Clamp(p.z, -.018f, .018f);
+                if (previous == 0) art._strike = new Vector4(p.x, p.z, p.x, p.z);
+                else { art._strike.z = p.x; art._strike.w = p.z; }
+                p.y = art._food.mesh.bounds.max.y - .005f;
+                PrepParticles.Shatter(model.TransformPoint(p), progress >= 1);
             }
-            else if (food.clean != null)
+            else if (id == ItemId.MushroomLegs)
             {
-                var skin = progress >= 1 ? food.clean : food.skin;
-                if (surface.sharedMaterial != skin) surface.sharedMaterial = skin;
-                // Cleaning/washing brightens the surface. When complete the actual
-                // shared skin carries the clean texture into any later slices.
-                if (progress >= 1 || progress <= 0) surface.SetPropertyBlock(null);
-                else Prim.SetColor(surface, Color.Lerp(Color.white, new Color(1.34f, 1.35f, 1.38f), progress));
+                // Desktop reports the completed stroke once. XR reports the distance continuously.
+                if (previous == 0 && progress >= 1 && !Ingredient.VrKitchen && art.isActiveAndEnabled)
+                {
+                    // Bind the prepared material immediately, even on a paused frame.
+                    // A cut in the next input event inherits its finished (Stage=1) defaults.
+                    art.Draw(.0001f);
+                    art.StartCoroutine(art.Brush());
+                    return;
+                }
+                PrepParticles.Brush(art._surface.bounds.center, previous, progress);
+            }
+            else if (id == ItemId.MandrakeRoot || id == ItemId.ShellfishMeat)
+                PrepParticles.Rinse(art._surface.bounds, previous, progress);
+            art.Draw(progress);
+        }
+
+        IEnumerator Brush()
+        {
+            float t = 0;
+            while (t < 1)
+            {
+                float next = Mathf.Min(1f, t + DTime.Delta / .22f);
+                Draw(next);
+                PrepParticles.Brush(_surface.bounds.center, t, next);
+                t = next;
+                yield return null;
             }
         }
 
-        // Tiny shell flakes are decorative. They never take physics or recipe slots.
-        IEnumerator FlyingShell(int count)
+        void Draw(float progress)
         {
-            if (_chip == null)
+            if (progress <= 0)
             {
-                _chip = new Mesh
-                {
-                    name = "Mimic shell chip",
-                    vertices = new[] { new Vector3(-.007f, 0, 0), new Vector3(.005f, 0, .004f),
-                        new Vector3(.004f, 0, -.005f), new Vector3(0, .004f, 0) },
-                    triangles = new[] { 0,2,1, 0,1,3, 1,2,3, 2,0,3 }
-                };
-                _chip.RecalculateNormals();
+                _surface.sharedMaterial = _food.skin;
+                _surface.SetPropertyBlock(null);
+                return;
             }
-            var origin = _surface.bounds.center + Vector3.up * .018f;
-            var chips = new Transform[count];
-            const float duration = .32f;
-            for (int i = 0; i < count; ++i)
+            if (!_food.prepared)
             {
-                var chip = new GameObject("Shell flake");
-                chip.AddComponent<MeshFilter>().sharedMesh = _chip;
-                var renderer = chip.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial = _food.skin;
-                renderer.shadowCastingMode = ShadowCastingMode.Off;
-                chips[i] = chip.transform;
-                Destroy(chip, duration);
-            }
-            for (float t = 0; t < duration; t += Time.deltaTime)
-            {
-                for (int i = 0; i < count; ++i)
+                var shader = Resources.Load<Shader>("TavernFood/PrepSurface");
+                var finish = _food.clean ? _food.clean : _food.skin;
+                if (!shader || !shader.isSupported) _food.prepared = finish;
+                else
                 {
-                    if (!chips[i]) continue;
-                    float a = 2 * Mathf.PI * i / count;
-                    var travel = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (.32f*t);
-                    chips[i].position = origin + travel + Vector3.up * (t * (1.22f - 4.9f*t));
-                    chips[i].localRotation = Quaternion.Euler(t*970f, a*57f, t*620f);
-                    chips[i].localScale = Vector3.one * (1 - t/duration);
+                    var mat = new Material(shader) { name = finish.name + " prepared" };
+                    mat.SetTexture("_BaseMap", finish.GetTexture("_BaseMap"));
+                    mat.SetTextureScale("_BaseMap", finish.GetTextureScale("_BaseMap"));
+                    mat.SetTextureOffset("_BaseMap", finish.GetTextureOffset("_BaseMap"));
+                    var initial = _food.cracked ? _food.cracked : _food.skin;
+                    var offset = initial.GetTextureOffset("_BaseMap");
+                    mat.SetVector("_InitialTile", new Vector4(offset.x, offset.y, 0, 0));
+                    mat.SetFloat("_Mode", _id == ItemId.MushroomLegs ? 0 : _id == ItemId.MimicMeat ? 2 :
+                        _id == ItemId.DragonMeat ? 3 : 1);
+                    _food.prepared = mat;
                 }
-                yield return null;
             }
+            // Split pieces inherit this material's default (clean) state, never the temporary wipe.
+            if (_surface.sharedMaterial != _food.prepared) _surface.sharedMaterial = _food.prepared;
+            _block ??= new MaterialPropertyBlock();
+            _block.SetFloat(Stage, progress);
+            _block.SetVector(Strike, _strike);
+            _block.SetVector(Grate, _grate);
+            _surface.SetPropertyBlock(_block);
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Podz
@@ -74,16 +74,16 @@ namespace Podz
                 return;
             }
             if (!Cleaned) { Hints.Show("Сначала очисти ножки (ПКМ), затем режь (ЛКМ ×2)", HintPri.Action); return; }
-            RecordCut(transform.position, hand);
+            RecordCut(transform.position, hand, hand.HeldTool.BladeNormal);
         }
 
         public bool Despawning => _despawning;
         float _washT, _grillT, _floorT;
         Renderer _r;
         [SerializeField] Transform _model;
-        Transform _pieces;
-        int _shownPieces = -1;
-        public int Pieces => Fragmented ? Portion.Ledger.Total : _shownPieces < 0 ? 1 : _shownPieces;
+        DesktopSlices _slices;
+        internal DesktopSlices DesktopCutParts => _slices;
+        public int Pieces => Fragmented ? Portion.Ledger.Total : VrKitchen ? 1 : (_slices?.Count ?? 1);
         [SerializeField] TextMesh _label;
         ItemInfo _info;
 
@@ -123,6 +123,7 @@ namespace Podz
 
         void OnDestroy()
         {
+            _slices?.Dispose();
             All.Remove(this);
             if (!_despawning) Portion?.Dispose();
         }
@@ -133,30 +134,19 @@ namespace Podz
         void Refresh()
         {
             if (_label != null) _label.text = $"{_info.Name}\n({Status})";
-            // нарезка видна: после каждого удара продукт делится на кусочки (1 → 3 → … → 6)
-            bool cut = _info.Prep == PrepKind.Knife || _info.Prep == PrepKind.Cleaver || _info.Prep == PrepKind.Hammer || _info.Prep == PrepKind.WashThenKnife;
-            int want = !cut || VrKitchen ? -1 : Prepared ? 6 : _hits > 0 ? Mathf.Min(5, 1 + _hits * 2) : -1;
-            if (want != _shownPieces)
-            {
-                _shownPieces = want;
-                if (_pieces != null) Destroy(_pieces.gameObject);
-                _pieces = null;
-                if (want > 0)
-                {
-                    _pieces = FoodModels.BuildPieces(Id, transform, 0.14f, want);
-                    _pieces.localPosition = new Vector3(0, -0.05f, 0);
-                }
-                if (_model != null) _model.gameObject.SetActive(want <= 0);
-            }
-            var col = Burnt ? new Color(0.1f, 0.08f, 0.06f) : (Color?)null;
-            if (col != null)
-                foreach (var r in GetComponentsInChildren<Renderer>()) if (!(r is MeshRenderer) || r.GetComponent<TextMesh>() == null) Prim.SetColor(r, col.Value);
+            if (_slices == null) return;
+            // Preserve desktop shapes across a temporary input switch, without
+            // adding any colliders/ingredients or interfering with the XR ledger.
+            bool display = !VrKitchen && _slices.Count > 1;
+            _slices.Show(display);
+            _model.gameObject.SetActive(!display);
         }
 
         void Update()
         {
             if (Fragmented) { Portion.Tick(); return; }
             SyncInputShape(true);
+            _slices?.Step(DTime.Delta);
             if (_label != null && PlayerRig.I != null)
             {
                 Prim.FaceTo(_label.transform, PlayerRig.I.HeadPos);
@@ -226,6 +216,7 @@ namespace Podz
             _despawning = true;
             KitchenBoard.Forget(this);
             Portion?.Dispose();
+            _slices?.Dispose();
             All.Remove(this);
             foreach (var col in GetComponentsInChildren<Collider>()) col.enabled = false;
             if (returnToFridge && ReturnsToFridge) Inventory.Fridge.Add(Id, 1);
@@ -267,15 +258,28 @@ namespace Podz
             if (_info.Prep == PrepKind.WashThenKnife && !Washed) { Hints.Show("Сначала промой под краном «Вода»", HintPri.Error); KitchenCoach.Forbid("Сначала промой под краном «Вода», потом режь"); return; }
             float min = tool == ToolType.Knife ? 0.8f : 1.5f;
             if (h.Speed < min) { Hints.Show("Рез слишком медленный — проведи инструментом быстрее", HintPri.Error); return; }
-            RecordCut(h.Point, h.Tool?.Holder);
+            RecordCut(h.Point, h.Tool?.Holder, h.BladeNormal);
         }
 
-        void RecordCut(Vector3 point, HandController hand)
+        void RecordCut(Vector3 point, HandController hand, Vector3 bladeNormal)
         {
+            bool hammer = _info.Prep == PrepKind.Hammer;
+            if (!hammer && CutSurface && CutSurface.sharedMesh)
+            {
+                _slices ??= new DesktopSlices(this, CutSurface);
+                // Geometry and preparation are committed together. Merely
+                // refreshing a label, grabbing or switching modes never cuts.
+                if (!_slices.Split(point, bladeNormal)) return;
+            }
             _hits++;
             InteractionFeedback.Emit(point, hand);
-            Sfx.Play(SfxId.Chop, transform.position);
-            if (_hits >= _info.Hits) { Prepared = true; Hints.Show($"{_info.Name}: нарезано — неси в котёл", HintPri.Action); }
+            if (hammer) TavernFoodArt.UpdatePrep(_model, Id, (float)_hits / _info.Hits, point);
+            Sfx.Play(hammer ? SfxId.Strike : SfxId.Chop, transform.position);
+            if (_hits >= _info.Hits)
+            {
+                Prepared = true;
+                Hints.Show(hammer ? "Панцирь расколот — неси мясо в котёл" : $"{_info.Name}: нарезано — неси в котёл", HintPri.Action);
+            }
             Refresh();
         }
     }

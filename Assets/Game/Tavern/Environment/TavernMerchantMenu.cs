@@ -5,7 +5,8 @@ using UnityEngine.XR;
 
 namespace Podz
 {
-    // Desktop uses the screen cursor, XR uses the same Pressable objects via XRI.
+    // The overlay is drawn through world geometry. Aim against the same visible
+    // button plane with the mouse or either controller, independently of the counter.
     [DefaultExecutionOrder(140)]
     internal sealed class TavernMerchantMenu : MonoBehaviour
     {
@@ -49,9 +50,11 @@ namespace Podz
         Renderer _selectionIcon, _tradeCoin, _buyRule, _sellRule;
         Transform _pager;
         Pressable _buyTab, _sellTab, _prev, _next, _minus, _plus, _confirm, _close, _hovered;
+        Pressable _leftHover, _rightHover;
+        Renderer _leftAim, _rightAim;
         bool _sell, _xr, _hadCapture;
         int _page, _selected, _quantity = 1, _openedFrame;
-        float _refreshAt;
+        float _refreshAt, _resultUntil;
         Edge _vrClose;
         string _selectionIconKey, _result = "";
         Color _resultColor;
@@ -111,13 +114,21 @@ namespace Podz
             {
                 _vrClose.Update(XRIn.Primary(XRNode.LeftHand));
                 if (_vrClose.Down) { Close(); return; }
+                var left = Aim(_rig.Left, _leftAim);
+                var right = Aim(_rig.Right, _rightAim);
+                if (_leftHover != left || _rightHover != right)
+                {
+                    _leftHover = left;
+                    _rightHover = right;
+                    Refresh();
+                }
             }
             else
             {
                 if (DIn.Down(Key.Escape)) { Close(); return; }
                 ResizeDesktop();
                 var mouse = Mouse.current;
-                var hovered = mouse == null ? null : HitMouse(mouse.position.ReadValue());
+                var hovered = mouse == null ? null : HitPanel(_rig.Cam.ScreenPointToRay(mouse.position.ReadValue()), null);
                 if (hovered != _hovered) { _hovered = hovered; Refresh(); }
                 if (_hovered != null && DIn.LMB) _hovered.Press();
             }
@@ -128,12 +139,35 @@ namespace Podz
             }
         }
 
-        Pressable HitMouse(Vector2 point)
+        internal static bool HandleRay(HandController hand)
         {
-            var ray = _rig.Cam.ScreenPointToRay(point);
+            if (_active == null || !_active._xr) return false;
+            var target = _active.Aim(hand, null);
+            if (target != null && VrRig.AllowsTriggerPress(target)) VrRig.DispatchTriggerPress(target);
+            return true; // No click-through to the tavern, including gaps and disabled buttons.
+        }
+
+        Pressable Aim(HandController hand, Renderer marker)
+        {
+            if (marker != null) marker.enabled = false;
+            if (!hand.TrackingAvailable) return null;
+            var ray = new Ray(hand.transform.position, hand.transform.forward);
+            if (Vector3.Dot(transform.forward, ray.direction) <= 0) return null;
+            return HitPanel(ray, marker);
+        }
+
+        Pressable HitPanel(Ray ray, Renderer marker)
+        {
             var plane = new Plane(transform.forward, transform.TransformPoint(Vector3.forward * (ButtonZ - .007f)));
             if (!plane.Raycast(ray, out float distance)) return null;
             Vector3 at = ray.GetPoint(distance);
+            var point = transform.InverseTransformPoint(at);
+            if (Mathf.Abs(point.x) > Width * .5f || Mathf.Abs(point.y) > Height * .5f) return null;
+            if (marker != null)
+            {
+                marker.transform.position = at;
+                marker.enabled = true;
+            }
             foreach (var button in _buttons)
             {
                 if (!button.isActiveAndEnabled || !button.Interactable) continue;
@@ -173,10 +207,10 @@ namespace Podz
             Tile("HeaderRule", t, 0, .454f, .020f, 1.76f, .003f, Brass);
             Diamond("GuildMark", t, -.844f, .516f, .016f, .046f, Brass);
             Diamond("GuildInset", t, -.844f, .516f, .012f, .023f, Oak);
-            Text(t, -.789f, .515f, "ЛАВКА ЗЛАТОЗУБА", .061f, Cream, .97f, TextAnchor.MiddleLeft);
+            Text(t, -.755f, .504f, "ЛАВКА ЗЛАТОЗУБА", .057f, Cream, .97f, TextAnchor.MiddleLeft);
             Tile("WalletWell", t, .552f, .514f, .020f, .365f, .073f, Deep);
             Coin(t, .422f, .514f, .046f);
-            _wallet = Text(t, .710f, .515f, "", .055f, Cream, .235f, TextAnchor.MiddleRight);
+            _wallet = Text(t, .686f, .504f, "", .055f, Cream, .235f, TextAnchor.MiddleRight);
             _wallet.name = "Balance";
             _close = Button(t, "Close", "×", .813f, .515f, .118f, .078f, .072f, Rust, Close);
 
@@ -189,12 +223,12 @@ namespace Podz
                 BuildCard(t, i);
 
             _pager = Node("Pages", t, 0, -.276f);
-            _prev = Button(_pager, "PagePrev", "‹", -.147f, 0, .118f, .074f, .057f, Moss, () => TurnPage(-1));
-            _next = Button(_pager, "PageNext", "›", .147f, 0, .118f, .074f, .057f, Moss, () => TurnPage(1));
-            _pageText = Text(_pager, 0, 0, "", .045f, Cream, .141f, TextAnchor.MiddleCenter);
+            _prev = Button(_pager, "PagePrev", "‹  Назад", -.669f, 0, .345f, .082f, .045f, Moss, () => TurnPage(-1));
+            _next = Button(_pager, "PageNext", "Далее  ›", .669f, 0, .345f, .082f, .045f, Moss, () => TurnPage(1));
+            _pageText = Text(_pager, 0, 0, "", .042f, Cream, .906f, TextAnchor.MiddleCenter);
 
-            Tile("CheckoutBorder", t, 0, -.432f, .018f, 1.76f, .179f, Brass);
-            Tile("CheckoutPanel", t, 0, -.432f, .014f, 1.748f, .166f, Pine);
+            Tile("CheckoutBorder", t, 0, -.430f, .018f, 1.76f, .167f, Brass);
+            Tile("CheckoutPanel", t, 0, -.430f, .014f, 1.748f, .154f, Pine);
             Tile("SelectionWell", t, -.771f, -.432f, .003f, .115f, .115f, Deep);
             _selectionIcon = Tile("SelectedIcon", t, -.771f, -.432f, -.025f, .119f, .119f, Color.white);
             _selection = Text(t, -.697f, -.432f, "", .043f, Cream, .386f, TextAnchor.MiddleLeft);
@@ -215,10 +249,24 @@ namespace Podz
             _total.name = "TradeTotal";
             _tradeCoin = Coin(t, .798f, -.432f, .041f);
 
-            _status = Text(t, 0, -.557f, "", .041f, Quiet, 1.65f, TextAnchor.MiddleCenter);
+            _status = Text(t, 0, -.521f, "", .040f, Quiet, 1.57f, TextAnchor.MiddleCenter);
             _status.name = "TradeStatus";
             Diamond("FooterLeft", t, -.846f, -.554f, .016f, .017f, Brass);
             Diamond("FooterRight", t, .846f, -.554f, .016f, .017f, Brass);
+            if (_xr)
+            {
+                _leftAim = Pointer("LeftAim", Mint);
+                _rightAim = Pointer("RightAim", new Color32(255, 208, 98, 255));
+            }
+        }
+
+        Renderer Pointer(string key, Color color)
+        {
+            var marker = Prim.Hud(Tile(key, transform, 0, 0, 0, .016f, .016f, color));
+            marker.transform.localRotation = Quaternion.Euler(0, 0, 45f);
+            marker.sortingOrder = Prim.OnTopOrder + 200;
+            marker.enabled = false;
+            return marker;
         }
 
         void BuildCard(Transform t, int i)
@@ -226,7 +274,7 @@ namespace Podz
             int col = i % 3, row = i / 3;
             var card = new Card { Root = Node("Card_" + i, t, .573f * (col - 1), .191f - .279f * row) };
             var root = card.Root;
-            card.Border = Tile("CardFrame", root, 0, 0, .003f, CardWidth + .017f, CardHeight + .014f, Moss);
+            card.Border = Tile("CardFrame", root, 0, 0, -.009f, CardWidth + .017f, CardHeight + .014f, Moss);
             card.Target = Button(root, "Select_" + i, "", 0, 0, CardWidth, CardHeight, .03f, Pine, () => Choose(i));
             // Two concentric inlays make the illuminated icon well read separately from the price tag.
             Diamond("IconMount", root, 0, .024f, -.022f, .125f, Moss);
@@ -307,9 +355,10 @@ namespace Podz
             return b;
         }
 
-        int PageCount => Mathf.Max(1, ((_sell ? Fridge.Order.Length : _shop.Offers.Count) + PageSize - 1) / PageSize);
+        IReadOnlyList<TavernMerchantShop.Offer> Catalog => _sell ? _shop.Resales : _shop.Offers;
+        int PageCount => Mathf.Max(1, (Catalog.Count + PageSize - 1) / PageSize);
         int SelectedIndex => _page * PageSize + _selected;
-        int MaxQuantity => _sell ? _shop.MaxSell(Fridge.Order[SelectedIndex]) : _shop.MaxBuy(SelectedIndex);
+        int MaxQuantity => _sell ? _shop.MaxSell(SelectedIndex) : _shop.MaxBuy(SelectedIndex);
 
         void ResetSelection()
         {
@@ -354,9 +403,10 @@ namespace Podz
         void Trade()
         {
             bool done;
-            var message = _sell ? _shop.Sell(Fridge.Order[SelectedIndex], _quantity, out done) :
+            var message = _sell ? _shop.Sell(SelectedIndex, _quantity, out done) :
                 _shop.Buy(SelectedIndex, _quantity, out done);
-            _result = done ? $"{(_sell ? "Продано" : "Куплено")} ×{_quantity}" : message;
+            _result = message;
+            _resultUntil = Time.unscaledTime + 2.5f;
             _resultColor = done ? Mint : new Color(1f, .68f, .52f);
             Sfx.Play(done ? SfxId.Coin : SfxId.Warn, _shop.transform.position, .72f);
             Refresh();
@@ -385,7 +435,9 @@ namespace Podz
             _pager.gameObject.SetActive(PageCount > 1);
             _prev.SetInteractable(_page > 0);
             _next.SetInteractable(_page < PageCount - 1);
-            SetText(_pageText, $"{_page + 1}/{PageCount}", .045f, .141f);
+            string section = _sell ? "Мои запасы" : _page == 0 ? "Наборы и снаряжение" :
+                _page == 1 ? "Зелья и ингредиенты" : "Ингредиенты";
+            SetText(_pageText, $"{section}   ·   {_page + 1}/{PageCount}", .042f, .906f);
 
             string selectedName = "", selectedIcon = "";
             int selectedPrice = 0;
@@ -393,32 +445,20 @@ namespace Podz
             {
                 var card = _cards[i];
                 int index = _page * PageSize + i;
-                bool visible = _sell ? index < Fridge.Order.Length : index < _shop.Offers.Count;
+                bool visible = index < Catalog.Count;
                 card.Root.gameObject.SetActive(visible);
                 if (!visible) continue;
-                string title, key, badge;
-                int price;
-                bool owned = false;
-                if (_sell)
-                {
-                    var id = Fridge.Order[index];
-                    title = Items.Name(id); key = id.ToString(); price = TavernMerchantShop.SalePrice(id);
-                    badge = Fridge.Infinite(id) ? "∞" : $"×{Inventory.Fridge.Count(id)}";
-                    card.Target.name = "Sell_" + key;
-                }
-                else
-                {
-                    var offer = _shop.Offers[index];
-                    title = offer.Elixir ? $"{offer.Title} (+{Elixirs.Heal:0} HP)" : offer.Title; key = offer.Key; price = offer.Price;
-                    owned = offer.Tool is ToolType type && _rig.Has(type);
-                    badge = owned ? "✓" : "";
-                    card.Target.name = "Buy_" + key;
-                }
-                CardData(card, title, key, price, badge, owned);
+                var offer = Catalog[index];
+                bool owned = offer.Tool is ToolType type && _rig.Has(type);
+                string badge = owned ? "Есть" : "";
+                if (offer.Elixir || offer.Goods?.Length == 1)
+                    badge = !offer.Elixir && Fridge.Infinite(offer.Goods[0]) ? "∞" : $"×{TavernMerchantShop.Stock(offer)}";
+                card.Target.name = (_sell ? "Sell_" : "Buy_") + offer.Key;
+                CardData(card, offer.Title, offer.Key, offer.Price, badge, owned);
                 bool selected = _selected == i;
                 Prim.SetOverlayColor(card.Border, selected ? Brass : Moss);
                 Paint(card.Target, selected ? Green : Pine);
-                if (selected) { selectedName = title; selectedIcon = key; selectedPrice = price; }
+                if (selected) { selectedName = offer.Title; selectedIcon = offer.Key; selectedPrice = offer.Price; }
             }
 
             int max = MaxQuantity;
@@ -439,10 +479,15 @@ namespace Podz
             _total.color = _confirm.Interactable ? Cream : Quiet;
             if (_tradeCoin.enabled) Prim.SetOverlayColor(_tradeCoin, _confirm.Interactable ? Color.white : Quiet);
 
-            string blocker = max > 0 || _result.Length > 0 ? "" : _sell ?
-                _shop.SellBlocker(Fridge.Order[SelectedIndex], _quantity) : _shop.BuyBlocker(SelectedIndex, _quantity);
-            _status.color = _result.Length > 0 ? _resultColor : Quiet;
-            SetText(_status, _result.Length > 0 ? _result : blocker, .041f, 1.65f);
+            if (Time.unscaledTime >= _resultUntil) _result = "";
+            var current = Catalog[SelectedIndex];
+            string status = current.Details;
+            if (max == 0)
+                status = _sell ? _shop.SellBlocker(SelectedIndex, _quantity) : _shop.BuyBlocker(SelectedIndex, _quantity);
+            else if (current.Elixir || current.Goods?.Length == 1)
+                status += $"   ·   В наличии {TavernMerchantShop.Stock(current)}   ·   Цена за штуку {selectedPrice} мон.";
+            _status.color = _result.Length > 0 ? _resultColor : max == 0 ? new Color(1f, .68f, .52f) : Quiet;
+            SetText(_status, _result.Length > 0 ? _result : status, .040f, 1.57f);
             Paint(_buyTab, _sell ? Moss : Green);
             Paint(_sellTab, _sell ? Green : Moss);
             Paint(_prev, Moss); Paint(_next, Moss);
@@ -454,7 +499,7 @@ namespace Podz
         void Paint(Pressable button, Color color)
         {
             button.SetBaseColor(color);
-            bool hover = _xr ? VrRig.IsHovering(button) : button == _hovered;
+            bool hover = _xr ? button == _leftHover || button == _rightHover : button == _hovered;
             Prim.SetOverlayColor(button.GetComponent<Renderer>(), !button.Interactable ?
                 Color.Lerp(Deep, color, .33f) : hover ? Color.Lerp(color, Brass, .22f) : color);
             button.Label.color = button.Interactable ? Cream : Quiet;

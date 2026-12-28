@@ -34,7 +34,7 @@ namespace Podz
         public bool Crouched { get; private set; }
         public float Speed { get; private set; }
         public readonly Dictionary<ToolType, Tool> Tools = new Dictionary<ToolType, Tool>();
-        KitchenToolBelt _kitchenBelt;
+        KitchenToolRack _kitchenRack;
 
         public Vector3 HeadPos => Cam.transform.position;
         public Vector3 HeadForward => Cam.transform.forward;
@@ -140,7 +140,7 @@ namespace Podz
             if (Left == null) Left = HandController.Create(this, true); else Left.BindRig(this, true);
             if (Right == null) Right = HandController.Create(this, false); else Right.BindRig(this, false);
             if (Avatar != null) Avatar.Bind(this);
-            if (Kitchen.I != null) _kitchenBelt = KitchenToolBelt.Equip(this);
+            if (Kitchen.I != null) _kitchenRack = KitchenToolRack.Equip(this, Kitchen.I.ToolRack);
             Application.onBeforeRender += OnBeforeRender;
         }
 
@@ -165,7 +165,7 @@ namespace Podz
             }
             var tool = Tool.Create(t, holster);
             Tools[t] = tool;
-            _kitchenBelt?.Dress(tool);
+            _kitchenRack?.RegisterPurchase(tool);
             return tool;
         }
 
@@ -634,6 +634,7 @@ namespace Podz
         {
             BackpackView.ClosePanel(); DungeonSettings.ClosePanel();
             Left.ForceRelease(); Right.ForceRelease();
+            _kitchenRack?.SyncRoom(); // destination is known now; do not wait a frame to rebind equipment
             _yaw = yaw; _pitch = 0;
             transform.rotation = Quaternion.Euler(0, yaw, 0);
             _spawnFeet = feet;

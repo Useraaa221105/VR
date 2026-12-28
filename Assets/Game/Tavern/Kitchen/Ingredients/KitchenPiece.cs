@@ -19,6 +19,8 @@ namespace Podz
         MeshRenderer skin;
         float floorTime;
         RimPass pass;
+        Vector3 cutShift;
+        float cutTurn, cutDuration, cutTime;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetPool() { pool.Clear(); All.Clear(); }
@@ -80,10 +82,64 @@ namespace Podz
             return p;
         }
 
+        internal Vector3 Extents(Quaternion rotation) =>
+            KitchenLoad.ProjectedExtents(rotation, box.size * .5f);
+
+        // TrySplit возвращает сначала положительную, потом отрицательную половину.
+        // Двигаемся вдоль доски, даже когда она в руке и лезвие наклонено.
+        internal static void Separate(KitchenPiece a, KitchenPiece b, Vector3 normal, bool cleaver)
+        {
+            var board = Kitchen.I.Board;
+            var frame = board.transform;
+            var axis = frame.InverseTransformDirection(normal);
+            axis.y = 0;
+            if (axis.sqrMagnitude < .0001f) return;
+            axis.Normalize();
+            float gap = KitchenBoard.CutGap(cleaver);
+            float Room(KitchenPiece part, Vector3 direction)
+            {
+                var p = frame.InverseTransformPoint(part.transform.position);
+                var q = Quaternion.Inverse(frame.rotation) * part.transform.rotation;
+                return board.CutClearance(part.Source, p, part.Extents(q), direction, gap, a, b);
+            }
+            var travel = KitchenBoard.CutTravel(Room(a, axis), Room(b, -axis), gap);
+            a.StartCut(axis, travel.x, cleaver);
+            b.StartCut(axis, -travel.y, cleaver);
+        }
+
+        void StartCut(Vector3 axis, float distance, bool cleaver)
+        {
+            cutTime = 0;
+            cutDuration = distance == 0 ? 0 : KitchenBoard.CutDuration(cleaver);
+            cutShift = axis * distance;
+            // Поворот не должен закрыть срез или занять запас у соседнего продукта.
+            float arc = Mathf.Min(.0025f, Mathf.Abs(distance) * .24f);
+            float angle = Mathf.Rad2Deg * arc / (box.size.magnitude * .5f);
+            cutTurn = Mathf.Sign(distance) * Mathf.Min(KitchenBoard.CutAngle(cleaver), angle);
+        }
+
+        internal void StopCutMotion() => cutDuration = 0;
+
+        // Сдвигаем само тело, без отрыва меша от зоны захвата. Приращение
+        // сохраняет опору при переходе с обычной физики на поднятую доску.
+        internal bool AdvanceCut(float dt, ref Pose local)
+        {
+            if (cutDuration <= 0 || dt <= 0) return false;
+            float before = 1 - cutTime;
+            cutTime = Mathf.Min(1, cutTime + dt / cutDuration);
+            float after = 1 - cutTime;
+            float step = before * before - after * after;
+            local.position += cutShift * step;
+            local.rotation = Quaternion.AngleAxis(cutTurn * step, Vector3.up) * local.rotation;
+            if (cutTime >= 1) StopCutMotion();
+            return true;
+        }
+
         public override bool CanGrab(HandController hand) => !Spent && base.CanGrab(hand);
 
         public override void Grab(HandController hand)
         {
+            StopCutMotion();
             base.Grab(hand);
             pass.TrackCarried(transform.position);
         }
@@ -92,6 +148,19 @@ namespace Podz
         {
             if (Spent || DTime.Paused) return;
             if (Attached || IsHeld) { pass.TrackCarried(transform.position); return; }
+            if (cutDuration > 0)
+            {
+                var board = Ingredient.VrKitchen ? Kitchen.I.Board : null;
+                if (!board || !board.Contains(Rb.position)) StopCutMotion();
+                else
+                {
+                    var frame = board.transform;
+                    var local = new Pose(frame.InverseTransformPoint(Rb.position), Quaternion.Inverse(frame.rotation) * Rb.rotation);
+                    AdvanceCut(DTime.Delta, ref local);
+                    Rb.position = frame.TransformPoint(local.position);
+                    Rb.rotation = frame.rotation * local.rotation;
+                }
+            }
             if (Rb.IsSleeping()) return;
             var pot = pass.Crossed(Rb.position);
             if (pot != null) pot.OnPiece(this);
@@ -133,6 +202,7 @@ namespace Podz
         internal void Recycle()
         {
             if (Source == null && !gameObject.activeSelf) return;
+            StopCutMotion();
             if (IsHeld) Holder.ForceRelease();
             KitchenBoard.Forget(this);
             All.Remove(this);

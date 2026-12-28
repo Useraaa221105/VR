@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.XR;
 using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Filtering;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
@@ -182,6 +183,7 @@ namespace Podz
         public static void PressHovered(HandController hand)
         {
             if (!On) return;
+            if (TavernMerchantMenu.HandleRay(hand)) return;
             var it = hand.IsLeft ? I.LeftInteractor : I.RightInteractor;
             if (it == null) return;
             var hovered = it.interactablesHovered;
@@ -204,7 +206,11 @@ namespace Podz
             if (p == null || p.GetComponent<XRSimpleInteractable>() != null) return;
             var col = p.GetComponent<Collider>();
             if (col == null) return;
-            p.gameObject.AddComponent<XRSimpleInteractable>(); // Коллайдер для наведения луча.
+            var target = p.gameObject.AddComponent<XRSimpleInteractable>();
+            // Grip must not capture the conversation target or a shop button.
+            // Selection suppresses subsequent hover even when the trigger is aimed correctly.
+            if (p.GetComponentInParent<TavernMerchant>() != null || p.GetComponentInParent<TavernMerchantMenu>() != null)
+                target.selectFilters.Add(new XRSelectFilterDelegate((_, _) => false));
         }
 
         /// <summary>Автотест: передать наведение через XRI и вызвать тот же путь нажатия, что у trigger.</summary>

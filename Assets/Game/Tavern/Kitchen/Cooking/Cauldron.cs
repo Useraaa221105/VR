@@ -148,6 +148,7 @@ namespace Podz
         int _stirs, _errors;
         bool _heatWarned, _oversalted, _unwashed, _hasLastAngle;
         [SerializeField] Renderer _soup;
+        LadleCurrent _current;
         Transform _serveSpot;
         int _stage;
 
@@ -195,7 +196,8 @@ namespace Podz
             sphere.enabled = false;
         }
 
-        void OnDestroy() { All.Remove(this); }
+        void OnDisable() => _current?.Stop();
+        void OnDestroy() { _current?.Dispose(); All.Remove(this); }
 
         // ---------- внешний вид (баг-лист, пункт 3): каменная печь с открытым огнём + чугунный казан на ножках ----------
         [SerializeField] Transform _flames, _floaters, _steam, _bubbles, _icons;
@@ -204,6 +206,8 @@ namespace Podz
         [SerializeField] List<Transform> _flameParts = new List<Transform>();
         readonly List<ItemId> _shownFloaters = new List<ItemId>();
         bool _starterFloaters;
+        // Retain the authored spacing instead of integrating drift on each piece.
+        readonly List<Vector2> _floaterOrigins = new List<Vector2>(24);
         public static readonly Color WaterColor = new Color(0.2f, 0.55f, 1f);
         /// <summary>Цвет содержимого сейчас (для автотеста: вода синяя, суп меняет цвет).</summary>
         public Color ContentColor { get; private set; }
@@ -336,6 +340,7 @@ namespace Podz
 
         void Reset(SoupState s)
         {
+            _current?.Stop();
             KitchenPortion.Drain(this);
             State = s; Recipe = null; Portions = 0; _progress = 0; _errors = 0; _stirs = 0;
             Revision++;
@@ -376,6 +381,7 @@ namespace Podz
         internal void BeginDrain()
         {
             if (Draining) return;
+            _current?.Stop();
             Draining = true;
             _soupHome = _soup.transform.localPosition;
             _soupScale = _soup.transform.localScale;
@@ -424,6 +430,7 @@ namespace Podz
                 Destroy(child.gameObject);
             }
             _shownFloaters.Clear();
+            _floaterOrigins.Clear();
             _starterFloaters = false;
         }
 
@@ -531,7 +538,19 @@ namespace Podz
         /// <summary>Один круг половником (ПК: E по котлу с половником в руке).</summary>
         public void StirOnce()
         {
-            if (Draining || State != SoupState.Cooking || WaitingForSpices) return;
+            if (Draining || State == SoupState.Empty) return;
+            // A spoon can move water or finished broth too; only the existing
+            // cooking-state branch below may credit a stir or affect a recipe.
+            if (!ControlHints.XR && !DTime.Paused)
+            {
+                var ladle = Tool.FindWorldTool(ToolType.Ladle);
+                if (ladle && ladle.Holder && !ladle.Holder.Swinging && ladle.Tip)
+                {
+                    foreach (var other in All) if (other && other != this) other._current?.EndDesktop();
+                    (_current ??= new LadleCurrent(_soup)).DesktopTurn(ladle);
+                }
+            }
+            if (State != SoupState.Cooking || WaitingForSpices) return;
             if (CurrentHeat == 0) { Hints.Show("Огонь погас. Подложи полено", HintPri.Action); return; }
             if (_stage < 2) { Hints.Show("В этом рецепте мешать не нужно — просто жди", HintPri.Action, 1.5f); return; }
             if (DTime.Now < _stirWindowUntil) { _stirs++; if (_stirs >= StirsNeeded) { _stirWindowUntil = 0; _stirAt = DTime.Now + 8f; Hints.Good($"Помешано {_stirs}/{StirsNeeded} — отлично!"); } else Hints.Show($"Помешано {_stirs}/{StirsNeeded}", HintPri.Action, 1f); }
@@ -540,7 +559,11 @@ namespace Podz
 
         void Update()
         {
-            if (DungeonManager.I != null && DungeonManager.I.InDungeon) return;
+            if (DungeonManager.I != null && DungeonManager.I.InDungeon)
+            {
+                _current?.Stop();
+                return;
+            }
             float dt = DTime.Delta;
             int heat = CurrentHeat;
             if (!Draining && dt > 0 && State == SoupState.Cooking && Recipe != null && !WaitingForSpices)
@@ -621,11 +644,33 @@ namespace Podz
                     _shownFloaters.Add(_contents[i]);
                 }
             }
+            if (_floaterOrigins.Count != _floaters.childCount)
+            {
+                _floaterOrigins.Clear();
+                for (int i = 0; i < _floaters.childCount; i++)
+                {
+                    var p = _floaters.GetChild(i).localPosition;
+                    _floaterOrigins.Add(new Vector2(p.x, p.z));
+                }
+            }
+            // Both controls drive the same current from the real ladle tip. The
+            // current is cosmetic and never advances a recipe or a stir window.
+            float dt = DTime.Delta;
+            bool moving = false;
+            if (!Draining && hasLiquid && dt > 0)
+            {
+                var ladle = ControlHints.XR || (_current != null && _current.AnimatingHand) ? Tool.FindWorldTool(ToolType.Ladle) : null;
+                if (ladle && ladle.Holder && ControlHints.XR) _current ??= new LadleCurrent(_soup);
+                moving = _current != null && _current.Step(ladle, dt, ContentColor);
+            }
+            else if (dt <= 0) _current?.Suspend();
             for (int i = 0; i < _floaters.childCount; i++)
             {
                 var ch = _floaters.GetChild(i);
-                var lp = ch.localPosition; lp.y = (_starterFloaters ? .003f : .015f) * Mathf.Sin(t * 2.5f + i); ch.localPosition = lp;
-                ch.Rotate(0, (_starterFloaters ? 4f : 20f) * Time.deltaTime, 0, Space.Self);
+                var lp = ch.localPosition;
+                lp.y = (_starterFloaters ? .003f : .015f) * Mathf.Sin(t * 2.5f + i);
+                ch.localPosition = moving ? _current.Carry(_floaterOrigins[i], lp.y) : lp;
+                ch.Rotate(0, (_starterFloaters ? 4f : 20f) * dt, 0, Space.Self);
             }
             // пар и пузыри: при воде на огне и при варке
             bool hot = !Draining && hasLiquid && heat > 0 && State != SoupState.Ruined;
@@ -684,8 +729,8 @@ namespace Podz
                 $"Помешай половником: {StirsNeeded} круга внутри котла"), HintPri.Action); }
             if (_stirWindowUntil > 0)
             {
-                // XR: кончик половника внутри котла, считаем угол обхода центра
-                var ladle = Tool.FindWorldTool(ToolType.Ladle);
+                // ПК уже засчитал нажатие E. Анимацию руки не засчитываем как второй круг.
+                var ladle = ControlHints.XR ? Tool.FindWorldTool(ToolType.Ladle) : null;
                 if (ladle != null && ladle.Holder != null)
                 {
                     var local = transform.InverseTransformPoint(ladle.Tip.position);

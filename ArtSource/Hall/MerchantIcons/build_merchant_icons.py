@@ -521,13 +521,29 @@ def coin(a):
     a.gleam(21,25,1.0)
 
 
+def elixir(a):
+    # The hotbar's pink healing flask, with the merchant's brass trim.
+    a.p('M 38 17 L 58 17 L 59 32 C 85 43 88 77 58 84 Q 48 87 38 84 C 8 77 11 43 37 32 Z',
+        ('#e4ffff','#638ba2'),INK,2.3)
+    a.p('M 23 53 Q 35 47 48 51 Q 63 55 73 51 C 82 86 15 94 23 53 Z',
+        ('#ff7798','#ab1d50'),'#82374b',1.2)
+    a.e(48,52,25,4,'#ff97af','#f35a81',1)
+    a.p('M 36 9 Q 47 5 60 9 L 57 23 L 39 23 Z',('#dd9958','#7c3d22'),INK,2)
+    a.e(48,10,12,3,'#f2bd74',INK,1.5)
+    a.p('M 33 19 Q 48 22 63 19 L 62 27 Q 48 32 34 27 Z',('#fff5ad','#c58536'),INK,2)
+    a.p('M 44 56 L 52 56 L 52 62 L 59 62 L 59 69 L 52 69 L 52 76 L 44 76 L 44 69 L 37 69 L 37 62 L 44 62 Z',
+        '#fff5cd','#b43b52',1)
+    a.l('M 38 37 Q 28 42 26 49 M 26 57 Q 25 65 31 70','#fffde7',3)
+    a.gleam(67,41,.9)
+
+
 ITEMS = (
     ('Jelly',pack_jelly), ('Mushroom',pack_mushrooms), ('Vegetables',pack_veg),
     ('Cleaver',cleaver), ('Hammer',hammer), ('Shield',shield),
     ('SlimeJelly',jelly), ('MushroomLegs',shrooms), ('MandrakeRoot',mandrake),
     ('BasiliskMeat',basilisk), ('ShellfishMeat',shell), ('MimicMeat',mimic),
     ('DragonMeat',dragon), ('Cabbage',cabbage), ('Potato',potatoes),
-    ('Carrot',carrot), ('Onion',onion), ('Coin',coin),
+    ('Carrot',carrot), ('Onion',onion), ('Coin',coin), ('Elixir',elixir),
 )
 
 FOLD = """folderAsset: yes
@@ -601,7 +617,7 @@ def meta(path,body):
 
 
 def preview(icons):
-    sheet=Image.new('RGB',(1080,538),'#101e1a')
+    sheet=Image.new('RGB',(1140,676),'#101e1a')
     d=ImageDraw.Draw(sheet)
     try:
         small=ImageFont.load_default(size=15)
@@ -617,12 +633,12 @@ def preview(icons):
         much=image.resize((99,99),Image.Resampling.LANCZOS)
         sheet.paste(much,(x+31,y+5),much)
         d.text((x+80,y+109),name,anchor='mm',fill='#f2e0b6',font=small)
-    d.text((32,473),"32 px  /  same alpha at menu scale", fill='#d6b97b', font=tiny)
+    d.text((32,611),"32 px  /  same alpha at menu scale", fill='#d6b97b', font=tiny)
     for index,im in enumerate(icons.values()):
         x=35+57*index
-        d.rounded_rectangle((x,487,x+35,522),radius=5,fill='#213b30')
+        d.rounded_rectangle((x,625,x+35,660),radius=5,fill='#213b30')
         thumb=im.resize((32,32),Image.Resampling.LANCZOS)
-        sheet.paste(thumb,(x+2,489),thumb)
+        sheet.paste(thumb,(x+2,627),thumb)
     sheet.save(HERE/'MerchantIcons-preview.png',optimize=True)
 
 

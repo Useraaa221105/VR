@@ -29,8 +29,11 @@ namespace Podz
             }
         }
 
-        readonly List<Offer> _offers = new List<Offer>(6);
+        const int ElixirPrice = 30;
+        readonly List<Offer> _offers = new List<Offer>(18);
+        readonly List<Offer> _resales = new List<Offer>(12);
         internal IReadOnlyList<Offer> Offers => _offers;
+        internal IReadOnlyList<Offer> Resales => _resales;
         internal bool CanOpenMenu => CanKeepMenu(PlayerRig.I) && !DTime.Paused && !HudPanel.ModalOpen && !TavernMerchantMenu.IsOpen && !DebugOverlay.DesktopMenuOpen;
         internal bool OpenMenu() => CanOpenMenu && TavernMerchantMenu.Show(this);
 
@@ -55,6 +58,16 @@ namespace Podz
             shop.Equipment(-2.095f, ToolType.Hammer, prices?.HammerPrice ?? 300, "Открывается после покупки тесака");
             shop.Equipment(-2.83f, ToolType.Shield, prices?.ShieldPrice ?? 400, "Открывается после покупки молотка");
             shop.ElixirDisplay(.37f);
+            // Keep packs and progression tools together. Only consumables can be sold back.
+            foreach (var id in Fridge.Order)
+            {
+                int price = SalePrice(id);
+                if (price <= 0) continue;
+                var goods = new[] { id };
+                shop._offers.Add(new Offer(id.ToString(), Items.Name(id), "В ледник", price * 2, goods: goods));
+                shop._resales.Add(new Offer(id.ToString(), Items.Name(id), "Из ледника", price, goods: goods));
+            }
+            shop._resales.Add(new Offer("Elixir", "Лечебное зелье", "Из сумки", ElixirPrice / 2, elixir: true));
             return shop;
         }
 
@@ -137,7 +150,9 @@ namespace Podz
                 // Keep stage unlocks, inventory and save flags on the existing purchase path.
                 GameFlow.I.Buy(type, offer.Price);
                 done = PlayerRig.I.Has(type);
-                return done ? $"Куплено: {offer.Title}. Инструмент на поясе" : Hints.Last;
+                if (!done) return Hints.Last;
+                return System.Array.IndexOf(Tools.KitchenOrder, type) >= 0
+                    ? $"Куплено: {offer.Title}. На стойке справа от гриля" : $"Куплено: {offer.Title}";
             }
 
             if (offer.Elixir)
@@ -197,37 +212,46 @@ namespace Podz
 
         static int SaleRoom(int unitPrice) => (int.MaxValue - Wallet.Coins) / unitPrice;
 
-        internal int MaxSell(ItemId id)
+        internal static int Stock(Offer offer)
         {
-            int price = SalePrice(id);
-            if (price <= 0 || Fridge.Infinite(id) || TradeBlocker.Length != 0) return 0;
-            return Mathf.Min(Inventory.Fridge.Count(id), SaleRoom(price));
+            if (offer.Elixir) return Elixirs.Count;
+            return Inventory.Fridge.Count(offer.Goods[0]);
         }
 
-        internal string SellBlocker(ItemId id, int count)
+        internal int MaxSell(int index)
         {
+            if (SellBlocker(index, 1).Length != 0) return 0;
+            var sale = _resales[index];
+            return Mathf.Min(Stock(sale), SaleRoom(sale.Price));
+        }
+
+        internal string SellBlocker(int index, int count)
+        {
+            if (index < 0 || index >= _resales.Count) return "Товар недоступен";
             if (count <= 0) return "Выбери количество";
             string blocker = TradeBlocker;
             if (blocker.Length != 0) return blocker;
-            int price = SalePrice(id);
-            if (price <= 0 || Fridge.Infinite(id)) return "Этот запас не продаётся";
-            if (count > Inventory.Fridge.Count(id)) return "В леднике столько нет";
-            if (count > SaleRoom(price)) return "Достигнут предел монет";
+            var sale = _resales[index];
+            if (!sale.Elixir && Fridge.Infinite(sale.Goods[0])) return "Этот запас не продаётся";
+            if (count > Stock(sale)) return sale.Elixir ? "В сумке не хватает зелий" : "В леднике не хватает продуктов";
+            if (count > SaleRoom(sale.Price)) return "Достигнут предел монет";
             return "";
         }
 
-        internal string Sell(ItemId id, int count, out bool done)
+        internal string Sell(int index, int count, out bool done)
         {
             done = false;
             if (!TavernMerchantMenu.Owns(this)) return "";
-            string blocker = SellBlocker(id, count);
+            string blocker = SellBlocker(index, count);
             if (blocker.Length != 0) return blocker;
-            int total = count * SalePrice(id);
-            if (!Inventory.Fridge.Take(id, count)) return "В леднике столько нет";
+            var sale = _resales[index];
+            int total = count * sale.Price;
+            if (sale.Elixir) Elixirs.Count -= count;
+            else if (!Inventory.Fridge.Take(sale.Goods[0], count)) return "В леднике столько нет";
             Wallet.Add(total);
             GameFlow.I.SaveNow();
             done = true;
-            return $"Продано: {Items.Name(id)} ×{count}. Получено {total} мон.";
+            return $"Продано: {sale.Title} ×{count}. Получено {total} мон.";
         }
 
         void Basket(float x, string key, string name, string contents, int price, ItemId[] goods)
@@ -256,7 +280,7 @@ namespace Podz
 
         void ElixirDisplay(float x)
         {
-            _offers.Add(new Offer("Elixir", "Лечебное зелье", $"+{Elixirs.Heal:0} HP", 30, elixir: true));
+            _offers.Add(new Offer("Elixir", "Лечебное зелье", $"В сумку · +{Elixirs.Heal:0} здоровья", ElixirPrice, elixir: true));
             var stand = ShelfObject("Sample_Elixir", x);
             // Top display board of HallMerchantShelf reaches 1.686 m in the existing model.
             stand.localPosition = new Vector3(x, 1.686f, ShelfZ + .20f);
@@ -266,7 +290,7 @@ namespace Podz
             bottle.localPosition = new Vector3(0, .122f, -.012f);
             ElixirPickup.BuildBottle(bottle, 1f);
             foreach (var col in bottle.GetComponentsInChildren<Collider>()) col.enabled = false;
-            var tag = Prim.Text(stand, new Vector3(0, .022f, .192f), $"Лечебное зелье | 30 монет | +{Elixirs.Heal:0} HP", .026f,
+            var tag = Prim.Text(stand, new Vector3(0, .022f, .192f), $"Лечебное зелье | {ElixirPrice} монет | +{Elixirs.Heal:0} HP", .026f,
                 new Color(1f, .85f, .70f));
             tag.transform.localRotation = Quaternion.Euler(0, 180f, 0);
         }
