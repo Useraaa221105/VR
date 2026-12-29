@@ -3772,7 +3772,7 @@ namespace Podz.EditorLab
             {
                 Neutral();yield return Hold("main-neutral",.35f);
                 check("main-open",GameMenu.CurrentView=="Main","isolated menu-only startup");
-                check("main-continue-disabled",MenuLabel("Main","Продолжить (нет сохранения)")!=null&&GameMenu.StickFocus==1,$"focus={GameMenu.StickFocus}");
+                check("main-continue-hidden",MenuLabel("Main","Продолжить (нет сохранения)")==null&&MenuLabel("Main","Продолжить игру")==null&&GameMenu.StickFocus==0,$"focus={GameMenu.StickFocus}");
                 Shot("main-current");
                 // Both controller rays operate the new independent shield toggle.
                 check("immortality-default-off",MenuLabel("Main","Бессмертие\nВЫКЛ")!=null&&!GameMenu.AllToolsImmortality,"separate selection only");
@@ -3795,15 +3795,14 @@ namespace Podz.EditorLab
                 Neutral();yield return Hold("immortality-neutral",.25f);
 
                 StickL(Vector2.down);StickR(Vector2.down);yield return Hold("two-sticks",.14f);
-                int focus=GameMenu.StickFocus;check("one-focus-step",focus==2,$"focus={focus}");
+                int focus=GameMenu.StickFocus;check("one-focus-step",focus==1,$"focus={focus}");
                 StickL(Vector2.zero);yield return Hold("only-right-held",.56f);
                 check("competing-stick-no-repeat",GameMenu.StickFocus==focus,$"focus={GameMenu.StickFocus}");
                 Neutral();yield return Hold("real-neutral",.25f);
                 StickR(Vector2.down);yield return Hold("fresh-right",.14f);
-                check("fresh-right-step",GameMenu.StickFocus==4,$"focus={GameMenu.StickFocus}");
+                check("fresh-right-step",GameMenu.StickFocus==3,$"focus={GameMenu.StickFocus}");
                 Neutral();yield return Hold("main-neutral-again",.15f);
-                yield return AimLabel("Main","Продолжить (нет сохранения)","disabled-resume");
-                check("disabled-ray-does-not-confirm-focus",GameMenu.CurrentView=="Main","still Main");
+                check("hidden-resume-has-no-target",MenuLabel("Main","Продолжить (нет сохранения)")==null&&MenuLabel("Main","Продолжить игру")==null,"no empty focus target");
                 yield return AimLabel("Main","Управление","mixed-ray-controls");
                 check("ray-after-stick-chooses-target",GameMenu.CurrentView=="Controls","ray chose Controls, not focused Settings");
                 Shot("main-controls");yield return Hold("controls-proof",.45f);

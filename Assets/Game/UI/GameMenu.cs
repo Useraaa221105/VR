@@ -342,15 +342,16 @@ namespace Podz
                 case View.Main:
                     Title("ПОДЗЕМЕЛЬЕ ВКУСНОСТЕЙ");
                     Line("Выбери режим игры",.35f,.036f,new Color(.9f,.83f,.7f));
-                    var resume=Row(SaveSystem.HasNormalSave()?"Продолжить игру":"Продолжить (нет сохранения)",.25f,()=>{if(SaveSystem.HasNormalSave())Switch(Destination.Normal);});
-                    if(!SaveSystem.HasNormalSave()){resume.Enabled=false;resume.Base=new Color(.13f,.12f,.10f);Prim.SetOverlayColor(resume.Surface,resume.Base);resume.Label.color=new Color(.55f,.52f,.47f);}
-                    Row("Новая игра",.15f,()=>Show(View.ConfirmNew));
-                    Button("Игра со всеми инструментами",-.165f,.05f,.77f,.095f,_=>Switch(Destination.AllTools),Brown,.050f).NavCenter=new Vector2(0,.05f);
-                    ImmortalityButton(.395f,.05f,.31f,true);
-                    Row("Тренировка (без сохранения)",-.05f,()=>Switch(Destination.Training));
-                    Row("Настройки",-.15f,()=>Sub(View.Settings));
-                    Row("Управление",-.25f,()=>Sub(View.Controls));
-                    Row("Выход",-.35f,()=>Show(View.ConfirmExit));
+                    bool hasSave=SaveSystem.HasNormalSave();
+                    float rowOffset=hasSave?0f:.10f;
+                    if(hasSave) Row("Продолжить игру",.25f,()=>{if(SaveSystem.HasNormalSave())Switch(Destination.Normal);});
+                    Row("Новая игра",.15f+rowOffset,()=>Show(View.ConfirmNew));
+                    Button("Игра со всеми инструментами",-.165f,.05f+rowOffset,.77f,.095f,_=>Switch(Destination.AllTools),Brown,.050f).NavCenter=new Vector2(0,.05f+rowOffset);
+                    ImmortalityButton(.395f,.05f+rowOffset,.31f,true);
+                    Row("Тренировка (без сохранения)",-.05f+rowOffset,()=>Switch(Destination.Training));
+                    Row("Настройки",-.15f+rowOffset,()=>Sub(View.Settings));
+                    Row("Управление",-.25f+rowOffset,()=>Sub(View.Controls));
+                    Row("Выход",-.35f+rowOffset,()=>Show(View.ConfirmExit));
                     break;
                 case View.Pause:
                     Title("ПАУЗА");
