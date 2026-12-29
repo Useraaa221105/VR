@@ -33,6 +33,7 @@ namespace Podz
             if (!SaveSystem.AllowEditorVrLabPlay()) { enabled = false; return; }
 #endif
             WarnIfReferencesAreMissing();
+            GameMenu.BeginScene();
             DTime.Paused = false;
             Application.targetFrameRate = 90;
             QualitySettings.vSyncCount = 0;
@@ -51,7 +52,8 @@ namespace Podz
             Fader.I = fader;
             fader.AttachTo(rig.Cam.transform);
             var systems = new GameObject("Systems");
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var gameMenu=systems.AddComponent<GameMenu>();
+#if UNITY_EDITOR || DEBUG
             if (DebugOverlay.TestMode) systems.AddComponent<VrMotionDiagnostics>();
 #endif
             systems.AddComponent<Sfx>(); // звуки, сгенерированные кодом
@@ -70,6 +72,7 @@ namespace Podz
             WorldLighting.Apply(WorldLighting.Tavern);
             GameFlow.I.Init();
             GuestManager.I.Init();
+            gameMenu.AfterBootstrap();
 #if UNITY_EDITOR || UNITY_STANDALONE_WIN
             // Only the explicitly selected simulator mode creates virtual XR devices.
             if (XRIn.Mode == XRIn.LaunchMode.Simulator)

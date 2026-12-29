@@ -24,6 +24,7 @@ namespace Podz
         const float MemorySeconds = 10f, RouteCell = .65f;
         const int RouteSide = 17, RouteCenter = 8, RouteNodes = RouteSide * RouteSide;
         readonly float[] _cost = new float[RouteNodes];
+        readonly float[] _routeHeuristic = new float[RouteNodes];
         readonly int[] _parent = new int[RouteNodes];
         readonly byte[] _nodeState = new byte[RouteNodes], _walkable = new byte[RouteNodes];
         static readonly RaycastHit[] RouteHits = new RaycastHit[48];
@@ -418,9 +419,10 @@ namespace Podz
             _nextRouteAt = DTime.Now + .65f + (Id % 5) * .045f;
             Vector3 origin = transform.position;
             Vector3 Point(int i) => origin + new Vector3((i % RouteSide - RouteCenter) * RouteCell, 0f, (i / RouteSide - RouteCenter) * RouteCell);
-            float H(int i) => Flat(target - Point(i)).magnitude;
+            // Lazily cache the same distance once for every visited node, preserving A* tie order.
+            float H(int i) { float value=_routeHeuristic[i]; if(float.IsNaN(value)) _routeHeuristic[i]=value=Flat(target - Point(i)).magnitude; return value; }
             int start = RouteCenter * RouteSide + RouteCenter, best = start;
-            for (int i = 0; i < RouteNodes; ++i) { _cost[i] = float.PositiveInfinity; _parent[i] = -1; _nodeState[i] = 0; _walkable[i] = 0; }
+            for (int i = 0; i < RouteNodes; ++i) { _cost[i] = float.PositiveInfinity; _routeHeuristic[i]=float.NaN; _parent[i] = -1; _nodeState[i] = 0; _walkable[i] = 0; }
             _cost[start] = 0; _nodeState[start] = 1; _walkable[start] = 1;
             // Unlike strict greedy progress, retain a reachable lateral frontier even
             // when detouring increases distance to the remembered observation.

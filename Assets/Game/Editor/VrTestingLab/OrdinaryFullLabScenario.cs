@@ -48,7 +48,7 @@ namespace Podz.EditorLab
                 bool packed = OrdinarySafe && Podz.Inventory.Backpack.Count(ItemId.MandrakeRoot) == roots + 1
                     && P.Right.Held == null && P.Left.Held == null;
                 check("ordinary-full-ruins-hunt-and-bag", packed,
-                    $"before={roots}; now={Podz.Inventory.Backpack.Count(ItemId.MandrakeRoot)}; actual Grip and backpack entry");
+                    $"before={roots}; now={Podz.Inventory.Backpack.Count(ItemId.MandrakeRoot)}; actual Grip and backpack entry; left held={P.Left.Held}; right held={P.Right.Held}");
                 if (!OrdinarySafe) yield break;
                 if (includeSixHunts)
                 {
@@ -99,7 +99,7 @@ namespace Podz.EditorLab
                     $"normal profile; tavern={(!D.InDungeon)}; dragon={save?.dragonDefeated}; trophy={save?.dragonScaleCollected}");
                 if (won)
                 {
-                    bool returnedLoot = packed && Podz.Inventory.Fridge.Count(ItemId.MandrakeRoot) == rootStock + 1
+                    bool returnedLoot = OrdinarySafe && Podz.Inventory.Fridge.Count(ItemId.MandrakeRoot) == rootStock + 1
                         && Podz.Inventory.Backpack.Count(ItemId.MandrakeRoot) == 0;
                     check("ordinary-full-ruins-loot-returned", returnedLoot,
                         $"stock {rootStock}->{Podz.Inventory.Fridge.Count(ItemId.MandrakeRoot)}; remaining carried={Podz.Inventory.Backpack.Count(ItemId.MandrakeRoot)}; automatic delivery, no kitchen interaction.");
@@ -206,6 +206,30 @@ namespace Podz.EditorLab
                 if (fresh != null && tool != null && tool.Type == ToolType.Net && P.Left.Held == null)
                 {
                     int count = fresh.Amount;
+                    // Exercise the new one-handed stow guard while a genuine caught mushroom is present.
+                    if(System.Array.Exists(tool.GetComponentsInChildren<MonoBehaviour>(),c=>c!=null&&c.GetType().Name=="CapturedNetVisual")&&P.Tools.TryGetValue(ToolType.Spatula,out var spatula)&&spatula.IsHome)
+                    {
+                        FortressHand(true,spatula.Home.position,P.Offset.rotation,0f);
+                        yield return Hold("loaded-net-left-grip-ready",.08f);
+                        FortressHand(true,spatula.Home.position,P.Offset.rotation,1f);
+                        yield return Hold("loaded-net-left-grip",.14f);
+                        var l=frame.left;l.primary=true;frame.left=l;yield return Hold("loaded-net-open-X",.15f);
+                        l.primary=false;frame.left=l;yield return Hold("loaded-net-neutral",.16f);
+                        var button=MenuLabel("Gear","Убрать (курок)");
+                        if(button!=null)
+                        {
+                            var q=button.transform.position;RightHand(q,false,0,1);yield return Hold("loaded-net-aim",.16f);
+                            bool active=System.Array.Exists(tool.GetComponentsInChildren<MonoBehaviour>(),c=>c!=null&&c.GetType().Name=="CapturedNetVisual");bool occupied=P.Left.HeldTool==spatula;
+                            RightHand(q,false,1,1);yield return Hold("loaded-net-stow-attempt",.12f);
+                            bool preserved=fresh!=null&&fresh.Amount==count&&Podz.Inventory.Backpack.Count(ItemId.MushroomLegs)==before;
+                            check("ordinary-loaded-net-stow-no-loss",preserved&&occupied&&(!active||P.Right.HeldTool==tool),$"visual active={active}; other hand occupied={occupied}; same loot={preserved}; net retained={P.Right.HeldTool==tool}");
+                            Shot("loaded-net-stow");
+                            RightHand(q,false,0,1);yield return Hold("loaded-net-trigger-release",.08f);
+                        }
+                        if(GameMenu.GearOpen){l=frame.left;l.primary=true;frame.left=l;yield return Hold("loaded-net-close-X",.15f);l.primary=false;frame.left=l;}
+                        if(P.Left.HeldTool==spatula){FortressHand(true,spatula.Home.position,P.Offset.rotation,1f);yield return Hold("loaded-net-return-spatula",.12f);FortressHand(true,spatula.Home.position,P.Offset.rotation,0f);yield return Hold("loaded-net-release-spatula",.15f);}
+                        if(P.Right.HeldTool!=tool&&tool.IsHome){RightHand(tool.Home.position,true,grip:0);yield return Hold("loaded-net-regrip-ready",.15f);RightHand(tool.Home.position,true,grip:1);yield return Hold("loaded-net-regrip",.2f);}
+                    }
                     yield return StoreJelly(fresh, tool);
                     check("ordinary-mushroom-original-legs-packed",
                         Podz.Inventory.Backpack.Count(ItemId.MushroomLegs) == before + count,
@@ -261,6 +285,10 @@ namespace Podz.EditorLab
                         int hops = SlimeHops(index, start, parents);
                         if (hops < 0) continue;
                         float rank = hops * 38f + Flat(m.Center - P.Feet).magnitude;
+                        if (mimic)
+                            foreach (var other in MonsterRegistry.Alive)
+                                if (other != null && other != m && !other.Dead && Flat(other.Center - m.Center).sqrMagnitude < 9f)
+                                    rank += 24f;
                         if (hops == 0 && Rays.Blocked(P.HeadPos, m.Center, P.transform)) rank += 12f;
                         if (rank >= best) continue;
                         best = rank; target = m; room = index;
@@ -304,7 +332,7 @@ namespace Podz.EditorLab
             IEnumerator OrdinaryBuyLaterTools(GameObject panel)
             {
                 var wanted = new[] { ToolType.Hammer, ToolType.Shield };
-                int budget = 0;
+                const int potionTarget=10; int budget=potionTarget*30;
                 foreach (var t in wanted)
                 {
                     var c = TradeCard(Tools.Name(t));
@@ -372,6 +400,27 @@ namespace Podz.EditorLab
                     check("ordinary-full-buy-" + t, bought, $"actual purchase; coins {wallet}->{Wallet.Coins}; price={cost}; tool={P.Has(t)}");
                     if (!bought) yield break;
                     Shot("ordinary-full-purchased-" + t);
+                }
+                if(OrdinarySafe&&TradePanel()==panel)
+                {
+                    const string potionTitle="Лечебное зелье";
+                    for(int i=0;i<4&&TradeCard(potionTitle)==null&&TradeButton("PageNext")?.Interactable==true;i++)
+                        yield return TradePress(TradeButton("PageNext"),"ordinary-full-find-potion");
+                    var potion=TradeCard(potionTitle);
+                    int potionPrice=potion==null?-1:TradeNumber(potion.transform.parent,"UnitPrice");
+                    yield return TradePress(potion,"ordinary-full-select-potion");
+                    int quantity=TradeNumber(panel.transform,"Quantity");
+                    for(int i=0;i<12&&quantity>0&&quantity<potionTarget&&OrdinarySafe;i++)
+                    {yield return TradePress(TradeButton("QuantityPlus"),"ordinary-full-potion-plus",true);quantity=TradeNumber(panel.transform,"Quantity");}
+                    var confirm=TradeButton("ConfirmTrade");int wallet=Wallet.Coins;int count=Elixirs.Count;
+                    bool potionDetails=TradeText(panel.transform,"TradeStatus")?.text?.Contains($"+{Elixirs.Heal:0} здоровья")==true;
+                    if(quantity==potionTarget&&potionPrice==30&&potionDetails&&TradeText(panel.transform,"SelectedName")?.text==potionTitle&&confirm?.Interactable==true)
+                    {
+                        yield return TradePress(confirm,"ordinary-full-buy-potions");
+                        check("ordinary-full-buy-potions",Elixirs.Count==count+quantity&&Wallet.Coins==wallet-quantity*30,$"bottles={count}->{Elixirs.Count}; coins={wallet}->{Wallet.Coins}");
+                        Shot("ordinary-full-potions-purchased");
+                    }
+                    else check("ordinary-full-buy-potions",false,$"quantity={quantity}; coins={wallet}; card={potion!=null}");
                 }
             }
 

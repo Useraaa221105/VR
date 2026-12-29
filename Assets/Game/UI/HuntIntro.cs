@@ -18,7 +18,7 @@ namespace Podz
         public static bool AutoShow = false;
                 [SerializeField, TextArea] string _summary;
         float _openedAt;
-        Edge _a, _x;
+        Edge _a, _x; bool armedA,armedX;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() { Shown = 0; AutoShow = false; }
@@ -59,10 +59,10 @@ namespace Podz
             Sfx.Play(SfxId.Card);
         }
 
-        const string ToolLine = "Хват у крепления: взять. Отпусти рядом: убрать.";
+        const string ToolLine = "Пояс: Grip взять, рядом отпустить. X: выбор стиком, Grip взять.";
         const string MotionLine = "Левый стик: идти. Правый: повернуть. Пригнись.";
-        const string MenuLine = "Y: бестиарий. A: настройки. Курок: кнопки.";
-        const string BagLine = "Хват: возьми рюкзак, второй рукой опусти добычу внутрь.";
+        const string MenuLine = "Y: бестиарий. A: мешочек. Удержание A: пауза. Стик/курок: меню.";
+        const string BagLine = "Возьми добычу и поднеси к магическому мешочку на поясе.";
 
         static string ReadableCopy(string s) => (s ?? "")
             .Replace("Смотри на свет монстра — он подсказывает, когда бить", "Свет монстра подсказывает, когда бить")
@@ -72,8 +72,8 @@ namespace Podz
             .Replace("Grip у крепления: взять. Отпусти рядом: убрать.", "Хват у крепления: взять. Отпусти рядом: убрать.")
             .Replace("Левый стик — идти · правый — повернуть · пригнись", "Левый стик: идти. Правый: повернуть. Пригнись.")
             .Replace("Y — бестиарий · A — настройки · Trigger — кнопки", "Y: бестиарий. A: настройки. Курок: кнопки.")
-            .Replace("Grip: возьми рюкзак", "Хват: возьми рюкзак")
-            .Replace("B — открыть бестиарий вручную; F2 — настройки помощи", "B: бестиарий. F2: настройки помощи.")
+            .Replace("Grip: возьми рюкзак", "A: мешочек на поясе")
+            .Replace("B — открыть бестиарий вручную; F2 — пауза", "B: бестиарий. F2: пауза.")
             .Replace("F1 — открыть этот экран снова", "F1: открыть этот экран")
             .Replace("Клавиши: 1–6 — инструменты, B — бестиарий, F2 — настройки, C — присесть, E — схватить, ЛКМ — бить", "Клавиши: 1-6 инструменты, B бестиарий, F2 настройки, C присесть, E схватить, ЛКМ удар");
 
@@ -164,7 +164,7 @@ namespace Podz
                 T(root, new Vector3(-0.72f, y2, 0), MotionLine, 0.03f, Color.white);
                 sb.AppendLine(ToolLine).AppendLine(MotionLine).AppendLine(MenuLine).AppendLine(BagLine);
             }
-            T(root, new Vector3(0, -0.3f, 0), xr ? MenuLine : "B — открыть бестиарий вручную; F2 — настройки помощи", 0.03f, new Color(0.8f, 0.9f, 1f), TextAnchor.MiddleCenter);
+            T(root, new Vector3(0, -0.3f, 0), xr ? MenuLine : "B — открыть бестиарий вручную; F2 — пауза", 0.03f, new Color(0.8f, 0.9f, 1f), TextAnchor.MiddleCenter);
             Q(root, new Vector3(0, -0.4f, 0.004f), new Vector2(0.5f, 0.085f), new Color(0.2f, 0.55f, 0.25f), 3);
             T(root, new Vector3(0, -0.4f, 0), xr ? "Понятно (A)" : "Понятно (Enter)", 0.048f, Color.white, TextAnchor.MiddleCenter);
             T(root, new Vector3(0, -0.465f, 0), xr ? BagLine : "F1 — открыть этот экран снова", 0.024f, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleCenter);
@@ -174,9 +174,15 @@ namespace Podz
 
         void Update()
         {
-            _a.Update(XRIn.Primary(XRNode.RightHand)); _x.Update(XRIn.Primary(XRNode.LeftHand));
+            var p=PlayerRig.I;
+            bool a=ControlHints.XR&&p!=null&&p.Right.CurrentTrackingAvailable;
+            bool x=ControlHints.XR&&p!=null&&p.Left.CurrentTrackingAvailable;
+            bool ra=a&&XRIn.Primary(XRNode.RightHand),rx=x&&XRIn.Primary(XRNode.LeftHand);
+            if(!a)armedA=false;else if(!ra)armedA=true;
+            if(!x)armedX=false;else if(!rx)armedX=true;
+            _a.Update(ra); _x.Update(rx);
             if (Time.unscaledTime - _openedAt < 0.3f) return;
-            if (DIn.Down(UnityEngine.InputSystem.Key.Enter) || DIn.Down(UnityEngine.InputSystem.Key.NumpadEnter) || DIn.Down(UnityEngine.InputSystem.Key.Space) || _a.Down || _x.Down) Close();
+            if (DIn.Down(UnityEngine.InputSystem.Key.Enter) || DIn.Down(UnityEngine.InputSystem.Key.NumpadEnter) || DIn.Down(UnityEngine.InputSystem.Key.Space) || (_a.Down&&armedA) || (_x.Down&&armedX)) Close();
         }
 
         public static void ForceClose() { if (_i != null) _i.Close(); }
@@ -185,7 +191,7 @@ namespace Podz
             if (_i != this) return;
             _i = null;
             DTime.Paused = false;
-            Destroy(gameObject);
+            gameObject.SetActive(false); Destroy(gameObject);
         }
         void OnDestroy() { if (_i == this) { _i = null; DTime.Paused = false; } }
     }

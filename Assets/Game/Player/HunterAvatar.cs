@@ -310,9 +310,43 @@ namespace Podz
             return true;
         }
 
+        readonly System.Collections.Generic.HashSet<Transform> hiddenHuntMounts=new();
+        bool beltSeatedApplied, previousSeated;
+        void RefreshHuntBelt()
+        {
+            bool hunting=rig.IsXR && Tools.InDungeon;
+            int level=DungeonManager.I?.Level??0;
+            foreach(var pair in rig.Tools)
+            {
+                var tool=pair.Value;
+                if(tool==null || tool.AvatarHome==null || ToolRules.IsKitchenTool(pair.Key))continue;
+                var home=tool.AvatarHome;
+                if(!hunting)
+                {
+                    if(hiddenHuntMounts.Remove(home))home.gameObject.SetActive(true);
+                    continue;
+                }
+                int side=ToolRules.FloorSide(pair.Key,level);
+                if(side==0)
+                {
+                    if(home.gameObject.activeSelf){hiddenHuntMounts.Add(home);home.gameObject.SetActive(false);}
+                    continue;
+                }
+                if(hiddenHuntMounts.Remove(home))home.gameObject.SetActive(true);
+                if(!originalMounts.ContainsKey(home))originalMounts.Add(home,new UnityEngine.Pose(home.localPosition,home.localRotation));
+                // Shoulder and belt positions follow the standing/seated avatar, not raw controller movement.
+                Vector3 p=waist.position+waist.right*(side*(ToolRules.BeltMirrored?-1:1)*ToolRules.BeltWidth)+waist.up*ToolRules.BeltHeight+waist.forward*ToolRules.BeltForward;
+                Quaternion q=waist.rotation*Quaternion.Euler(pair.Key==ToolType.Shield?0f:90f,0f,0f);
+                home.SetPositionAndRotation(p,q);
+            }
+        }
+
         void LateUpdate()
         {
             if(rig==null)return;
+            if(rig.IsXR&&Tools.InDungeon)
+            {if(!beltSeatedApplied){previousSeated=seated;beltSeatedApplied=true;}seated=ToolRules.BeltSeated;}
+            else if(beltSeatedApplied){seated=previousSeated;beltSeatedApplied=false;}
             var a=rig.Left;var b=rig.Right;
             var cleaver=a.HeldTool!=null && a.HeldTool.Type==ToolType.Cleaver?a.HeldTool:b.HeldTool;
             bool supportLeft=cleaver!=null && cleaver.Type==ToolType.Cleaver && cleaver.Holder==b &&
@@ -331,6 +365,7 @@ namespace Podz
                 foreach (var socket in sockets)
                     if (socket != null && rig.Tools.TryGetValue(socket.tool, out var tool) && tool != null && tool.AvatarHome != null)
                         AlignMount(tool.AvatarHome, socket.mount, move && socket.mount != null);
+            RefreshHuntBelt();
             if(packHome!=null)AlignMount(packHome,packMount,move);
         }
 
@@ -361,8 +396,17 @@ namespace Podz
         {
             SetWristVisibility(show);
             bool showBody=show && visibleBody;
-            if(chest.gameObject.activeSelf==showBody)return;
-            foreach(var root in bodyParts)root.gameObject.SetActive(showBody);
+            if(chest.gameObject.activeSelf!=showBody)
+                foreach(var root in bodyParts)root.gameObject.SetActive(showBody);
+            SetArmVisible(left,showBody && (rig==null || !rig.IsXR || (Tools.InDungeon?rig.Left.TrackingAvailable:cuffFits[0].Tracked) && !hideRuinsLeft));
+            SetArmVisible(right,showBody && (rig==null || !rig.IsXR || (Tools.InDungeon?rig.Right.TrackingAvailable:cuffFits[1].Tracked) && !hideRuinsRight));
+        }
+
+        static void SetArmVisible(Hand arm,bool show)
+        {
+            if(arm.upper.gameObject.activeSelf!=show)arm.upper.gameObject.SetActive(show);
+            if(arm.lower.gameObject.activeSelf!=show)arm.lower.gameObject.SetActive(show);
+            if(arm.elbow.gameObject.activeSelf!=show)arm.elbow.gameObject.SetActive(show);
         }
 
         public void Pose(Vector3 feet,Transform eyes,Transform leftTrack,Transform rightTrack,
@@ -418,8 +462,8 @@ namespace Podz
 
             AnimateLifeDetails(breath, pace);
             UpdateFootPlants(feet, movement / dt, adultScale, dt, relocated);
-            DrawLeg(leftLeg, -1, hip, leftPlant, adultScale);
-            DrawLeg(rightLeg, 1, hip, rightPlant, adultScale);
+            DrawLeg(leftLeg, -1, hip, ref leftPlant, adultScale);
+            DrawLeg(rightLeg, 1, hip, ref rightPlant, adultScale);
             DrawHands(leftTrack, rightTrack, new RuinsArmFrame
             {
                 leftGrip = leftGrip, rightGrip = rightGrip, leftTrigger = leftTrigger, rightTrigger = rightTrigger,
@@ -529,8 +573,9 @@ namespace Podz
 
         Vector3 FootRest(int side, Vector3 feet, float scale)
         {
-            return feet + transform.right * (side * .135f * scale) +
+            var resting=feet + transform.right * (side * .135f * scale) +
                 transform.forward * ((seated ? .22f : .07f) * scale) + Vector3.up * (.075f * scale);
+            return rig!=null?rig.ProjectFootSupport(resting,.075f*scale):resting;
         }
 
         void UpdateFootPlants(Vector3 feet, Vector3 velocity, float scale, float dt, bool relocated)
@@ -558,6 +603,8 @@ namespace Podz
                 if (t >= 1f)
                 {
                     moving.planted = moving.to;
+                    if(rig!=null&&speed>.15f&&Vector3.ProjectOnPlane(moving.to-moving.from,Vector3.up).magnitude>.06f)
+                        rig.PlayFootstep(moving.to,speed);
                     lastSwingSide = swingSide;
                     swingSide = 0;
                 }
@@ -579,6 +626,7 @@ namespace Podz
                     moving.fromHeading = moving.heading;
                     moving.to = (swingSide < 0 ? leftRest : rightRest) +
                         Vector3.ClampMagnitude(velocity * (seated ? .055f : .14f), .36f * scale);
+                    if(rig!=null)moving.to=rig.ProjectFootSupport(moving.to,.075f*scale);
                     moving.toHeading = yaw;
                     swingTime = 0f;
                     swingDuration = Mathf.Lerp(.25f, .12f, Mathf.InverseLerp(.2f, 3.4f, speed));
@@ -586,34 +634,41 @@ namespace Podz
             }
 
             // The gameplay floor remains the source of vertical truth; horizontal stance stays planted.
-            if (swingSide != -1) leftPlant.planted.y = leftRest.y;
-            if (swingSide != 1) rightPlant.planted.y = rightRest.y;
+            if (swingSide != -1)
+            { var target=leftPlant.planted; target.y=leftRest.y; leftPlant.planted=rig!=null?rig.ProjectFootSupport(target,.075f*scale):target; }
+            if (swingSide != 1)
+            { var target=rightPlant.planted; target.y=rightRest.y; rightPlant.planted=rig!=null?rig.ProjectFootSupport(target,.075f*scale):target; }
         }
 
-        void DrawLeg(Leg leg, int side, Vector3 hip, FootPlant plant, float scale)
+        void DrawLeg(Leg leg, int side, Vector3 hip, ref FootPlant plant, float scale)
         {
             Vector3 top = transform.TransformPoint(hip + new Vector3(side * .115f * scale, -.09f * scale, 0));
-            Vector3 toFoot = plant.planted - top;
-            Vector3 axis = toFoot.sqrMagnitude > .00001f ? toFoot.normalized : -transform.up;
             float thigh = .372f * scale, calf = .372f * scale;
-            // Keep the planted contact fixed. Small reach deviations are distributed across the
-            // leg, and a forward pole prevents knees from flipping when deeply crouched.
-            float reach = Mathf.Max(.03f, toFoot.magnitude);
-            float solvedReach = Mathf.Min(reach, thigh + calf - .003f);
-            float along = (thigh * thigh - calf * calf + solvedReach * solvedReach) / (2f * solvedReach);
-            Vector3 kneePole = Vector3.ProjectOnPlane(transform.forward + transform.right * (side * .15f), axis).normalized;
-            Vector3 knee = top + axis * (along * reach / solvedReach) +
-                kneePole * Mathf.Sqrt(Mathf.Max(0, thigh * thigh - along * along));
+            float maxReach = thigh + calf - .003f;
+            // Correct the visual foot target before solving IK. Keep its floor height whenever
+            // reachable; an outdated planted target may slide minimally rather than stretch a leg.
+            Vector3 offset = plant.planted - top;
+            float vertical = Mathf.Clamp(offset.y, -maxReach, maxReach);
+            Vector3 horizontal = new Vector3(offset.x, 0f, offset.z);
+            float allowed = Mathf.Sqrt(Mathf.Max(0f, maxReach * maxReach - vertical * vertical));
+            horizontal = Vector3.ClampMagnitude(horizontal, allowed);
+            plant.planted = top + horizontal + Vector3.up * vertical;
+            Vector3 toFoot = plant.planted - top;
+            float reach = Mathf.Max(.0001f, toFoot.magnitude);
+            Vector3 axis = toFoot.sqrMagnitude > .00000001f ? toFoot.normalized : -transform.up;
+            float along = (thigh * thigh - calf * calf + reach * reach) / (2f * reach);
+            Vector3 kneePole = Vector3.ProjectOnPlane(transform.forward + transform.right * (side * .15f), axis);
+            if (kneePole.sqrMagnitude < .0001f) kneePole = Vector3.ProjectOnPlane(transform.right * side, axis);
+            Vector3 knee = top + axis * along + kneePole.normalized * Mathf.Sqrt(Mathf.Max(0, thigh * thigh - along * along));
             leg.knee.position = knee;
             leg.foot.SetPositionAndRotation(plant.planted, Quaternion.Euler(0, plant.heading + side * 7f, 0));
             Point(leg.upper, top, knee, .42f);
             Point(leg.lower, knee, plant.planted, .42f);
         }
-
         void SetWristVisibility(bool show)
         {
-            bool l = show && !hideRuinsLeft && cuffFits[0].Tracked;
-            bool r = show && !hideRuinsRight && cuffFits[1].Tracked;
+            bool l = show && !hideRuinsLeft && cuffFits[0].Tracked && (rig==null || !rig.IsXR || !Tools.InDungeon || rig.Left.TrackingAvailable);
+            bool r = show && !hideRuinsRight && cuffFits[1].Tracked && (rig==null || !rig.IsXR || !Tools.InDungeon || rig.Right.TrackingAvailable);
             if (left.wrist.gameObject.activeSelf != l) left.wrist.gameObject.SetActive(l);
             if (right.wrist.gameObject.activeSelf != r) right.wrist.gameObject.SetActive(r);
         }
@@ -658,6 +713,8 @@ namespace Podz
                     hideRuinsLeft = !RuinsHandPresentation.Resolve(world, rig, lw, lr, pose.leftTool, null, default, out ls);
                     hideRuinsRight = !RuinsHandPresentation.Resolve(world, rig, rw, rr, pose.rightTool, null, default, out rs);
                 }
+                hideRuinsLeft |= !rig.Left.TrackingAvailable;
+                hideRuinsRight |= !rig.Right.TrackingAvailable;
                 if (pose.leftTool != null && pose.leftTool.Holder == rig.Left)
                     pose.leftTool.SetRuinsPresentation(ls, !hideRuinsLeft);
                 if (pose.rightTool != null && pose.rightTool.Holder == rig.Right)

@@ -512,34 +512,12 @@ namespace Podz.EditorLab
 
         static void Capture(string label)
         {
-            var camera = PlayerRig.I?.Cam;
-            if(camera == null) { Check("capture", false, "No actual game camera."); return; }
-            var prev = RenderTexture.active;
-            var rt = RenderTexture.GetTemporary(1280,720,24,RenderTextureFormat.ARGB32);
-            Texture2D image = null;
-            try
-            {
-                var request = new UniversalRenderPipeline.SingleCameraRequest { destination = rt };
-                if(!RenderPipeline.SupportsRenderRequest(camera,request))
-                { Check("capture",false,"Active render pipeline does not support a camera request."); return; }
-                RenderPipeline.SubmitRenderRequest(camera,request);
-                RenderTexture.active=rt;
-                image = new Texture2D(rt.width,rt.height,TextureFormat.RGB24,false);
-                image.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0,false);
-                image.Apply(false);
-                var invalid = Path.GetInvalidFileNameChars();
-                foreach(char c in invalid) label=label.Replace(c,'_');
-                if(label.Length>60) label=label.Substring(0,60);
-                var file = (++renderSequence).ToString("D4",CultureInfo.InvariantCulture)+"-"+label+".png";
-                File.WriteAllBytes(Path.Combine(output,file),image.EncodeToPNG());
-                Check("capture",true,file + " (real PlayerRig camera; mono; not desktop capture)");
-            }
-            finally
-            {
-                RenderTexture.active=prev;
-                RenderTexture.ReleaseTemporary(rt);
-                if(image!=null) UnityEngine.Object.Destroy(image);
-            }
+            if(PlayerRig.I?.Cam == null) { Check("capture", false, "No actual game camera."); return; }
+            foreach(char c in Path.GetInvalidFileNameChars()) label=label.Replace(c,'_');
+            if(label.Length>60) label=label.Substring(0,60);
+            var file=(++renderSequence).ToString("D4",CultureInfo.InvariantCulture)+"-"+label+"-native.png";
+            ScreenCapture.CaptureScreenshot(Path.Combine(output,file),1);
+            Check("capture-request",true,file+" (native Game View; inspect saved file after frame)");
         }
 
         static string Export(string status)

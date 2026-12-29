@@ -1,0 +1,16 @@
+# Preserve exact checked-in bytes. Prepared Unity resources are verified by SHA-256.
+# Intentionally avoid text=auto and renormalization: .asset files may be YAML or binary.
+* -text
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tga binary
+*.psd binary
+*.fbx binary
+*.blend binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.mp4 binary
+*.dll binary
+*.zip binary

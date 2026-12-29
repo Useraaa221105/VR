@@ -69,6 +69,21 @@ namespace Podz
             Prim.Cyl("Cork", t, new Vector3(0, 0.15f * s, 0), new Vector3(0.055f, 0.02f, 0.055f) * s, new Color(0.6f, 0.42f, 0.22f));
         }
 
+        // A visual-only instance of the authored bottle. Never copy ElixirPickup or its reward trigger.
+        public static void BuildCarriedBottle(Transform parent,float scale)
+        {
+            var template=SavedDungeonAssets.FindTemplate<ElixirPickup>(
+                SavedDungeonAssets.Variant(SavedDungeonAssets.Active?.Elixirs,0));
+            if(template!=null&&template._bottle!=null)
+            {
+                var bottle=Instantiate(template._bottle,parent,false);
+                bottle.localPosition=Vector3.zero;bottle.localRotation=Quaternion.identity;bottle.localScale*=scale;
+                foreach(var collider in bottle.GetComponentsInChildren<Collider>(true))collider.enabled=false;
+                foreach(var light in bottle.GetComponentsInChildren<Light>(true))light.enabled=false;
+            }
+            else BuildBottle(parent,scale);
+        }
+
         void Update()
         {
             if (_bottle != null)

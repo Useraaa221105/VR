@@ -110,6 +110,7 @@ namespace Podz
         readonly System.Collections.Generic.List<Vector3> _pursuitPath = new System.Collections.Generic.List<Vector3>(32);
         int _pathIndex;
         readonly float[] _pursuitCost = new float[PursuitNodes];
+        readonly float[] _pursuitHeuristic = new float[PursuitNodes];
         readonly int[] _pursuitParent = new int[PursuitNodes];
         readonly byte[] _pursuitVisit = new byte[PursuitNodes], _pursuitWalkable = new byte[PursuitNodes];
         static readonly RaycastHit[] PursuitHits = new RaycastHit[48];
@@ -523,11 +524,12 @@ namespace Podz
             Vector3 origin = transform.position;
             Vector3 Point(int i) => origin + new Vector3((i % PursuitSide - PursuitCenter) * PursuitCell, 0f,
                 (i / PursuitSide - PursuitCenter) * PursuitCell);
-            float H(int i) => Flat(target - Point(i)).magnitude;
+            // Lazily cache the same distance once for every visited node, preserving A* tie order.
+            float H(int i) { float value=_pursuitHeuristic[i]; if(float.IsNaN(value)) _pursuitHeuristic[i]=value=Flat(target - Point(i)).magnitude; return value; }
             int start = PursuitCenter * PursuitSide + PursuitCenter, best = start;
             for (int i = 0; i < PursuitNodes; ++i)
             {
-                _pursuitCost[i] = float.PositiveInfinity;
+                _pursuitCost[i] = float.PositiveInfinity; _pursuitHeuristic[i]=float.NaN;
                 _pursuitParent[i] = -1;
                 _pursuitVisit[i] = _pursuitWalkable[i] = 0;
             }

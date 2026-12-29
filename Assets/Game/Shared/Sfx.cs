@@ -22,6 +22,8 @@ namespace Podz
         }
         public static int ClipCount => I != null ? I._clips.Length : 0;
         const int Rate = 22050;
+        static readonly float[] SuccessNotes = { 523.25f, 659.25f, 783.99f, 1046.5f };
+        static readonly float[] FailNotes = { 392f, 370f, 349.2f };
         AudioClip[] _clips;
         AudioSource[] _pool;
         int _next;
@@ -49,7 +51,7 @@ namespace Podz
             // «Добыто!»: радостное восходящее арпеджио до-ми-соль-до с колокольчиком
             _clips[(int)SfxId.Success] = Make("success", 0.9f, (t, p) =>
             {
-                float[] f = { 523.25f, 659.25f, 783.99f, 1046.5f };
+                var f = SuccessNotes;
                 int k = Mathf.Min(3, (int)(p * 5f));
                 float local = p * 5f - k; if (k == 3) local = (p * 5f - 3f) / 2f;
                 float e = Mathf.Clamp01(local / 0.08f) * Mathf.Exp(-local * (k == 3 ? 2.5f : 4f));
@@ -58,7 +60,7 @@ namespace Podz
             // «Испорчено»: грустное «уа-уа-уааа» — три нисходящих тона с вибрато
             _clips[(int)SfxId.Fail] = Make("fail", 1.1f, (t, p) =>
             {
-                float[] f = { 392f, 370f, 349.2f };
+                var f = FailNotes;
                 int k = Mathf.Min(2, (int)(p * 4f));
                 float local = k < 2 ? p * 4f - k : (p * 4f - 2f) / 2f;
                 float vib = k == 2 ? Mathf.Sin(2f * Mathf.PI * 6f * t) * 6f : 0f;
@@ -102,6 +104,11 @@ namespace Podz
         {
             GameEvents.LootGained -= OnLoot;
             Wallet.Changed -= OnCoins;
+            // Every clip in this array is created exclusively by Make() for this instance.
+            if (_pool != null) foreach (var source in _pool)
+                if (source != null) { source.Stop(); source.clip = null; }
+            if (_clips != null) foreach (var clip in _clips)
+                if (clip != null) Destroy(clip);
             if (I == this) I = null;
         }
 

@@ -62,8 +62,7 @@ namespace Podz
             var P = PlayerRig.I;
             _stick.Update(false); // VR: переключатель — в меню паузы (кнопки стиков недоступны во всех профилях)
             if (P == null) return;
-            DungeonSettings.PollVr();
-            if (!P.IsXR && !ControlHints.DeveloperKeys && DIn.Down(Key.F2)) DungeonSettings.Toggle();
+            // GameMenu owns the A gesture, X gear selector and Desktop F2.
             Refresh(false);
             HuntIntro.Poll();
         }

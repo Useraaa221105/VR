@@ -62,6 +62,7 @@ namespace Podz
         {
             if (_opened) return;
             _opened = true;
+            DungeonFoley.Chest(_lid!=null?_lid.position:transform.position);
             var ring = GetComponentInChildren<GlowRing>();
             if (ring != null) Destroy(ring.gameObject); // добыча забрана — кольцо гаснет
             int coins = Random.Range(10, 21);

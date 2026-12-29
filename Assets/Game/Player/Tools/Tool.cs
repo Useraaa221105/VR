@@ -791,8 +791,8 @@ namespace Podz
                 Point = point, BladeNormal = BladeNormal, Collider = col
             };
             LastHit = h; LastHitTime = Time.time;
-            var ordinary = target is HitZone ordinaryZone && ordinaryZone.Owner != null &&
-                ordinaryZone.Owner.Kind != MonsterKind.Dragon ? ordinaryZone.Owner : null;
+            // Every monster reports its actual hit decision, including the dragon.
+            var ordinary = target is HitZone ordinaryZone && ordinaryZone.Owner != null ? ordinaryZone.Owner : null;
             if (Holder != null && Tools.InDungeon && Rays.Blocked(Holder.transform.position, point, transform))
             {
                 ordinary?.ReportHuntHit(h, "environment-blocked");
@@ -857,7 +857,7 @@ namespace Podz
             var facingCap = cap.transform.TransformPoint(cap.center);
             if (mushroom.TryNetCatch(TipVelocity, fits, compact
                     ? loot => CapturedNetVisual.Show(mushroom, this, opening, facingCap, loot)
-                    : null))
+                    : null, this))
                 DungeonToolCue.Play(Type, DungeonToolCue.Event.Impact, opening);
         }
 

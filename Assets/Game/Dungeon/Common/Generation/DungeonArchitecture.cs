@@ -48,8 +48,9 @@ namespace Podz {
                 Prim.SetColor(r,c);
                 // Tile each face by physical dimensions, not one stretched wall texture.
                 var mf=r.GetComponent<MeshFilter>();if(mf==null || mf.sharedMesh==null || n.StartsWith("Vault"))continue;
-                var mesh=Object.Instantiate(mf.sharedMesh);var uv=mesh.uv;var normals=mesh.normals;var scale=r.transform.lossyScale;
+                var source=mf.sharedMesh;var uv=source.uv;var normals=source.normals;var scale=r.transform.lossyScale;
                 if(uv.Length!=normals.Length)continue;
+                var mesh=Object.Instantiate(source);
                 for(int i=0;i<uv.Length;i++) {
                     var a=normals[i];float u=Mathf.Abs(a.x)>.5f?scale.z:scale.x;
                     float v=Mathf.Abs(a.y)>.5f?scale.z:scale.y;

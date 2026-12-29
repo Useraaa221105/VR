@@ -4,7 +4,9 @@ from pathlib import Path
 import math as m, json, tempfile, hashlib, re
 import numpy as np
 from PIL import Image, ImageDraw
-R=next((x for x in Path(__file__).resolve().parents if (x/'Assets/Game/Player/Tools/ApprovedToolArt').is_dir()),Path(r'C:\Users\aaa221105\Desktop\VR\VR'))
+R=Path(__file__).resolve().parents[2]
+if not (R/'Assets/Game/Player/Tools/ApprovedToolArt').is_dir():
+    raise FileNotFoundError('Game art folder not found relative to this script')
 E=Path(tempfile.gettempdir())/'PodzHammerArt'; E.mkdir(exist_ok=True)
 source=(R/'ArtSource/ApprovedDungeonTools/generate_approved_tools.py').read_text(encoding='utf-8-sig')
 # Avoid top-level path creation and atlas regeneration. Use exactly the existing mesh exporter.

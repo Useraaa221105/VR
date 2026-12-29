@@ -601,28 +601,31 @@ namespace Podz
             return best;
         }
 
+        int _shownHeat = -1;
         void Visuals(int heat)
         {
             float t = Time.time;
+            bool heatChanged = _shownHeat != heat;
+            _shownHeat = heat;
             // огонь: размер языков = сила огня
             FlameLevel = heat;
             float size = heat <= 0 ? 0f : heat == 1 ? 0.45f : heat == 2 ? 0.75f : 1.1f;
             if (_flames.gameObject.activeSelf != heat > 0) _flames.gameObject.SetActive(heat > 0);
-            for (int i = 0; i < _flameParts.Count; i++)
+            if (heat > 0 || heatChanged) for (int i = 0; i < _flameParts.Count; i++)
             {
                 float fl = 1f + 0.18f * Mathf.Sin(t * 9f + i * 1.7f);
                 _flameParts[i].localScale = new Vector3(0.1f * size, 0.24f * size * fl, 0.1f * size);
                 var lp = _flameParts[i].localPosition; lp.y = 0.1f * size * fl; _flameParts[i].localPosition = lp;
             }
-            if (_fireLight != null) _fireLight.intensity = heat * 0.6f * (1f + 0.1f * Mathf.Sin(t * 13f));
-            if (_heatText != null) _heatText.text = $"Жар {heat}/3 · {(heat <= 0 ? "погас" : heat == 1 ? "маленький" : heat == 2 ? "средний" : "большой")}";
+            if (_fireLight != null && (heat > 0 || heatChanged)) _fireLight.intensity = heat * 0.6f * (1f + 0.1f * Mathf.Sin(t * 13f));
+            if (_heatText != null && heatChanged) _heatText.text = $"Жар {heat}/3 · {(heat <= 0 ? "погас" : heat == 1 ? "маленький" : heat == 2 ? "средний" : "большой")}";
             // вода/суп: цвет меняется по мере варки
             if (State == SoupState.Cooking && Recipe != null) SetContent(SoupVisual.IsStarter(Recipe) ? SoupVisual.CookingColor(Recipe, Progress01) : Color.Lerp(Color.Lerp(WaterColor, Recipe.SoupColor, 0.35f), Recipe.SoupColor, Progress01), 0.35f + 0.1f * Mathf.Sin(t * 3f));
             else if (State == SoupState.Water) Prim.SetColor(_soup, ContentColor, Color.black);
             // плавающие продукты — видно, что уже в котле
             bool hasLiquid = State != SoupState.Empty;
             int want = hasLiquid ? _contents.Count : 0;
-            _soup.enabled = hasLiquid;
+            if (_soup.enabled != hasLiquid) _soup.enabled = hasLiquid;
             bool starter = SoupVisual.IsStarter(Recipe);
             bool same = want == _shownFloaters.Count && starter == _starterFloaters;
             for (int i = 0; same && i < want; i++) if (_shownFloaters[i] != _contents[i]) same = false;

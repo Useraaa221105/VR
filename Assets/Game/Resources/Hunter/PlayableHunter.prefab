@@ -416,6 +416,7 @@ GameObject:
   m_Component:
   - component: {fileID: 905950342226724092}
   - component: {fileID: 6922379993079873839}
+  - component: {fileID: 2373253367371255875}
   m_Layer: 0
   m_Name: LeftHand
   m_TagString: Untagged
@@ -451,6 +452,90 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Podz.HandController
   _vis: {fileID: 0}
+--- !u!114 &2373253367371255875
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6646770277193321516}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 16c17978a00ce0842ad177179dc67573, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Podz.XRStickInput
+  _hand: 4
+  _axis:
+    m_InputSourceMode: 1
+    m_InputAction:
+      m_Name: LeftHand Stick
+      m_Type: 0
+      m_ExpectedControlType: Vector2
+      m_Id: f3a79354-2a44-40f4-a010-f9ae1e980e31
+      m_Processors: 
+      m_Interactions: 
+      m_SingletonActionBindings:
+      - m_Name: 
+        m_Id: dedf136f-2a22-4c29-b865-fa3b9f355f07
+        m_Path: <XRController>{LeftHand}/{Primary2DAxis}
+        m_Interactions: 
+        m_Processors: 
+        m_Groups: 
+        m_Action: LeftHand Stick
+        m_Flags: 0
+      m_Flags: 0
+      m_Priority: 0
+    m_InputActionReference: {fileID: 0}
+    m_ObjectReferenceObject: {fileID: 0}
+    m_ManualValue: {x: 0, y: 0}
+  _click:
+    m_InputSourceMode: 1
+    m_InputActionPerformed:
+      m_Name: LeftHand Stick Click
+      m_Type: 1
+      m_ExpectedControlType: 
+      m_Id: b93a95c0-a085-4ba0-9534-3c011e4787c4
+      m_Processors: 
+      m_Interactions: 
+      m_SingletonActionBindings:
+      - m_Name: 
+        m_Id: eacfbfed-b270-4e11-b4a9-00cb5f317aaf
+        m_Path: <XRController>{LeftHand}/{Primary2DAxisClick}
+        m_Interactions: 
+        m_Processors: 
+        m_Groups: 
+        m_Action: LeftHand Stick Click
+        m_Flags: 0
+      m_Flags: 1
+      m_Priority: 0
+    m_InputActionValue:
+      m_Name: LeftHand Stick Click Value
+      m_Type: 0
+      m_ExpectedControlType: Axis
+      m_Id: ab0ba3a8-8b79-49ca-9322-dfce38f097e6
+      m_Processors: 
+      m_Interactions: 
+      m_SingletonActionBindings:
+      - m_Name: 
+        m_Id: ed74d8f4-2ff9-4b4e-bf38-90d57fa4f9fe
+        m_Path: <XRController>{LeftHand}/{Primary2DAxisClick}
+        m_Interactions: 
+        m_Processors: 
+        m_Groups: 
+        m_Action: LeftHand Stick Click Value
+        m_Flags: 0
+      m_Flags: 0
+      m_Priority: 0
+    m_InputActionReferencePerformed: {fileID: 0}
+    m_InputActionReferenceValue: {fileID: 0}
+    m_ObjectReferenceObject: {fileID: 0}
+    m_ManualPerformed: 0
+    m_ManualValue: 0
+    m_ManualQueuePerformed: 0
+    m_ManualQueueWasPerformedThisFrame: 0
+    m_ManualQueueWasCompletedThisFrame: 0
+    m_ManualQueueValue: 0
+    m_ManualQueueTargetFrame: 0
 --- !u!1 &7566193553540913422
 GameObject:
   m_ObjectHideFlags: 0
@@ -622,6 +707,7 @@ GameObject:
   m_Component:
   - component: {fileID: 5780789219672447867}
   - component: {fileID: 6867151039387169405}
+  - component: {fileID: 8609758007780987638}
   m_Layer: 0
   m_Name: RightHand
   m_TagString: Untagged
@@ -657,6 +743,90 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Podz.HandController
   _vis: {fileID: 0}
+--- !u!114 &8609758007780987638
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9182533985524180919}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 16c17978a00ce0842ad177179dc67573, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Podz.XRStickInput
+  _hand: 5
+  _axis:
+    m_InputSourceMode: 1
+    m_InputAction:
+      m_Name: RightHand Stick
+      m_Type: 0
+      m_ExpectedControlType: Vector2
+      m_Id: a79157dc-c62b-405d-ab3c-48cad3a39e46
+      m_Processors: 
+      m_Interactions: 
+      m_SingletonActionBindings:
+      - m_Name: 
+        m_Id: 894e78cd-2d5f-4d74-bee9-1efc2844c1f3
+        m_Path: <XRController>{RightHand}/{Primary2DAxis}
+        m_Interactions: 
+        m_Processors: 
+        m_Groups: 
+        m_Action: RightHand Stick
+        m_Flags: 0
+      m_Flags: 0
+      m_Priority: 0
+    m_InputActionReference: {fileID: 0}
+    m_ObjectReferenceObject: {fileID: 0}
+    m_ManualValue: {x: 0, y: 0}
+  _click:
+    m_InputSourceMode: 1
+    m_InputActionPerformed:
+      m_Name: RightHand Stick Click
+      m_Type: 1
+      m_ExpectedControlType: 
+      m_Id: 420055ba-3258-4080-bcfe-76c86503cd1c
+      m_Processors: 
+      m_Interactions: 
+      m_SingletonActionBindings:
+      - m_Name: 
+        m_Id: 02b47452-6e7b-4778-95e8-b8f793211b49
+        m_Path: <XRController>{RightHand}/{Primary2DAxisClick}
+        m_Interactions: 
+        m_Processors: 
+        m_Groups: 
+        m_Action: RightHand Stick Click
+        m_Flags: 0
+      m_Flags: 1
+      m_Priority: 0
+    m_InputActionValue:
+      m_Name: RightHand Stick Click Value
+      m_Type: 0
+      m_ExpectedControlType: Axis
+      m_Id: 6c30f896-012d-4784-ae07-a732857e0e90
+      m_Processors: 
+      m_Interactions: 
+      m_SingletonActionBindings:
+      - m_Name: 
+        m_Id: 96d06d97-6e55-4588-b4ff-a1d4bdba9ed1
+        m_Path: <XRController>{RightHand}/{Primary2DAxisClick}
+        m_Interactions: 
+        m_Processors: 
+        m_Groups: 
+        m_Action: RightHand Stick Click Value
+        m_Flags: 0
+      m_Flags: 0
+      m_Priority: 0
+    m_InputActionReferencePerformed: {fileID: 0}
+    m_InputActionReferenceValue: {fileID: 0}
+    m_ObjectReferenceObject: {fileID: 0}
+    m_ManualPerformed: 0
+    m_ManualValue: 0
+    m_ManualQueuePerformed: 0
+    m_ManualQueueWasPerformedThisFrame: 0
+    m_ManualQueueWasCompletedThisFrame: 0
+    m_ManualQueueValue: 0
+    m_ManualQueueTargetFrame: 0
 --- !u!1 &9203135208543973842
 GameObject:
   m_ObjectHideFlags: 0

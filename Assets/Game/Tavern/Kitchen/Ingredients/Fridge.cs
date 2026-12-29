@@ -27,6 +27,7 @@ namespace Podz
         [SerializeField] Transform _doorL, _doorR;
         [SerializeField] Pressable _showcase;
         float _open;
+        float _shownDoorOpen = -1f;
         public float DoorsOpen01 => _open;
         public Vector3 Front => transform.position + transform.forward * 1.3f;
 
@@ -144,9 +145,13 @@ namespace Podz
             bool near = (P.Feet - transform.position).sqrMagnitude < 2.6f * 2.6f || FridgeScreen.IsOpen;
             _open = Mathf.MoveTowards(_open, near ? 1f : 0f, Time.deltaTime * 2.5f);
             // Створки расходятся к игроку (+Z); при 98° ручки не задевают боковую перегородку.
-            float a = Mathf.SmoothStep(0, 1, _open) * 98f;
-            if (_doorL != null) _doorL.localRotation = Quaternion.Euler(0, -a, 0);
-            if (_doorR != null) _doorR.localRotation = Quaternion.Euler(0, a, 0);
+            if (_shownDoorOpen != _open)
+            {
+                _shownDoorOpen = _open;
+                float a = Mathf.SmoothStep(0, 1, _open) * 98f;
+                if (_doorL != null) _doorL.localRotation = Quaternion.Euler(0, -a, 0);
+                if (_doorR != null) _doorR.localRotation = Quaternion.Euler(0, a, 0);
+            }
             if (near && _new.Count > 0 && _open >= 1f && Time.frameCount % 30 == 0 && (P.Feet - transform.position).sqrMagnitude < 2.2f * 2.2f) _newSeenFor += 0.5f;
             if (_newSeenFor > 6f) { _new.Clear(); _newSeenFor = 0; }
         }

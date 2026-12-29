@@ -24,16 +24,16 @@ namespace Podz {
             var mesh=new Mesh{name=name};mesh.SetVertices(vs);mesh.SetTriangles(ts,0);var uv=new List<Vector2>();
             foreach(var v in vs)uv.Add(wall?new Vector2((Mathf.Atan2(v.z,v.x)+Mathf.PI)*2.8f,v.y*.5f):new Vector2(v.x*.38f,v.z*.38f));
             mesh.SetUVs(0,uv);mesh.RecalculateNormals();mesh.RecalculateTangents();mesh.RecalculateBounds();var go=new GameObject(name);go.transform.SetParent(root,false);
-            go.AddComponent<MeshFilter>().sharedMesh=mesh;go.AddComponent<MeshRenderer>().sharedMaterial=mat;if(collider)go.AddComponent<MeshCollider>().sharedMesh=mesh;return go;
+            go.AddComponent<MeshFilter>().sharedMesh=mesh;go.AddComponent<MeshRenderer>().sharedMaterial=mat;if(collider)go.AddComponent<MeshCollider>().sharedMesh=mesh;if(Application.isPlaying)go.AddComponent<ArchitectureMeshOwner>().Mesh=mesh;return go;
         }
         public static GameObject Boulder(Transform root,Vector3 p,Vector3 size,int seed) {
             var g=Prim.Sphere("NaturalFracturedRock",root,p,size,Color.white);var mf=g.GetComponent<MeshFilter>();var mesh=Object.Instantiate(mf.sharedMesh);var vs=mesh.vertices;
             for(int i=0;i<vs.Length;i++){var v=vs[i];float n=Mathf.PerlinNoise(v.x*4+seed,v.z*4+v.y*3+seed*.7f);vs[i]=v*(.85f+n*.32f);}
-            mesh.vertices=vs;mesh.RecalculateNormals();mf.sharedMesh=mesh;g.GetComponent<Renderer>().sharedMaterial=Rock;g.GetComponent<Renderer>().SetPropertyBlock(null);g.AddComponent<SphereCollider>();return g;
+            mesh.vertices=vs;mesh.RecalculateNormals();mf.sharedMesh=mesh;g.GetComponent<Renderer>().sharedMaterial=Rock;g.GetComponent<Renderer>().SetPropertyBlock(null);g.AddComponent<SphereCollider>();if(Application.isPlaying)g.AddComponent<ArchitectureMeshOwner>().Mesh=mesh;return g;
         }
         public static void MossPatch(Transform root,Vector3 p,Vector3 normal,int seed) {
             const int n=18;var vs=new List<Vector3>{Vector3.zero};var ts=new List<int>();for(int i=0;i<n;i++){float a=i*Mathf.PI*2/n,r=.68f*(1+.18f*Mathf.Sin(i*1.9f+seed));vs.Add(new Vector3(Mathf.Cos(a)*r,Mathf.Sin(a)*r*.45f,0));}for(int i=0;i<n;i++)ts.AddRange(new[]{0,i+1,(i+1)%n+1});
-            var m=new Material(Shader.Find("Universal Render Pipeline/Lit"));m.SetColor("_BaseColor",new Color(.18f,.33f,.16f));m.SetFloat("_Smoothness",.26f);m.EnableKeyword("_EMISSION");m.SetColor("_EmissionColor",new Color(.015f,.055f,.025f));var g=MeshObject("SubtleWallMoss",root,vs,ts,m,false);g.transform.localPosition=p;g.transform.localRotation=Quaternion.LookRotation(normal);
+            var m=new Material(Shader.Find("Universal Render Pipeline/Lit"));m.SetColor("_BaseColor",new Color(.18f,.33f,.16f));m.SetFloat("_Smoothness",.26f);m.EnableKeyword("_EMISSION");m.SetColor("_EmissionColor",new Color(.015f,.055f,.025f));var g=MeshObject("SubtleWallMoss",root,vs,ts,m,false);g.transform.localPosition=p;g.transform.localRotation=Quaternion.LookRotation(normal);if(Application.isPlaying)g.GetComponent<ArchitectureMeshOwner>().RuntimeMaterial=m;
             for(int i=0;i<5;i++){float a=i*2.4f;var leaf=Prim.Sphere("MossSmallLeaves",g.transform,new Vector3(Mathf.Cos(a)*.16f,Mathf.Sin(a)*.07f,.008f),new Vector3(.095f,.045f,.025f),new Color(.22f,.38f,.18f));}
         }
         public static void Stalactite(Transform root,Vector3 p,float length,int seed) {
@@ -47,7 +47,7 @@ namespace Podz {
             for(int j=0;j<n;j++){float a=j*Mathf.PI*2/n,r=1+.12f*Mathf.Sin(a*3+seed)+.045f*Mathf.Cos(a*5+seed);vs.Add(p+new Vector3(Mathf.Cos(a)*rx*r,0,Mathf.Sin(a)*rz*r));}
             for(int j=0;j<n;j++)ts.AddRange(new[]{0,(j+1)%n+1,j+1});
             var mat=new Material(Shader.Find("Universal Render Pipeline/Lit"));mat.name="ShallowCaveWater";mat.SetColor("_BaseColor",new Color(.19f,.37f,.39f));mat.SetFloat("_Smoothness",.48f);mat.SetFloat("_Metallic",0);mat.SetFloat("_EnvironmentReflections",0);mat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");mat.EnableKeyword("_EMISSION");mat.SetColor("_EmissionColor",new Color(.025f,.065f,.07f));
-            MeshObject("IrregularShallowPool",root,vs,ts,mat,false);
+            var water=MeshObject("IrregularShallowPool",root,vs,ts,mat,false);if(Application.isPlaying)water.GetComponent<ArchitectureMeshOwner>().RuntimeMaterial=mat;
             // Каменные края пологие; центральная полоса ходьбы остаётся свободной.
             for(int j=0;j<5;j++){float a=(j*.9f+seed);Boulder(root,p+new Vector3(Mathf.Cos(a)*rx,0,Mathf.Sin(a)*rz),new Vector3(.28f,.12f,.24f),seed+j);}
         }

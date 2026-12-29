@@ -30,6 +30,7 @@ namespace Podz
         public const float ObjH = 0.045f; const float CardW = 0.7f;
         /// <summary>Строка задачи сейчас на экране (после подгонки под ширину) — для автотеста.</summary>
         public string ObjectiveShown => _objective != null ? _objective.text : "";
+        public bool ObjectiveVisible => _objective != null && _objective.gameObject.activeInHierarchy && _objBg != null && _objBg.gameObject.activeInHierarchy;
         public Rect ObjectiveArea { get; private set; }
         public Rect CardArea => RecipeCardVisible ? _cardRect : Rect.zero;
         Rect _cardRect;
@@ -139,7 +140,7 @@ namespace Podz
             switch (k)
             {
                 case MonsterKind.Slime: return "оглуши плашмя, разрежь ребром сверху";
-                case MonsterKind.Mushroom: return "накрой уставший гриб обручем сверху";
+                case MonsterKind.Mushroom: return "сачок слева за поясом: обруч над шляпкой, резкий взмах сверху вниз";
                 case MonsterKind.Mandrake: return "держи листья, срежь основание, схвати корень";
                 case MonsterKind.Basilisk: return "уйди от клевка, дважды руби шею, схвати голову";
                 case MonsterKind.Armor: return "три удара молотком по открытой броне, затем подними шлем";
@@ -148,13 +149,13 @@ namespace Podz
             }
         }
 
-        public static Monster NearestMonster(float maxDist = 999f)
+        public static Monster NearestMonster(float maxDist = 999f, bool hideDisguised = false)
         {
             if (PlayerRig.I == null) return null;
             Monster best = null; float bd = maxDist;
             foreach (var m in MonsterRegistry.Alive)
             {
-                if (m == null || m.Dead) continue;
+                if (m == null || m.Dead || (hideDisguised && m.HiddenForHuntGuide)) continue;
                 float d = (m.transform.position - PlayerRig.I.Feet).magnitude;
                 if (d < bd) { bd = d; best = m; }
             }
@@ -360,16 +361,89 @@ namespace Podz
             }
             if (card) return;
             Tutorial.Tick();
-            Objective = Tutorial.Active ? $"ОБУЧЕНИЕ {Tutorial.Step + 1}/{Tutorial.Texts.Length}: {Tutorial.Current}" : "ЗАДАЧА: " + ComputeObjective();
-            if (Tools.InDungeon && !HintsToggle.On) Objective = "";
+            var dm = DungeonManager.I;
+            bool firstXr = P.IsXR && Tools.InDungeon && dm != null && dm.Level == 1 && Tutorial.Active;
+            string faceHint = P.IsXR && Tools.InDungeon && dm != null && dm.Level == 1 ? Slime.ActiveFaceHint : null;
+            bool dungeonHelp = HintsToggle.On || firstXr || !string.IsNullOrEmpty(faceHint);
+            string huntHint = faceHint ?? (P.IsXR && Tools.InDungeon && dungeonHelp && dm != null && dm.Level == 1
+                ? FirstFloorXrHint(dm) : null);
+            // Do not scan the monster registry or format an objective that will never be shown.
+            if (Tools.InDungeon && !dungeonHelp) Objective = "";
+            else Objective = !string.IsNullOrEmpty(huntHint) ? (!string.IsNullOrEmpty(faceHint) ? "ОПАСНОСТЬ: " : "ОБУЧЕНИЕ: ") + huntHint :
+                Tutorial.Active ? $"ОБУЧЕНИЕ {Tutorial.Step + 1}/{Tutorial.Texts.Length}: {Tutorial.Current}" : "ЗАДАЧА: " + ComputeObjective();
             LayoutObjective();
-            bool showObjective = (!P.IsXR || Tutorial.Active) && (!Tools.InDungeon || HintsToggle.On);
+            bool showObjective = (!P.IsXR || Tutorial.Active || !string.IsNullOrEmpty(huntHint)) &&
+                                 (!Tools.InDungeon || dungeonHelp);
             _objective.gameObject.SetActive(showObjective);
             _objBg.gameObject.SetActive(showObjective);
             UpdateRecipeCard();
             UpdateArrow();
             Coach();
             Idle();
+        }
+
+        DungeonLoot _nearXrLoot;
+        Monster _visibleXrMushroom;
+        float _nextXrHuntScan;
+        int _xrHuntRoom = int.MinValue;
+
+        // Only first-floor optional guidance / the existing first-day tutorial. No markers,
+        // new progression state, forced hints preference or changes to the kitchen.
+        string FirstFloorXrHint(DungeonManager dm)
+        {
+            if (P.Health.IsDead || DTime.Paused || (Fader.I != null && Fader.I.Busy)) return null;
+            var bag = BackpackView.I;
+            var carried = P.Left.Held as DungeonLoot ?? P.Right.Held as DungeonLoot;
+            if (carried != null && carried.Amount > 0)
+            {
+                return "Поднеси добычу к магическому мешочку на поясе. A: содержимое.";
+            }
+            bool net = P.Left.HeldTool?.Type == ToolType.Net || P.Right.HeldTool?.Type == ToolType.Net;
+            if (Tutorial.Active && Tutorial.Step >= 5 && !HintsToggle.On && !net && (bag == null || !bag.IsHeld)) return null;
+            int room = dm.RoomIndexAt(P.Feet);
+            if (room != _xrHuntRoom || Time.unscaledTime >= _nextXrHuntScan)
+            {
+                _xrHuntRoom = room;
+                _nextXrHuntScan = Time.unscaledTime + .25f;
+                _nearXrLoot = null; _visibleXrMushroom = null;
+                float closest = 6.25f;
+                foreach (var loot in DungeonLoot.All)
+                {
+                    if (loot == null || loot.Amount <= 0 || loot.Holder != null || !loot.gameObject.activeInHierarchy ||
+                        dm.RoomIndexAt(loot.transform.position) != room) continue;
+                    float dist = (loot.transform.position - P.Feet).sqrMagnitude;
+                    if (dist >= closest || Rays.Blocked(P.HeadPos, loot.transform.position, loot.transform)) continue;
+                    closest = dist; _nearXrLoot = loot;
+                }
+                if (!net)
+                {
+                    foreach (var m in MonsterRegistry.Alive)
+                    {
+                        if (m == null || m.Dead || m.Kind != MonsterKind.Mushroom || m.HiddenForHuntGuide ||
+                            dm.RoomIndexAt(m.transform.position) != room) continue;
+                        var delta = m.Center - P.HeadPos;
+                        if (delta.sqrMagnitude > 16f || Vector3.Dot(P.HeadForward, delta.normalized) < .25f ||
+                            Rays.Blocked(P.HeadPos, m.Center, m.transform)) continue;
+                        _visibleXrMushroom = m; break;
+                    }
+                }
+            }
+            if (_nearXrLoot != null && _nearXrLoot.Amount > 0)
+            {
+                if (net && _nearXrLoot.Id == ItemId.MushroomLegs && _nearXrLoot.DeferredCapturePresentation)
+                    return "Гриб пойман! Подними сачок, дождись появления добычи.";
+                if (!_nearXrLoot.DeferredCapturePresentation)
+                {
+                    if (P.Left.Held != null && P.Right.Held != null)
+                        return "Верни инструмент к креплению и отпусти Хват: освободи руку для добычи.";
+                    return "Возьми добычу свободной рукой, удерживая боковую кнопку Хват.";
+                }
+            }
+            if (net) return "Сачок: держи обруч над шляпкой, взмахни резко сверху вниз. Дай грибу устать.";
+            if (_visibleXrMushroom != null && !_visibleXrMushroom.Dead && !_visibleXrMushroom.HiddenForHuntGuide &&
+                (!Tutorial.Active || Tutorial.Step >= 3))
+                return "Нажми X и выбери сачок хватом свободной руки.";
+            return null;
         }
 
         string _objFor = "";
@@ -423,7 +497,7 @@ namespace Podz
             var held = bowl != null ? (bowl.IsEmpty ? "пустая миска" : "миска: " + bowl.Recipe.Name) :
                 vessel != null ? vessel.Description :
                 HoldingFirewood ? "полено" : P.Right.HeldTool != null ? Tools.Name(P.Right.HeldTool.Type) : "пустая рука";
-            return $"{place}\nЖизнь {P.Health.HP:0}/{PlayerHealth.Max:0}   монеты {Wallet.Coins}\nВ руке: {held}   рюкзак {Inventory.Backpack.Total}" + (God ? "\n[F8] бессмертие" : "");
+            return $"{place}\nЖизнь {P.Health.HP:0}/{PlayerHealth.Max:0}   монеты {Wallet.Coins}\nВ руке: {held}   мешочек {Inventory.Backpack.Total}" + (God ? "\n[F8] бессмертие" : "");
         }
 
         string ComputeObjective()
@@ -432,13 +506,13 @@ namespace Podz
             if (dm != null && dm.InDungeon)
             {
                 if (P.Health.HP < 35) return "Мало здоровья. Ищи колодец, выпей эликсир или вернись в таверну.";
-                var m = NearestMonster(12f);
+                var m = NearestMonster(12f, true);
                 if (m != null)
                 {
                     var t = RequiredTool(m.Kind);
                     return $"{Bestiary.Get(m.Kind).Name}: возьми {Tools.Name(t)} ({ControlHints.ForMode(ToolKey(t), Tools.VrSlot(t))}): {How(m.Kind)}";
                 }
-                if (Inventory.Backpack.Total >= 3) return "Рюкзак полон. Вернись в таверну через стартовую комнату.";
+                if (Inventory.Backpack.Total >= Inventory.Backpack.Capacity) return "Мешочек полон. Вернись в таверну через стартовую комнату.";
                 return "Исследуй комнаты и найди монстров.";
             }
             var gf = GameFlow.I;
@@ -501,7 +575,7 @@ namespace Podz
             Vector3? target = null;
             if (!P.IsXR && dm != null && dm.InDungeon && !HudPanel.ModalOpen && HintsToggle.On)
             {
-                var m = NearestMonster(30f);
+                var m = NearestMonster(30f, true);
                 if (m != null && (m.transform.position - P.Feet).magnitude > 3f) target = m.transform.position;
             }
             _arrow.gameObject.SetActive(target.HasValue);
@@ -515,7 +589,8 @@ namespace Podz
         ToolType? _lastHeldType;
         void Coach()
         {
-            var m = NearestMonster(4.5f);
+            if (!Tools.InDungeon || !HintsToggle.On) return;
+            var m = NearestMonster(4.5f, true);
             if (m == null) return;
             var need = RequiredTool(m.Kind);
             var held = P.Left.HeldTool?.Type == need ? P.Left.HeldTool : P.Right.HeldTool ?? P.Left.HeldTool;
@@ -612,7 +687,7 @@ namespace Podz
         {
             "Иди левым стиком, поворачивайся правым",
             "У двери «Подвал» нажми «−1» указательным курком",
-            "Возьми лопатку у левого бедра кнопкой хвата",
+            "Нажми X, наведи свободной рукой на лопатку и нажми Grip",
             "Найди слайма. Y открывает бестиарий",
             "Ударь сверху плашмя. Пока слайм оглушён, разрежь ребром сверху",
             "Вернись в таверну через портал",

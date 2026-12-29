@@ -824,18 +824,18 @@ namespace Podz
         }
         public override void OnHit(HitInfo h,Zone zone)
         {
-            if(State=="Каменеет" || Dead || (FallKind!=0 && State!=FinalWindow)){GroundLog("hit rejected: transition");return;}
-            if(zone!=Zone.Throat || h.Type!=ToolType.Cleaver){GroundLog($"hit rejected: {h.Type} / {zone}");if(h.IsHuntingTool && h.Speed>=1.5f)Hints.Show("Только тесаком по золотой чешуе",HintPri.Error);return;}
-            if(!Vulnerable){GroundLog("hit rejected: closed scale");Hints.Show("Чешуя закрыта. Жди открытия.",HintPri.Error);return;}
+            if(State=="Каменеет" || Dead || (FallKind!=0 && State!=FinalWindow)){GroundLog("hit rejected: transition");ReportHuntHit(h, "dragon-transition");return;}
+            if(zone!=Zone.Throat || h.Type!=ToolType.Cleaver){GroundLog($"hit rejected: {h.Type} / {zone}");ReportHuntHit(h, "dragon-wrong-target", h.IsHuntingTool && h.Speed>=1.5f ? "Только тесаком по золотой чешуе" : null);return;}
+            if(!Vulnerable){GroundLog("hit rejected: closed scale");ReportHuntHit(h, "dragon-window-closed", "Чешуя закрыта. Жди открытия.");return;}
             if(TotalThroatHits==8)
             {
                 if(h.Collider!=_throatR.GetComponent<Collider>() || !DragonFinisher.TwoHands(h) || !DragonFinisher.ForwardThrust(h,_throatR.transform.position))
-                {GroundLog("hit rejected: final grip or thrust");Hints.Show(IsXR?"Нужны две руки и укол вперёд ≥2 м/с":"Финал: свободная левая рука, Shift + F",HintPri.Error);return;}
+                {GroundLog("hit rejected: final grip or thrust");ReportHuntHit(h, "dragon-final-grip", IsXR?"Нужны две руки и укол вперёд ≥2 м/с":"Финал: свободная левая рука, Shift + F");return;}
             }
-            else if(h.Speed<1.5f || !h.Edge){GroundLog("hit rejected: edge or speed");Hints.Show("Нужен удар лезвием ≥1,5 м/с",HintPri.Error);return;}
+            else if(h.Speed<1.5f || !h.Edge){GroundLog("hit rejected: edge or speed");ReportHuntHit(h, "dragon-edge-or-speed", "Нужен удар лезвием ≥1,5 м/с");return;}
             _throatHits++;
             GroundLog($"hit accepted: throat, speed={h.Speed:F2}");
-            Hints.Show($"Золотая чешуя: {TotalThroatHits}/9",HintPri.Window);
+            ReportHuntHit(h, "dragon-throat-hit", $"Золотая чешуя: {TotalThroatHits}/9", accepted:true);
             switch(TotalThroatHits){
                 case 3:BeginFall(FirstFall);return;
                 case 6:BeginFall(WingFall);return;

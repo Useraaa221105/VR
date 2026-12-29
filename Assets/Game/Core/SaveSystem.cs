@@ -151,7 +151,7 @@ namespace Podz
             get
             {
                 if (!VrLabProfileActive) return null;
-                var path = CheckedNoRedirect(Path.Combine(VrLabDirectory, VrLabProfileCheats ? "cheats.json" : "ordinary.json"));
+                var path = CheckedNoRedirect(Path.Combine(VrLabDirectory, GameMenu.AllTools ? "all-tools.json" : VrLabProfileCheats ? "cheats.json" : "ordinary.json"));
                 CheckedNoRedirect(path + ".before-kitchen-stock.bak");
                 CheckedNoRedirect(path + ".kitchen-stock.tmp");
                 return path;
@@ -185,9 +185,9 @@ namespace Podz
                 }
 #endif
                 return DebugOverlay.AutomaticQa
-                    ? Path.Combine(Application.temporaryCachePath, "podz_cheat_qa_" + QaId + ".json")
-                    : Path.Combine(ProfileDirectory, IsolatedEditorProfile ? "podz_editor_isolated_save.json"
-                        : DebugOverlay.TestMode ? "podz_test_save.json" : "podz_save.json");
+                    ? Path.Combine(Application.temporaryCachePath, "podz_cheat_qa_" + QaId + (GameMenu.AllTools ? "_all_tools" : "") + ".json")
+                    : Path.Combine(ProfileDirectory, IsolatedEditorProfile ? (GameMenu.AllTools ? "podz_editor_isolated_all_tools_save.json" : "podz_editor_isolated_save.json")
+                        : DebugOverlay.TestMode ? (GameMenu.AllTools ? "podz_test_all_tools_save.json" : "podz_test_save.json") : GameMenu.AllTools ? "podz_all_tools_save.json" : "podz_save.json");
             }
         }
 
@@ -195,10 +195,10 @@ namespace Podz
         {
 #if UNITY_EDITOR
             RequireSafeEditorProfile();
-            if (VrLabProfileActive) return key + "_vr_lab_" + VrLabSessionId + (VrLabProfileCheats ? "_cheats" : "_ordinary");
+            if (VrLabProfileActive) return key + "_vr_lab_" + VrLabSessionId + (GameMenu.MenuOnly ? "_menu" : GameMenu.TrainingMode ? "_training" : GameMenu.AllTools ? "_all_tools" : VrLabProfileCheats ? "_cheats" : "_ordinary");
 #endif
-            return DebugOverlay.AutomaticQa ? key + "_cheat_qa_" + QaId : IsolatedEditorProfile ? key + "_editor_isolated"
-                : DebugOverlay.TestMode ? key + "_test" : key;
+            string scope=DebugOverlay.AutomaticQa ? "_cheat_qa_" + QaId : IsolatedEditorProfile ? "_editor_isolated" : DebugOverlay.TestMode ? "_test" : "";
+            return key+scope+(GameMenu.MenuOnly ? "_menu" : GameMenu.TrainingMode ? "_training" : GameMenu.AllTools ? "_all_tools" : "");
         }
 
         static void FillKitchenStock(SaveData data)
@@ -214,6 +214,20 @@ namespace Podz
             data.finiteVegetables = true;
         }
 
+        static SaveData FreshData()
+        {
+            var data = new SaveData();
+            FillKitchenStock(data);
+            if (GameMenu.AllTools) data.hasCleaver = data.hasHammer = data.hasShield = true;
+            return data;
+        }
+
+        internal static bool HasNormalSave()
+        {
+            if(!GameMenu.MenuOnly||GameMenu.AllTools)return false;
+            try{return File.Exists(PathFile);}catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+        }
+
         public static SaveData Load()
         {
 #if UNITY_EDITOR
@@ -221,17 +235,14 @@ namespace Podz
 #endif
             try
             {
+                if (GameMenu.MenuOnly || GameMenu.TrainingMode || GameMenu.Fresh) return FreshData();
                 var path = PathFile;
-                if (!File.Exists(path))
-                {
-                    var fresh = new SaveData();
-                    FillKitchenStock(fresh);
-                    return fresh;
-                }
+                if (!File.Exists(path)) return FreshData();
 
                 var data = JsonUtility.FromJson<SaveData>(File.ReadAllText(path));
                 if (data != null)
                 {
+                    if (GameMenu.AllTools) data.hasCleaver = data.hasHammer = data.hasShield = true;
                     if (!data.finiteVegetables)
                     {
                         // Existing profiles receive the same kitchen stock once, without resetting progress.
@@ -250,7 +261,7 @@ namespace Podz
                 }
             }
             catch (Exception e) { Debug.LogWarning("[Save] не удалось прочитать: " + e.Message); }
-            return new SaveData();
+            return FreshData();
         }
 
         static void SnapshotBackpack(SaveData save)
@@ -291,6 +302,7 @@ namespace Podz
 
         public static void Save(SaveData d, ItemStore fridge)
         {
+            if (GameMenu.MenuOnly || GameMenu.TrainingMode) return;
 #if UNITY_EDITOR
             if (!AllowEditorVrLabPlay()) return;
 #endif
@@ -307,6 +319,7 @@ namespace Podz
         // A claimed trophy belongs to the saved profile, not to the per-expedition ingredient store.
         public static bool TryClaimDragonScale(SaveData save, ItemStore fridge)
         {
+            if (GameMenu.MenuOnly || GameMenu.TrainingMode) return false;
 #if UNITY_EDITOR
             if (!AllowEditorVrLabPlay()) return false;
 #endif
@@ -328,6 +341,7 @@ namespace Podz
 
         public static void Delete()
         {
+            if (GameMenu.MenuOnly || GameMenu.TrainingMode) return;
 #if UNITY_EDITOR
             if (!AllowEditorVrLabPlay()) return;
 #endif

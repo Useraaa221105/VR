@@ -3,11 +3,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using Podz;
 
-public sealed class ModelPlaytestBones : MonoBehaviour
-{
-    public Transform Head, Skull, Tail, Jaw, Weapon, Throat, Under;
-    public Transform[] Limbs, Knees, Grips;
-}
 public partial class MonsterPreviewGallery : MonoBehaviour
 {
     static MonsterPreviewGallery factory;
@@ -15,9 +10,13 @@ public partial class MonsterPreviewGallery : MonoBehaviour
     readonly Dictionary<string,Material> materials=new Dictionary<string,Material>();
     readonly List<Transform> limbs=new List<Transform>();
     readonly List<Mesh> merged=new List<Mesh>();
-    // Weak values allow idle rest buffers to be reclaimed after the floor is unloaded.
-    // Mesh keys belong to the same persistent, immutable model templates.
-    readonly Dictionary<Mesh,System.WeakReference<NeckRestData>> neckRest=new Dictionary<Mesh,System.WeakReference<NeckRestData>>();
+    // Prepared models share immutable meshes. Weak keys and values do not keep an old floor loaded.
+    const string PreparedRoot="PreparedVisuals/";
+    static readonly Dictionary<MonsterKind,WeakReference<GameObject>> prepared=new Dictionary<MonsterKind,WeakReference<GameObject>>();
+    static readonly HashSet<MonsterKind> warnedFallback=new HashSet<MonsterKind>();
+    static System.Runtime.CompilerServices.ConditionalWeakTable<Mesh,WeakReference<NeckRestData>> neckRest=new System.Runtime.CompilerServices.ConditionalWeakTable<Mesh,WeakReference<NeckRestData>>();
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetVisualCaches(){factory=null;prepared.Clear();warnedFallback.Clear();neckRest=new System.Runtime.CompilerServices.ConditionalWeakTable<Mesh,WeakReference<NeckRestData>>();}
 
     internal sealed class NeckRestData
     {
@@ -36,11 +35,10 @@ public partial class MonsterPreviewGallery : MonoBehaviour
     internal static NeckRestData GetNeckRest(Mesh source)
     {
         // Only the authored template is a cache key, never the mutable instance.
-        if(factory==null)return new NeckRestData(source);
-        if(factory.neckRest.TryGetValue(source,out var weak)&&weak.TryGetTarget(out var rest))
+        if(neckRest.TryGetValue(source,out var weak)&&weak.TryGetTarget(out var rest))
             return rest;
         rest=new NeckRestData(source);
-        factory.neckRest[source]=new System.WeakReference<NeckRestData>(rest);
+        neckRest.Remove(source);neckRest.Add(source,new WeakReference<NeckRestData>(rest));
         return rest;
     }
     Mesh Orb,Box,Spike;
@@ -52,6 +50,26 @@ public partial class MonsterPreviewGallery : MonoBehaviour
 
     public static ModelPlaytestBones Make(MonsterKind kind,Transform parent)
     {
+        bool authoring=false;
+#if UNITY_EDITOR
+        authoring=UnityEditor.SessionState.GetBool("Podz.CapturePreparedMonsterVisuals",false);
+#endif
+        if(!authoring)
+        {
+            GameObject prefab=null;
+            if(!prepared.TryGetValue(kind,out var weak)||!weak.TryGetTarget(out prefab)||prefab==null)
+            {
+                prefab=Resources.Load<GameObject>(PreparedRoot+kind);
+                if(prefab!=null){prepared[kind]=new WeakReference<GameObject>(prefab);Debug.Log("[Prepared monster visual] Asset loaded: "+kind);}
+            }
+            if(prefab!=null&&prefab.TryGetComponent<ModelPlaytestBones>(out var saved))
+            {
+                var instance=Instantiate(saved,parent,false);
+                instance.name="Stand Visual "+kind+"(Clone)";
+                return instance;
+            }
+            if(warnedFallback.Add(kind))Debug.LogWarning("[Prepared monster visual] Missing template: "+kind+"; protected legacy generation used.");
+        }
         if(factory==null)
         {
             var n=new GameObject("Local Model Playtest Geometry Library");

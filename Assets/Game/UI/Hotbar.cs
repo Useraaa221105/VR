@@ -36,7 +36,7 @@ namespace Podz
         class Slot
         {
             public ToolType T; public Transform Root; public Renderer Bg, Frame, NoteBg; public List<Renderer> Icon = new List<Renderer>(); public List<Color> IconCol = new List<Color>();
-            public TextMesh Num, Name, Note; public bool? LastOn; public bool LastSel; public bool Visible = true; public bool Elixir; public int LastCount = -1;
+            public TextMesh Num, Name, Note; [System.NonSerialized] public bool? LastOn; public bool LastSel; public bool Visible = true; public bool Elixir; public int LastCount = -1;
         }
         [SerializeField] List<Slot> _slots = new List<Slot>();
         Transform _root;
@@ -119,8 +119,8 @@ namespace Podz
             float hw = _layoutWidth = HudPanel.SafeHudHalfW, hh = _layoutHeight = HudPanel.SafeHudHalfH;
             float sc = Mathf.Min(xr ? .68f : .71f, 2f * hh / 1.24f);
             float width = (Size + .04f) * sc, step = Step * sc;
-            float x = hw - HudPanel.Margin - width * .5f;
-            float top = hh - HudPanel.Margin;
+            float x = hw - HudPanel.HorizontalMargin - width * .5f;
+            float top = hh - HudPanel.Margin - .22f;
             int k = 0;
             var names = new System.Text.StringBuilder();
             // пункт 7: цифры — по текущему месту, столбик сверху вниз по возрастанию номера
@@ -144,7 +144,7 @@ namespace Podz
             _back.transform.localScale = new Vector3(width, height, 1f);
             _back.transform.localPosition = new Vector3(x, top - height * .5f, .004f);
             LeftEdge = x - width * .5f;
-            Area = new Rect(LeftEdge, top, width, height);
+            Area = _shown ? new Rect(LeftEdge, top, width, height) : Rect.zero;
             ShownText = names.ToString().TrimEnd();
         }
 
@@ -260,7 +260,7 @@ namespace Podz
         {
             if (P == null || _root == null) return;
             ToolRules.Tick(P);
-            bool xr = P.IsXR, show = !HudPanel.ModalOpen;
+            bool xr = P.IsXR, show = !HudPanel.ModalOpen && !(P.IsXR && Tools.InDungeon);
             bool dungeon = DungeonManager.I != null && DungeonManager.I.InDungeon;
             if (_shown != show) { _shown = show; _back.gameObject.SetActive(show); _dungeon = null; }
             if (_dungeon != dungeon || _lastXr != xr || !Mathf.Approximately(_layoutWidth, HudPanel.SafeHudHalfW) ||

@@ -546,6 +546,7 @@ namespace Podz
 
         void OnGUI()
         {
+            if(GameMenu.Blocking) return;
 #if UNITY_EDITOR_WIN
             if (CanOfferDesktopCheats && GameViewHasFocus)
             {
@@ -603,6 +604,7 @@ namespace Podz
 
         void Update()
         {
+            if(GameMenu.Blocking) return;
 #if UNITY_EDITOR_WIN
             if (CanOfferDesktopCheats && GameViewHasFocus && !DesktopMenuModifierHeld &&
                 Keyboard.current?.mKey.wasPressedThisFrame == true)

@@ -13,6 +13,48 @@ namespace Podz
         public static bool InDungeon => DungeonManager.I != null && DungeonManager.I.InDungeon;
         internal static bool HuntActionsBlocked => InDungeon &&
             (DTime.Paused || HudPanel.ModalOpen || DebugOverlay.DesktopMenuOpen || (Fader.I != null && Fader.I.Busy));
+        // Floor-specific physical holsters. The existing ownership and tool allow-list remain authoritative.
+        public static int FloorSide(ToolType type,int level) => level switch
+        {
+            1 => type==ToolType.Spatula ? 1 : type==ToolType.Net ? -1 : 0,
+            2 => type==ToolType.Cleaver ? 1 : 0,
+            3 => type==ToolType.Hammer ? 1 : 0,
+            4 => type==ToolType.Cleaver ? 1 : type==ToolType.Shield ? -1 : 0,
+            _ => 0
+        };
+        public static bool Recommended(ToolType type) => FloorSide(type,DungeonManager.I?.Level??0)!=0;
+        public static float BeltWidth {get;private set;}=.33f;
+        public static float BeltHeight {get;private set;}=.055f;
+        public static float BeltForward {get;private set;}=.10f;
+        public static bool BeltMirrored {get;private set;}
+        public static bool BeltSeated {get;private set;}
+        static int pendingBeltMask;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetBelt(){BeltWidth=.33f;BeltHeight=.055f;BeltForward=.10f;BeltMirrored=BeltSeated=false;pendingBeltMask=0;}
+        static string BeltKey(string key)=>SaveSystem.ProfilePreference("podz_belt_"+key);
+        public static void LoadBelt()
+        {
+            if(GameMenu.MenuOnly)return;
+            int mask=pendingBeltMask;float width=BeltWidth,height=BeltHeight,forward=BeltForward;bool mirror=BeltMirrored,seated=BeltSeated;
+            BeltWidth=Mathf.Clamp(PlayerPrefs.GetFloat(BeltKey("width"),.33f),.28f,.42f);
+            BeltHeight=Mathf.Clamp(PlayerPrefs.GetFloat(BeltKey("height"),.055f),-.08f,.18f);
+            BeltForward=Mathf.Clamp(PlayerPrefs.GetFloat(BeltKey("forward"),.10f),.08f,.24f);
+            BeltMirrored=PlayerPrefs.GetInt(BeltKey("mirror"),0)==1;
+            BeltSeated=PlayerPrefs.GetInt(BeltKey("seated"),0)==1; if(mask!=0){if((mask&1)!=0)BeltWidth=width;if((mask&2)!=0)BeltHeight=height;if((mask&4)!=0)BeltForward=forward;if((mask&8)!=0)BeltMirrored=mirror;if((mask&16)!=0)BeltSeated=seated;StoreBelt(mask);}
+        }
+        static void StoreBelt(int mask)
+        {
+            if(GameMenu.MenuOnly){pendingBeltMask|=mask;return;}
+            pendingBeltMask=0;
+            PlayerPrefs.SetFloat(BeltKey("width"),BeltWidth);PlayerPrefs.SetFloat(BeltKey("height"),BeltHeight);PlayerPrefs.SetFloat(BeltKey("forward"),BeltForward);
+            PlayerPrefs.SetInt(BeltKey("mirror"),BeltMirrored?1:0);PlayerPrefs.SetInt(BeltKey("seated"),BeltSeated?1:0);
+            PlayerPrefs.Save();
+        }
+        public static void CycleWidth(){BeltWidth=BeltWidth>=.41f?.28f:Mathf.Min(.42f,BeltWidth+.045f);StoreBelt(1);}
+        public static void CycleHeight(){BeltHeight=BeltHeight>=.16f?-.08f:Mathf.Min(.18f,BeltHeight+.08f);StoreBelt(2);}
+        public static void CycleForward(){BeltForward=BeltForward>=.22f?.08f:Mathf.Min(.24f,BeltForward+.07f);StoreBelt(4);}
+        public static void ToggleMirror(){BeltMirrored=!BeltMirrored;StoreBelt(8);}
+        public static void ToggleSeated(){BeltSeated=!BeltSeated;StoreBelt(16);}
         public static int Blocked;
         public static string LastWhy = "";
 

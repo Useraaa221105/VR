@@ -64,8 +64,31 @@ namespace Podz
         Vector3 _gripStart, _handStart;
         bool _rebasePull;
         readonly Renderer[] _faceMarkers = new Renderer[2];
-        static readonly Vector3 FaceGripOffset = new Vector3(0f, -.17f, .37f);
-        static readonly Vector3 FaceGripSize = new Vector3(.36f, .14f, .10f);
+        static readonly Vector3 FaceGripOffset = new Vector3(0f, -.10f, .48f);
+        static readonly Vector3 FaceGripSize = new Vector3(.46f, .22f, .16f);
+        static readonly Vector3 FaceBodyCenter = new Vector3(0f, -.14f, .52f);
+        static readonly string[] FacePullLabels = { "Схвачен. Потяни", "Отрыв 25%", "Отрыв 50%", "Отрыв 75%" };
+        static readonly System.Collections.Generic.HashSet<Slime> FaceInteractions = new();
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetFaceInteractions() => FaceInteractions.Clear();
+        bool _faceDropped;
+        float _facePullProgress;
+        int _facePullStep = -1;
+        internal static string ActiveFaceHint
+        {
+            get
+            {
+                string held = null;
+                foreach (var slime in FaceInteractions)
+                {
+                    if (slime == null || slime.Dead || !slime.IsXR || !slime.gameObject.activeInHierarchy) continue;
+                    if (slime.State == "На лице") return slime._faceHand == null
+                        ? "Схвати слизня свободной рукой." : "Схвачен. Удерживай хват и оттяни руку от лица.";
+                    if (slime.State == "В руке") held = "Слизень оторван. Отпусти хват, чтобы уронить его.";
+                }
+                return held;
+            }
+        }
         TextMesh _faceInstruction;
         static readonly Color FaceReady = new Color(.88f, 1f, .30f);
         static readonly Color FaceHeld = new Color(.30f, 1f, .76f);
@@ -161,8 +184,11 @@ namespace Podz
                     if (IsXR && _faceHand != null && CanDetach(out float travel))
                     {
                         LogFace("slime-detach", _faceHand, travel);
+                        // Exact held pose at the state boundary; avoid a one-frame teleport.
+                        transform.position = _faceHand.transform.position - Vector3.up * .15f;
+                        InteractionFeedback.Emit(transform.position, _faceHand, true);
                         SetState("В руке");
-                        Hints.Show("Слайм оторван. Отпусти кнопку хвата, чтобы уронить его", HintPri.Window);
+                        Hints.Show("Слизень оторван. Отпусти хват.", HintPri.Danger);
                         break;
                     }
 
@@ -197,7 +223,12 @@ namespace Podz
                     var p = transform.position;
                     p.y = Mathf.MoveTowards(p.y, _floorY, 4f * dt);
                     transform.position = p;
-                    if (Mathf.Abs(p.y - _floorY) < 0.01f) { SetState("Оглушён"); Hints.Show("Слайм оглушён! Разрежь лопаткой ребром сверху.", HintPri.Window); }
+                    if (Mathf.Abs(p.y - _floorY) < 0.01f)
+                    {
+                        SetState("Оглушён");
+                        Hints.Show("Слайм оглушён! Разрежь лопаткой ребром сверху.", _faceDropped ? HintPri.Danger : HintPri.Window);
+                        _faceDropped = false;
+                    }
                     break;
                 }
                 case "Оглушён":
@@ -225,7 +256,8 @@ namespace Podz
                 case "На лице": return HuntStep.Of(2, 3, IsXR ? (_faceHand == null ? "Возьми метку перед лицом свободной рукой" : "Удерживай кнопку хвата и потяни руку от лица") : $"Слайм на лице! Нажми E трижды, чтобы сорвать! ({_shake}/3)", null, false, true);
                 case "В руке": return HuntStep.Of(2, 3, "Отпусти грип, чтобы уронить слайма", null, false, true);
                 case "Оглушён": return HuntStep.Of(3, 3, $"Оглушён! Разрежь ребром сверху. {(IsXR ? "поверни кисть" : "ПКМ")}!", _body, true);
-                case "Готовится": case "Прыжок": case "Падает": return HuntStep.Of(2, 3, $"Сейчас прыгнет. Шагни вбок или бей лопаткой ({Lmb})", _body, DistToPlayer < 2.5f);
+                case "Готовится": return HuntStep.Of(2, 3, $"Сейчас прыгнет. Шагни вбок или бей лопаткой ({Lmb})", _body, DistToPlayer < 2.5f);
+                case "Прыжок": case "Падает": return HuntStep.Of(2, 3, "Шагни вбок. Дождись, пока слизень окажется на полу.", null, false, true);
                 default: return HuntStep.Of(2, 3, $"Оглуши слайма лопаткой ({Lmb})", _body, DistToPlayer < 2.5f);
             }
         }
@@ -248,6 +280,7 @@ namespace Podz
             _faceInstruction.GetComponent<Renderer>().sharedMaterial = Prim.HudTextMaterial;
             _faceGrip = MonsterGrabPoint.Add(zone, this, false);
             _faceGrip.GrabFilter = hand => IsXR && State == "На лице" && hand != null && hand.Held == null &&
+                hand.CurrentTrackingAvailable && P.HasValidHeadPose && XRIn.HeadPose(out _, out _) &&
                 Vector3.Distance(hand.transform.position, P.HeadPos) >= SafeHeadDistance;
             zone.SetActive(false);
         }
@@ -255,8 +288,27 @@ namespace Podz
         void UpdateFacePose()
         {
             var cam = P.Cam.transform;
-            transform.position = IsXR ? cam.TransformPoint(new Vector3(0f, -.53f, .36f)) : cam.position + cam.forward * .15f - Vector3.up * .2f;
-            _faceGrip.transform.SetPositionAndRotation(cam.TransformPoint(FaceGripOffset), cam.rotation);
+            if (!IsXR)
+            {
+                transform.position = cam.position + cam.forward * .15f - Vector3.up * .2f;
+                _faceGrip.transform.SetPositionAndRotation(cam.TransformPoint(FaceGripOffset), cam.rotation);
+                return;
+            }
+            // Body center and grip are both visible with a level head; the nearest side
+            // of the jelly remains outside the headset. No extra physics or mesh copies.
+            Vector3 root = cam.TransformPoint(FaceBodyCenter) - Vector3.up * (Height * .5f);
+            Vector3 grip = cam.TransformPoint(FaceGripOffset);
+            _facePullProgress = 0f;
+            if (_faceHand != null && !_rebasePull && _faceHand.CurrentTrackingAvailable && P.HasValidHeadPose && XRIn.HeadPose(out _, out _))
+            {
+                _facePullProgress = Mathf.Clamp01(PullTravel() / DetachTravel);
+                root = Vector3.Lerp(root, _faceHand.transform.position - Vector3.up * .15f, _facePullProgress);
+                grip = Vector3.Lerp(grip, _faceHand.transform.position, _facePullProgress);
+                int step = Mathf.Clamp(Mathf.FloorToInt(_facePullProgress * 4f), 0, FacePullLabels.Length - 1);
+                if (step != _facePullStep) { _facePullStep = step; _faceInstruction.text = FacePullLabels[step]; }
+            }
+            transform.position = root;
+            _faceGrip.transform.SetPositionAndRotation(grip, cam.rotation);
         }
 
         Vector3 HandFromHead() =>
@@ -273,15 +325,17 @@ namespace Podz
 
         float PullTravel()
         {
-            var direction = _gripStart.normalized;
-            return Mathf.Min(Vector3.Dot(HandFromHead() - _gripStart, direction),
-                Vector3.Dot(TrackedHand() - _handStart, direction));
+            var current = HandFromHead();
+            // Increase real separation from the head, not just initial-axis projection.
+            // Actual tracked controller movement is still required: head movement alone cannot peel it.
+            return Mathf.Min(current.magnitude - _gripStart.magnitude,
+                Vector3.Dot(TrackedHand() - _handStart, current.normalized));
         }
 
         bool CanDetach(out float travel)
         {
             travel = 0f;
-            if (!_faceHand.TrackingAvailable || !P.HasValidHeadPose)
+            if (!_faceHand.CurrentTrackingAvailable || !P.HasValidHeadPose || !XRIn.HeadPose(out _, out _))
             {
                 if (!_rebasePull) LogFace("slime-pull-paused", _faceHand);
                 _rebasePull = true;
@@ -311,7 +365,7 @@ namespace Podz
             LogFace("slime-grab", hand);
             UpdateGripCue(true);
             InteractionFeedback.Emit(point.transform.position, hand, true);
-            Hints.Show("Держи грип и оттяни руку от лица", HintPri.Danger);
+            Hints.Show("Слизень схвачен. Удерживай хват и потяни руку от лица.", HintPri.Danger);
         }
 
         public override void OnGrabRelease(MonsterGrabPoint point, HandController hand, bool pulled)
@@ -320,7 +374,9 @@ namespace Podz
             if (State == "В руке")
             {
                 LogFace("slime-drop", hand);
+                _faceDropped = true;
                 StartFalling(hand.transform.position - Vector3.up * .15f);
+                Hints.Show("Слизень сброшен. Дождись падения.", HintPri.Danger);
             }
             else if (State == "На лице")
             {
@@ -335,7 +391,9 @@ namespace Podz
         {
             var color = held ? FaceHeld : FaceReady;
             foreach (var marker in _faceMarkers) Prim.SetOverlayColor(marker, color);
-            _faceInstruction.text = held ? "Хват: потяни" : "Хват";
+            _facePullStep = -1;
+            _facePullProgress = 0f;
+            _faceInstruction.text = held ? FacePullLabels[0] : "Схвати";
         }
 
 
@@ -399,6 +457,9 @@ namespace Podz
 
         void ClearFaceGrip()
         {
+            FaceInteractions.Remove(this);
+            _facePullProgress = 0f;
+            _facePullStep = -1;
             if (_faceGrip != null)
             {
                 _faceGrip.ForceDrop();
@@ -475,6 +536,8 @@ namespace Podz
                 "Готовится" => Mathf.Lerp(JumpCueAtStart, JumpCueAtPeak, StateTime / jumpWindup),
                 "Прыжок" => -.22f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(StateTime / jumpDuration)),
                 "Падает" => -.10f,
+                "На лице" when IsXR && _faceHand != null => Mathf.Lerp(.12f, -.16f, _facePullProgress),
+                "В руке" when IsXR => -.08f,
                 "Оглушён" => .26f,
                 "Преследует" => Mathf.Sin(DTime.Now * 13f) * .13f,
                 _ => Mathf.Sin(DTime.Now * 4f) * .05f
@@ -490,6 +553,7 @@ namespace Podz
             if (to == "На лице")
             {
                 if (_faceGrip == null) BuildFaceGrip();
+                _faceDropped = false;
                 _shake = 0;
                 _nextDesktopRelease = 0f;
                 _col.enabled = false;
@@ -498,6 +562,7 @@ namespace Podz
                 _faceGrip.gameObject.SetActive(IsXR);
                 if (IsXR)
                 {
+                    FaceInteractions.Add(this);
                     UpdateGripCue(false);
                     LogFace("slime-attached");
                 }

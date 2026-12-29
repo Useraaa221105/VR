@@ -832,19 +832,19 @@ namespace Podz
                 $"reason={reason} accepted={accepted} state={State} speed={velocity.magnitude:F2}");
         }
 
-        internal void ReportNetDirection(Vector3 velocity, Collider cap)
+        internal void ReportNetDirection(Vector3 velocity, Collider cap, Tool tool = null)
         {
             TraceNet("wrong-direction", velocity);
-            ReportHuntHit(new HitInfo { Type = ToolType.Net, Collider = cap, Speed = velocity.magnitude },
+            ReportHuntHit(new HitInfo { Tool = tool, Type = ToolType.Net, Collider = cap, Velocity = velocity, Speed = velocity.magnitude, Point = cap != null ? cap.bounds.center : Center },
                 "wrong-direction", "Веди сачок сверху вниз");
         }
 
-        internal bool TryNetCatch(Vector3 velocity, bool inside, System.Func<DungeonLoot, bool> presentation = null)
+        internal bool TryNetCatch(Vector3 velocity, bool inside, System.Func<DungeonLoot, bool> presentation = null, Tool tool = null)
         {
             if (Dead) return false;
-            var hit = new HitInfo { Type = ToolType.Net, Velocity = velocity, Speed = velocity.magnitude,
+            var hit = new HitInfo { Tool = tool, Type = ToolType.Net, Velocity = velocity, Speed = velocity.magnitude,
                 Collider = CaptureCap, Point = CaptureCap.bounds.center };
-            if (!hit.Down) { ReportNetDirection(velocity, CaptureCap); EscapeAfterNetMiss(); return false; }
+            if (!hit.Down) { ReportNetDirection(velocity, CaptureCap, tool); EscapeAfterNetMiss(); return false; }
             if (hit.Speed < 1f) { TraceNet("too-slow", velocity); ReportHuntHit(hit, "too-slow", "Опусти сачок быстрее"); EscapeAfterNetMiss(); return false; }
             if (!inside) { TraceNet("outside-hoop", velocity); ReportHuntHit(hit, "outside-hoop", "Совмести обод со шляпкой"); EscapeAfterNetMiss(); return false; }
             if (State == "Устал" || State == "Загнан в угол" || State == "Покой")

@@ -36,8 +36,10 @@ namespace Podz
         }
 
         static TavernMerchantMenu _active;
+        static int _closedFrame=-1;
+        internal static bool ClosedThisFrame=>_closedFrame==Time.frameCount;
         internal static bool IsOpen => _active != null;
-        internal static bool AllowsPress(Pressable p) => _active == null || (p != null && p.transform.IsChildOf(_active.transform));
+        internal static bool AllowsPress(Pressable p) => !ClosedThisFrame && (_active == null || ((!_active._xr || !XRIn.Primary(XRNode.LeftHand)) && p != null && p.isActiveAndEnabled && p.transform.IsChildOf(_active.transform)));
         internal static bool Owns(TavernMerchantShop shop) => _active != null && _active._shop == shop;
 
         readonly Card[] _cards = new Card[PageSize];
@@ -55,12 +57,16 @@ namespace Podz
         bool _sell, _xr, _hadCapture;
         int _page, _selected, _quantity = 1, _openedFrame;
         float _refreshAt, _resultUntil;
+        readonly MenuStickNavigation _navigation=new MenuStickNavigation();
+        readonly bool[] _clickArmed=new bool[2];
+        int _buttonPressFrame=-1;
+        internal static string FocusedButton => _active==null||_active._navigation.Focus<0||_active._navigation.Focus>=_active._buttons.Count?"":_active._buttons[_active._navigation.Focus].name;
         Edge _vrClose;
         string _selectionIconKey, _result = "";
         Color _resultColor;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => _active = null;
+        static void ResetStatics() { _active=null;_closedFrame=-1; }
 
         internal static bool Show(TavernMerchantShop shop)
         {
@@ -86,6 +92,7 @@ namespace Podz
                 menu.ResizeDesktop();
             }
             menu.Build();
+            menu._navigation.Reset(menu._buttons.IndexOf(menu._buyTab));
             Prim.OnTop(menu.transform);
             _active = menu;
             DTime.Paused = true;
@@ -114,6 +121,8 @@ namespace Podz
             {
                 _vrClose.Update(XRIn.Primary(XRNode.LeftHand));
                 if (_vrClose.Down) { Close(); return; }
+                PollSticks();
+                if(_active!=this)return;
                 var left = Aim(_rig.Left, _leftAim);
                 var right = Aim(_rig.Right, _rightAim);
                 if (_leftHover != left || _rightHover != right)
@@ -139,24 +148,59 @@ namespace Podz
             }
         }
 
+        bool Eligible(int i)=>i>=0 && i<_buttons.Count && _buttons[i]!=null && _buttons[i].isActiveAndEnabled && _buttons[i].Interactable;
+        Vector2 Center(int i)
+        {
+            var v=transform.InverseTransformPoint(_buttons[i].transform.position);
+            return new Vector2(v.x,v.y);
+        }
+        void PollSticks()
+        {
+            var l=_rig.Left;var r=_rig.Right;
+            Vector2 a=l.CurrentTrackingAvailable?XRIn.Stick(XRNode.LeftHand):Vector2.zero;
+            Vector2 b=r.CurrentTrackingAvailable?XRIn.Stick(XRNode.RightHand):Vector2.zero;
+            if(_navigation.TickPair(a,l.CurrentTrackingAvailable,b,r.CurrentTrackingAvailable,_buttons.Count,Eligible,Center))Refresh();
+            ClickStick(l,0);if(_active==this)ClickStick(r,1);
+        }
+        void ClickStick(HandController hand,int side)
+        {
+            if(!hand.CurrentTrackingAvailable){_clickArmed[side]=false;return;}
+            if(!XRIn.StickClick(hand.Node)){_clickArmed[side]=true;return;}
+            if(!_clickArmed[side])return;
+            _clickArmed[side]=false;
+            _navigation.Use();PressFocused();
+        }
+        void PressFocused()
+        {
+            _navigation.Ensure(_buttons.Count,Eligible);
+            int i=_navigation.Focus;
+            if(Eligible(i)&&VrRig.AllowsTriggerPress(_buttons[i]))VrRig.DispatchTriggerPress(_buttons[i]);
+        }
+        internal static bool HandleStickTrigger(HandController hand)=>HandleRay(hand);
         internal static bool HandleRay(HandController hand)
         {
-            if (_active == null || !_active._xr) return false;
-            var target = _active.Aim(hand, null);
-            if (target != null && VrRig.AllowsTriggerPress(target)) VrRig.DispatchTriggerPress(target);
-            return true; // No click-through to the tavern, including gaps and disabled buttons.
+            if(ClosedThisFrame)return true;
+            var menu=_active;
+            if(menu==null||!menu._xr)return false;
+            if(hand==null||!hand.CurrentTrackingAvailable||XRIn.Primary(XRNode.LeftHand))return true;
+            var hit=menu.Aim(hand,null,true);
+            if(hit!=null)
+            {
+                if(hit.Interactable&&VrRig.AllowsTriggerPress(hit))VrRig.DispatchTriggerPress(hit);
+                return true;
+            }
+            if(menu._navigation.UsingStick)menu.PressFocused();
+            return true; // No click-through to the tavern.
         }
-
-        Pressable Aim(HandController hand, Renderer marker)
+        Pressable Aim(HandController hand, Renderer marker,bool includeDisabled=false)
         {
-            if (marker != null) marker.enabled = false;
-            if (!hand.TrackingAvailable) return null;
-            var ray = new Ray(hand.transform.position, hand.transform.forward);
-            if (Vector3.Dot(transform.forward, ray.direction) <= 0) return null;
-            return HitPanel(ray, marker);
+            if(marker!=null)marker.enabled=false;
+            if(hand==null||!hand.CurrentTrackingAvailable)return null;
+            var ray=new Ray(hand.transform.position,hand.transform.forward);
+            if(Vector3.Dot(transform.forward,ray.direction)<=0)return null;
+            return HitPanel(ray,marker,includeDisabled);
         }
-
-        Pressable HitPanel(Ray ray, Renderer marker)
+        Pressable HitPanel(Ray ray, Renderer marker,bool includeDisabled=false)
         {
             var plane = new Plane(transform.forward, transform.TransformPoint(Vector3.forward * (ButtonZ - .007f)));
             if (!plane.Raycast(ray, out float distance)) return null;
@@ -170,7 +214,7 @@ namespace Podz
             }
             foreach (var button in _buttons)
             {
-                if (!button.isActiveAndEnabled || !button.Interactable) continue;
+                if (!button.isActiveAndEnabled || (!includeDisabled&&!button.Interactable)) continue;
                 var local = button.transform.InverseTransformPoint(at);
                 if (Mathf.Abs(local.x) <= .5f && Mathf.Abs(local.y) <= .5f) return button;
             }
@@ -181,6 +225,7 @@ namespace Podz
         {
             if (_active != this) return;
             _active = null;
+            _closedFrame=Time.frameCount;
             DTime.Paused = false;
             if (!_xr && _rig == PlayerRig.I && _rig != null && !_rig.IsXR)
                 _rig.Capture(_hadCapture && (Application.isFocused || Application.isBatchMode));
@@ -344,7 +389,8 @@ namespace Podz
         {
             var b = Pressable.Create(label, t, new Vector3(x, y, ButtonZ), tone, () =>
             {
-                if (_active == this && Time.frameCount != _openedFrame) press();
+                if (_active == this && Time.frameCount != _openedFrame && _buttonPressFrame!=Time.frameCount)
+                { _buttonPressFrame=Time.frameCount; press(); }
             }, new Vector3(w, h, .014f), textSize);
             b.name = key;
             b.Label.transform.localPosition = new Vector3(x, y, -.039f);
@@ -358,7 +404,8 @@ namespace Podz
         IReadOnlyList<TavernMerchantShop.Offer> Catalog => _sell ? _shop.Resales : _shop.Offers;
         int PageCount => Mathf.Max(1, (Catalog.Count + PageSize - 1) / PageSize);
         int SelectedIndex => _page * PageSize + _selected;
-        int MaxQuantity => _sell ? _shop.MaxSell(SelectedIndex) : _shop.MaxBuy(SelectedIndex);
+        bool SelectionValid=>SelectedIndex>=0 && SelectedIndex<Catalog.Count;
+        int MaxQuantity => !SelectionValid ? 0 : _sell ? _shop.MaxSell(SelectedIndex) : _shop.MaxBuy(SelectedIndex);
 
         void ResetSelection()
         {
@@ -385,7 +432,8 @@ namespace Podz
 
         void Choose(int index)
         {
-            if (_selected == index) return;
+            if (index<0||index>=_cards.Length||!_cards[index].Root.gameObject.activeInHierarchy||
+                _page*PageSize+index>=Catalog.Count||_selected==index) return;
             _selected = index;
             _quantity = 1;
             _result = "";
@@ -402,6 +450,7 @@ namespace Podz
 
         void Trade()
         {
+            if(!SelectionValid)return;
             bool done;
             var message = _sell ? _shop.Sell(SelectedIndex, _quantity, out done) :
                 _shop.Buy(SelectedIndex, _quantity, out done);
@@ -480,11 +529,11 @@ namespace Podz
             if (_tradeCoin.enabled) Prim.SetOverlayColor(_tradeCoin, _confirm.Interactable ? Color.white : Quiet);
 
             if (Time.unscaledTime >= _resultUntil) _result = "";
-            var current = Catalog[SelectedIndex];
-            string status = current.Details;
-            if (max == 0)
+            var current = SelectionValid?Catalog[SelectedIndex]:null;
+            string status = current?.Details??"Товар недоступен";
+            if (current!=null&&max == 0)
                 status = _sell ? _shop.SellBlocker(SelectedIndex, _quantity) : _shop.BuyBlocker(SelectedIndex, _quantity);
-            else if (current.Elixir || current.Goods?.Length == 1)
+            else if (current!=null&&(current.Elixir || current.Goods?.Length == 1))
                 status += $"   ·   В наличии {TavernMerchantShop.Stock(current)}   ·   Цена за штуку {selectedPrice} мон.";
             _status.color = _result.Length > 0 ? _resultColor : max == 0 ? new Color(1f, .68f, .52f) : Quiet;
             SetText(_status, _result.Length > 0 ? _result : status, .040f, 1.57f);
@@ -499,9 +548,10 @@ namespace Podz
         void Paint(Pressable button, Color color)
         {
             button.SetBaseColor(color);
-            bool hover = _xr ? button == _leftHover || button == _rightHover : button == _hovered;
+            bool ray=_xr?button==_leftHover||button==_rightHover:button==_hovered;
+            bool focus=_xr&&_navigation.UsingStick&&_navigation.Focus>=0&&_navigation.Focus<_buttons.Count&&_buttons[_navigation.Focus]==button;
             Prim.SetOverlayColor(button.GetComponent<Renderer>(), !button.Interactable ?
-                Color.Lerp(Deep, color, .33f) : hover ? Color.Lerp(color, Brass, .22f) : color);
+                Color.Lerp(Deep,color,.33f) : focus?Color.Lerp(color,Mint,.64f):ray?Color.Lerp(color,Brass,.53f):color);
             button.Label.color = button.Interactable ? Cream : Quiet;
         }
 

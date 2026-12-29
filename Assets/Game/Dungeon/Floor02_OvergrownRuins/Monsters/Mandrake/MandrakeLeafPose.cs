@@ -116,7 +116,7 @@ namespace Podz
                     _normals[i][v] = rotation * _restNormals[i][v];
                 }
                 _posed[i].vertices = _vertices[i]; _posed[i].normals = _normals[i]; _posed[i].RecalculateBounds();
-                LeafMeshes[i].sharedMesh = _posed[i]; // same MeshRenderer; never modify the saved source asset
+                if (LeafMeshes[i].sharedMesh != _posed[i]) LeafMeshes[i].sharedMesh = _posed[i]; // same MeshRenderer; never modify the saved source asset
             }
         }
         void Restore()

@@ -66,7 +66,7 @@ namespace Podz
         static void Play(AudioSource source)
         {
             source.Play();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
             var clip = source.clip;
             Debug.Log($"[UpperCaveWater] installed at {source.transform.position:F2} ({clip.channels}ch, {clip.frequency}Hz).", source.gameObject);
 #endif

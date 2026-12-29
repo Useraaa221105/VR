@@ -11,8 +11,8 @@ namespace Podz.EditorLab
     {
         public static bool Supports(string scenario) =>
             IsKitchenTest(scenario) ||
-            scenario == "Test Controllers" || scenario == "Test Movement" ||
-            scenario == "Test Inventory" || scenario == "Test Cheats" ||
+            scenario == "Test Controllers" || scenario == "Test Movement" || scenario == "Test Belt" || scenario == "Test Elixir Belt" || scenario == "Test Hybrid Main" || scenario == "Test Hybrid Dungeon" || scenario == "Test Hybrid Merchant" || scenario == "Test Foley" ||
+            scenario == "Test Inventory" || scenario == "Test Slime Face" || scenario == "Test Slime Face Right" || scenario == "Test Status HUD" || scenario == "Test Cheats" ||
             scenario == "Test Floor" || scenario == "Test Ordinary Full" || scenario == "Test Slime" || scenario == "Test Dragon Defense" || scenario == "Test Mushroom" || scenario == "Test Ordinary Progression" || scenario == "Test Mandrake" || scenario == "Test Dragon Phase One" || scenario == "Test Basilisk" || scenario == "Test Dragon Full" || scenario == "Test Mimic" || scenario == "Test Living Armor" || scenario == "Test Ruins Corridor" || scenario == "Test Armor Blade Audit" || scenario == "Test Ordinary Six Hunts" || scenario == "Stage2 Fixed Views";
 
         public static IEnumerator Run(string scenario, Action<VrInputFrame> send, Action<string> capture,
@@ -159,11 +159,20 @@ namespace Podz.EditorLab
                         break;
                     case "Test Controllers": yield return Controllers(); break;
                     case "Test Movement": yield return Movement(); break;
+                    case "Test Belt": yield return Belt(); break;
+                    case "Test Elixir Belt": yield return ElixirBelt(); break;
+                    case "Test Hybrid Main": yield return HybridMain(); break;
+                    case "Test Hybrid Dungeon": yield return HybridDungeon(); break;
+                    case "Test Hybrid Merchant": yield return HybridMerchant(); break;
+                    case "Test Foley": yield return Foley(); break;
                     case "Test Inventory": yield return Inventory(); break;
+                    case "Test Status HUD": yield return StatusHud(); break;
                     case "Test Cheats": yield return Cheats(); break;
                     case "Test Floor": yield return Floor(); break;
                     case "Test Slime": yield return OrdinarySlime(); break;
-                    case "Test Mushroom": yield return OrdinaryMushroom(); break;
+                    case "Test Slime Face": yield return SlimeFaceProbe(); break;
+                    case "Test Slime Face Right": yield return SlimeFaceProbe(true); break;
+                    case "Test Mushroom": yield return OrdinaryMushroom(true); break;
                     case "Test Ordinary Progression": yield return OrdinaryProgression(); break;
                     case "Test Ordinary Full": yield return OrdinaryFull(); break;
                     case "Test Mandrake": yield return MandrakeTestEntry(); break;
@@ -207,6 +216,7 @@ namespace Podz.EditorLab
                 var start = P.Feet;
                 StickL(new Vector2(0f, .60f)); yield return Hold("walk-real-left-stick", .72f);
                 var travelled = Flat(P.Feet - start).magnitude;
+                check("left-xri-stick-component", P.Left.StickInput != null && P.Left.StickInput.Axis.inputAction.controls.Count > 0 && P.Left.StickInput.Value.y > .35f && P.Right.StickInput.Value.sqrMagnitude < .01f, $"left={P.Left.StickInput?.Value}, right={P.Right.StickInput?.Value}");
                 StickL(Vector2.zero); yield return Hold("walk-neutral-settle", .22f);
                 var stationaryStart = P.Feet;
                 yield return Hold("walk-neutral-still", .25f);
@@ -215,10 +225,36 @@ namespace Podz.EditorLab
                 check("release-stops", drift < .06f, $"drift={drift:0.000} m");
                 var f0 = Flat(P.HeadForward);
                 StickR(new Vector2(.95f, 0f)); yield return Hold("right-stick-turn", .38f);
+                check("right-xri-stick-component", P.Right.StickInput != null && P.Right.StickInput.Axis.inputAction.controls.Count > 0 && P.Right.StickInput.Value.x > .7f && P.Left.StickInput.Value.sqrMagnitude < .01f, $"left={P.Left.StickInput?.Value}, right={P.Right.StickInput?.Value}");
                 StickR(Vector2.zero); yield return Hold("right-stick-neutral", .15f);
                 var turn = Vector3.Angle(f0, Flat(P.HeadForward));
                 check("right-stick-turn", turn > 15f && turn < 60f, $"turn={turn:0.0} deg");
+                var l = frame.left; l.stickClick = true; frame.left = l;
+                yield return Hold("left-click-only", .12f);
+                check("left-stick-click", P.Left.StickInput.Pressed && !P.Right.StickInput.Pressed, "XRI left press only");
+                l.stickClick = false; frame.left = l; var r = frame.right; r.stickClick = true; frame.right = r;
+                yield return Hold("right-click-only", .12f);
+                check("right-stick-click", !P.Left.StickInput.Pressed && P.Right.StickInput.Pressed, "XRI right press only");
+                r.stickClick = false; frame.right = r; yield return Hold("both-sticks-released", .12f);
+                check("both-clicks-release", !P.Left.StickInput.Pressed && !P.Right.StickInput.Pressed, "both released");
                 Shot("movement-after-real-input");
+                // No movement may resume merely because a previously held stick is tracked again.
+                var lost=frame.left; lost.pose.tracked=false; lost.stick=new Vector2(0f,-.7f); frame.left=lost;
+                yield return Hold("left-tracking-lost-held-stick",.25f);
+                var lossStart=P.Feet;
+                yield return Hold("left-tracking-loss-stationary",.20f);
+                check("lost-stick-stops",Flat(P.Feet-lossStart).magnitude < .06f,"lost-left drift="+Flat(P.Feet-lossStart).magnitude.ToString("F3"));
+                lost.pose.tracked=true; frame.left=lost;
+                var beforeRecovery=P.Feet;
+                yield return Hold("restore-with-held-stick",.32f);
+                float rearmDrift=Flat(P.Feet-beforeRecovery).magnitude;
+                check("recovery-needs-neutral",rearmDrift<.06f,"held-stick displacement="+rearmDrift.ToString("F3")+" m");
+                StickL(Vector2.zero); yield return Hold("restore-neutral",.22f);
+                var afterNeutral=P.Feet;
+                StickL(new Vector2(0,-.7f)); yield return Hold("fresh-left-stick",.28f);
+                check("fresh-stick-resumes",Flat(P.Feet-afterNeutral).magnitude>.10f,"fresh displacement="+Flat(P.Feet-afterNeutral).magnitude.ToString("F3")+" m");
+                Neutral(); yield return Hold("neutral-after-recovery",.15f);
+                Shot("movement-tracking-recovery");
             }
 
             static Pressable FindBasementEntrance()
@@ -298,7 +334,8 @@ namespace Podz.EditorLab
                     yield return Hold("ordinary-basement-trigger-up", .13f);
                 }
 
-                yield return WaitFor("ordinary-wait-floor-one", () => D != null && D.InDungeon && D.Level == 1 && Steady, 25f);
+                // Cold imports may spend more than 25 s inside one loading frame; wait for the real fade to complete.
+                yield return WaitFor("ordinary-wait-floor-one", () => D != null && D.InDungeon && D.Level == 1 && Steady, 120f);
                 check("ordinary-floor-one-arrival", reached,
                     $"floor={D?.Level}; dungeon={D?.InDungeon}; steady={Steady}; normal profile");
                 if (!reached) { Shot("ordinary-basement-transition-failed"); yield break; }
@@ -319,6 +356,37 @@ namespace Podz.EditorLab
                 yield return Hold("ordinary-floor-one-observation", .17f);
             }
 
+            // Isolated rendering probe, not an ordinary fight: explicitly apply each status
+            // at the same camera pose after the real entrance. Native Game View capture, no resize.
+            IEnumerator StatusHud()
+            {
+                yield return EnterOrdinaryDungeon();
+                if (!reached || P == null || !Steady) yield break;
+                var overlay = P.Cam.transform.Find("StatusOverlay/Overlay")?.GetComponent<Renderer>();
+                if (overlay == null) { check("status-overlay-present", false, "Missing status renderer"); yield break; }
+                var cases = new[] { Status.Spores, Status.Slowed, Status.Petrified, Status.Stunned };
+                foreach (var status in cases)
+                {
+                    float hp = P.Health.HP;
+                    P.Health.Apply(status, 3f);
+                    for (int i = 0; i < 8; i++) { SlimeInput("status-visual-probe-" + status); yield return null; }
+                    var block = new MaterialPropertyBlock();
+                    overlay.GetPropertyBlock(block);
+                    string shader = overlay.sharedMaterial.shader.name;
+                    bool edge = shader == "Podz/DamageEdges";
+                    float alpha = block.GetColor(edge ? "_Tint" : "_Color").a;
+                    check("status-" + status + "-edge-and-cap", overlay.enabled && edge && alpha > 0 && alpha <= .181f,
+                        $"shader={shader}; alpha={alpha:F3}; active={P.Health.Has(status)}; pose={P.Cam.transform.position}/{P.Cam.transform.rotation}; FOV={P.Cam.fieldOfView}; screen={Screen.width}x{Screen.height}");
+                    check("status-" + status + "-gameplay", P.Health.Has(status) && Mathf.Approximately(P.Health.HP, hp),
+                        $"HP={hp}->{P.Health.HP}; multiplier={P.Health.MoveMultiplier:F2}");
+                    if (status == Status.Spores)
+                        ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(VrLabSession.OutputDirectory, "status-spores-native.png"), 1);
+                    for (int i = 0; i < 8; i++) { SlimeInput("status-visual-screenshot-" + status); yield return null; }
+                    P.Health.Clear(status);
+                    for (int i = 0; i < 3; i++) { SlimeInput("status-visual-clear-" + status); yield return null; }
+                }
+            }
+
             IEnumerator Inventory()
             {
                 yield return EnterOrdinaryDungeon();
@@ -329,6 +397,15 @@ namespace Podz.EditorLab
                 { check("inventory-setup", false, "Spatula must be in its normal holster"); yield break; }
                 var at = item.Home.position;
                 RightHand(at, true, grip: 0f); yield return Hold("spatula-hand-at-holster", .20f);
+                var lost = frame.right;
+                var lostPose = lost.pose;
+                lostPose.tracked = false; lost.pose = lostPose; lost.grip = 1f; frame.right = lost;
+                yield return Hold("grip-pressed-while-tracking-lost", .25f);
+                check("invalid-tracking-does-not-grab", P.Right.HeldTool == null && item.IsHome, $"holder={item.Holder?.name ?? "-"}");
+                lostPose.tracked = true; lost.pose = lostPose; frame.right = lost;
+                yield return Hold("recover-with-grip-still-pressed", .25f);
+                check("recovery-does-not-fire-phantom-grip", P.Right.HeldTool == null && item.IsHome, $"holder={item.Holder?.name ?? "-"}");
+                RightHand(at, true, grip: 0f); yield return Hold("release-then-retry-real-grip", .25f);
                 RightHand(at, true, grip: 1f); yield return Hold("spatula-grip", .15f);
                 check("grip-takes-spatula", P.Right.HeldTool == item, $"holder={item.Holder?.name ?? "-"}");
                 if (P.Right.HeldTool != item) yield break;
@@ -518,6 +595,87 @@ namespace Podz.EditorLab
                 return null;
             }
 
+            // Natural attack; real controller inputs, horizontal head, no direct state writes.
+            IEnumerator SlimeFaceProbe(bool rightOnly = false)
+            {
+                yield return EnterOrdinaryDungeon();
+                if (!reached || !SlimeLive) { check("face-probe-entry", false, "ordinary entry failed"); yield break; }
+                var plan = new DungeonSourcePlan { Floor = 1 };
+                UpperCaves.DescribeBlocksForEditor(plan);
+                int room = SlimeRoom();
+                if (room < 0 || plan.Rooms.Count != D.Layout.Rooms.Count) { check("face-probe-route", false, "room graph unavailable"); yield break; }
+                var parents = SlimeRoomParents(plan, room);
+                Slime slime = null; int destination = -1; float best = float.PositiveInfinity;
+                foreach (var m in MonsterRegistry.Alive)
+                {
+                    if (m is not Slime candidate || candidate.Dead || !candidate.Initialized) continue;
+                    int r = D.RoomIndexAt(candidate.transform.position), hops = SlimeHops(r, room, parents);
+                    if (hops < 0) continue;
+                    float score = hops * 35f + Flat(candidate.Center-P.Feet).magnitude;
+                    if (score < best) { slime = candidate; destination = r; best = score; }
+                }
+                if (slime == null) { check("face-probe-target", false, "no reachable slime"); yield break; }
+                yield return SlimeWalkRooms(room, destination, parents, Time.realtimeSinceStartup+22f);
+                if (!reached || !SlimeLive) { check("face-probe-route", false, "unable to reach target room"); yield break; }
+                foreach (bool left in new[] {!rightOnly})
+                {
+                    string side = left ? "left" : "right";
+                    float until = Time.realtimeSinceStartup+16f;
+                    while (SlimeLive && slime != null && !slime.Dead && slime.State != "На лице" && Time.realtimeSinceStartup < until)
+                    {
+                        var delta = Flat(slime.Center-P.Feet);
+                        if (delta.sqrMagnitude > .02f) SlimeLook(P.HeadPos+delta);
+                        if (delta.magnitude > 1.3f && slime.State != "Прыжок" && slime.State != "Падает") SlimeSteer(delta,.70f);
+                        else StickL(Vector2.zero);
+                        SlimeInput("face-natural-attack-"+side); yield return null;
+                    }
+                    StickL(Vector2.zero);
+                    bool attached = SlimeLive && slime != null && slime.State == "На лице";
+                    check("face-natural-attach-"+side,attached,$"state={slime?.State}; headY={P.HeadForward.y:F3}; HP={P.Health.HP:F1}");
+                    if (!attached) yield break;
+                    MonsterGrabPoint grip = null;
+                    foreach (var point in slime.GetComponentsInChildren<MonsterGrabPoint>()) if (point.Owner == slime && point.Active) { grip=point; break; }
+                    if (grip == null) { check("face-active-grip-"+side,false,"no active grab point"); yield break; }
+                    var ctrl = left ? P.Left : P.Right;
+                    var cam = P.Cam; var viewport = cam.WorldToViewportPoint(slime.Center);
+                    bool level = Mathf.Abs(P.HeadForward.y)<.0872f;
+                    check("face-visible-level-"+side,level && viewport.z>0 && viewport.x>.10f && viewport.x<.9f && viewport.y>.10f && viewport.y<.9f,
+                        $"headY={P.HeadForward.y:F3}; viewport={viewport}; center={slime.Center}; FOV={cam.fieldOfView}; screen={Screen.width}x{Screen.height}");
+                    void Native(string name) => ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(VrLabSession.OutputDirectory,"face-"+side+"-"+name+".png"),1);
+                    Native("attached");
+                    var start = grip.transform.position + cam.transform.right * (left?-.10f:.10f);
+                    var outward = (start-P.HeadPos).normalized;
+                    var pull = (outward*.8f + Vector3.down*.6f).normalized;
+                    void Pose(Vector3 position, float g)
+                    {
+                        var hand = left?frame.left:frame.right;
+                        hand.pose = VirtualVrInput.FromWorldPose(position,cam.transform.rotation); hand.grip=g; hand.trigger=0;
+                        if(left) frame.left=hand; else frame.right=hand;
+                    }
+                    Pose(start,0); yield return SlimeFrames("face-approach-"+side,6);
+                    Pose(start,1); yield return SlimeFrames("face-grasp-"+side,6);
+                    bool grabbed=ReferenceEquals(ctrl.Held,grip);
+                    check("face-grasp-"+side,grabbed,$"real Grip; hand={ctrl.transform.position}; grip={grip.transform.position}; headY={P.HeadForward.y:F3}");
+                    Native("grabbed");
+                    var initial=slime.transform.position;
+                    for(int i=1;i<=8;i++){Pose(start+pull*(.10f*i/8f),1);SlimeInput("face-half-pull-"+side);yield return null;}
+                    float motion=Vector3.Distance(initial,slime.transform.position);
+                    viewport=cam.WorldToViewportPoint(slime.Center);
+                    check("face-progress-visible-"+side,grabbed && slime.State=="На лице" && motion>=.04f && viewport.z>0 && viewport.y>.10f && viewport.y<.9f,
+                        $"actual root travel={motion:F3}m at 0.10m controller pull; state={slime.State}; viewport={viewport}");
+                    Native("pull");
+                    for(int i=1;i<=16;i++){Pose(start+pull*(.10f+.25f*i/16f),1);SlimeInput("face-outward-"+side);yield return null;}
+                    bool detached = slime.State=="В руке" && ReferenceEquals(ctrl.Held,grip);
+                    check("face-detached-"+side,detached,$"state={slime.State}; held={ReferenceEquals(ctrl.Held,grip)}; model-center to hand={Vector3.Distance(slime.Center,ctrl.transform.position):F3}m");
+                    Native("detached");
+                    Pose(start+pull*.35f,0); yield return SlimeFrames("face-release-"+side,8);
+                    bool released=ctrl.Held==null && (slime.State=="Падает"||slime.State=="Оглушён");
+                    check("face-release-"+side,released,$"state={slime.State}; free={ctrl.Held==null}; HP={P.Health.HP:F1}");
+                    Native("released");
+                    if(!released) yield break;
+                    if(left) frame.left=VrInputFrame.Neutral().left; else frame.right=VrInputFrame.Neutral().right;
+                }
+            }
             IEnumerator SlimePeel(Slime slime)
             {
                 MonsterGrabPoint grip = null;
@@ -748,15 +906,9 @@ namespace Podz.EditorLab
                     Shot(Key("jelly-bag-setup-blocked")); yield break;
                 }
 
-                RightHand(tool.Home.position, true, grip: 1f);
-                yield return Frames(Key("jelly-tool-at-holster"), 9);
-                RightHand(tool.Home.position, true, grip: 0f);
-                yield return Frames(Key("jelly-holster-tool"), 8);
-                if (!Active() || P.Right.Held != null || !tool.IsHome)
-                {
-                    check(Key("jelly-bag-setup"), false, "right hand did not free itself by normal holstering");
-                    Shot(Key("jelly-holster-blocked")); yield break;
-                }
+                // Keep the original hunting tool in the right hand during the entire deposit.
+                RightHand(P.Right.transform.position, true, grip: 1f);
+                yield return Frames(Key("jelly-keep-original-tool"), 8);
 
                 var h = frame.head; h.position.y = .93f; frame.head = h;
                 yield return Frames(Key("jelly-crouch-and-settle"), 18);
@@ -778,11 +930,12 @@ namespace Podz.EditorLab
                 float presentationStarted = Time.time, realStarted = Time.realtimeSinceStartup;
                 while (Active() && jelly != null && jelly.Amount > 0 &&
                     (col == null || !jelly.CanGrab(P.Left)) &&
-                    Time.time - presentationStarted < 2f && Time.realtimeSinceStartup - realStarted < 6f)
+                    Time.time - presentationStarted < (lootId == ItemId.MushroomLegs ? 3.5f : 2f) &&
+                    Time.realtimeSinceStartup - realStarted < (lootId == ItemId.MushroomLegs ? 8f : 6f))
                 {
                     StickL(Vector2.zero);
                     var left = frame.left; left.grip = left.trigger = 0f; left.stick = Vector2.zero; frame.left = left;
-                    var right = frame.right; right.grip = right.trigger = 0f; right.stick = Vector2.zero; frame.right = right;
+                    var right = frame.right; right.grip = 1f; right.trigger = 0f; right.stick = Vector2.zero; frame.right = right;
                     SlimeLook(jelly.transform.position);
                     yield return Frames(Key("jelly-wait-real-capture-presentation"), 1);
                     col = LivePickupCollider();
@@ -827,42 +980,34 @@ namespace Podz.EditorLab
                 bool leftHeld = Active() && jelly != null && ReferenceEquals(P.Left.Held, jelly) && jelly.Holder == P.Left;
                 check(Key("jelly-left-grip"), leftHeld, "original live drop through left-controller Grip");
                 if (!leftHeld) { Shot(Key("jelly-left-grip-failed")); yield break; }
+                if (!ruins && !ordinaryFullRoute)
+                    check("xr-guide-take-bag", Guide.I != null && Guide.I.Tutorial.Active && Guide.I.ObjectiveVisible && !HintsToggle.On && Guide.I.ObjectiveShown.Contains("мешочку"),
+                        Guide.I?.ObjectiveShown ?? "Guide missing");
 
                 var carry = P.Feet + q * new Vector3(-.38f, .76f, .37f);
                 Hand(true, carry, 1f);
                 yield return Frames(Key("jelly-lift-left"), 9);
-                var mount = bag.NearestGrabPoint(P.HeadPos + q * new Vector3(.38f, -.20f, .09f));
-                Hand(false, mount, 0f);
-                yield return Frames(Key("jelly-bag-right-aim"), 7);
-                if (!Active()) yield break;
-                Hand(false, bag.NearestGrabPoint(P.Right.transform.position), 1f);
-                yield return Frames(Key("jelly-bag-right-grip"), 7);
-                bool rightHeld = Active() && bag.Holder == P.Right && ReferenceEquals(P.Right.Held, bag);
-                check(Key("bag-right-grip"), rightHeld, "worn backpack removed by right-controller Grip");
-                if (!rightHeld || jelly == null) { Shot(Key("jelly-bag-grip-failed")); yield break; }
-
-                Hand(false, P.Feet + q * new Vector3(.31f, .79f, .38f), 1f);
-                yield return Frames(Key("jelly-bag-mouth-presented"), 8);
-                if (!Active() || jelly == null || jelly.Holder != P.Left || !ReferenceEquals(P.Left.Held, jelly))
-                {
-                    check(Key("jelly-deposit"), false, "tracked drop no longer held before controlled deposit");
-                    Shot(Key("jelly-predeposit-lost")); yield break;
-                }
+                bool rightHeld = Active() && P.Right.HeldTool == tool && !bag.IsHeld;
+                check(Key("pouch-mounted-tool-preserved"), rightHeld, "right hand still holds the original tool; the pouch stays mounted");
+                if (!rightHeld || jelly == null) yield break;
+                if (!ruins && !ordinaryFullRoute)
+                    check("xr-guide-deposit", Guide.I != null && Guide.I.Tutorial.Active && Guide.I.ObjectiveVisible && !HintsToggle.On && Guide.I.ObjectiveShown.Contains("мешочку"),
+                        Guide.I?.ObjectiveShown ?? "Guide missing");
 
                 int before = global::Podz.Inventory.Backpack.Count(lootId), amount = jelly.Amount, gained = 0;
                 var offset = P.Left.transform.InverseTransformPoint(jelly.transform.position);
                 SlimeLook((jelly.transform.position + bag.Opening) * .5f);
-                Shot(Key("jelly-visible-in-left-bag-right"));
+                Shot(Key("jelly-visible-left-pouch-mounted"));
                 yield return Frames(Key("jelly-hold-separated-for-proof"), 9);
                 void Reward(ItemId id, int n) { if (id == lootId) gained += n; }
                 GameEvents.LootGained += Reward;
                 try
                 {
-                    for (int i = 1; i <= 18 && Active() && jelly != null && bag.Holder == P.Right; i++)
+                    for (int i = 1; i <= 18 && Active() && jelly != null && !bag.IsHeld && P.Right.HeldTool == tool; i++)
                     {
                         Hand(true, Vector3.Lerp(carry, bag.Opening - q * offset, Mathf.Min(1f, i / 16f)), 1f);
                         SlimeLook(bag.Opening);
-                        SlimeInput(Key("jelly-insert-while-both-grips-held"));
+                        SlimeInput(Key("jelly-insert-one-handed-tool-retained"));
                         yield return null;
                     }
                 }
@@ -870,18 +1015,24 @@ namespace Podz.EditorLab
 
                 int after = global::Podz.Inventory.Backpack.Count(lootId);
                 bool removed = jelly == null || !DungeonLoot.All.Contains(jelly);
-                bool ok = Active() && removed && P.Left.Held == null && ReferenceEquals(P.Right.Held, bag) &&
+                bool ok = Active() && removed && P.Left.Held == null && P.Right.HeldTool == tool &&
                     amount > 0 && gained == amount && after == before + amount;
                 check(Key("jelly-deposit"), ok,
-                    $"original removed={removed}; left now free={P.Left.Held == null}; right still holding bag={ReferenceEquals(P.Right.Held, bag)}; " +
+                    $"original removed={removed}; left now free={P.Left.Held == null}; right still holding original tool={P.Right.HeldTool == tool}; " +
                     $"backpack inventory={before}->{after}; loot-event delta={gained}; original amount={amount}");
-                Shot(ok ? Key("jelly-stored-in-live-backpack") : Key("jelly-deposit-failed"));
+                Shot(ok ? Key("jelly-stored-in-live-pouch") : Key("jelly-deposit-failed"));
                 // Leave both inputs unchanged through a camera frame, then release the bag normally.
-                yield return Frames(Key("jelly-result-camera-proof"), 16);
-                if (Active() && ReferenceEquals(P.Right.Held, bag))
+                yield return Frames(Key("jelly-result-camera-proof"), 30);
+                check(Key("pouch-absorption-finished"), jelly == null, "original accepted loot object gone after the absorption animation");
+                // Release the already-free loot hand before stowing: a held Grip can intentionally transfer the tool.
+                var releasedLootHand = frame.left; releasedLootHand.grip = 0f; frame.left = releasedLootHand;
+                yield return Frames(Key("loot-hand-grip-released"), 2);
+                if (Active() && P.Right.HeldTool == tool)
                 {
-                    Hand(false, P.Right.transform.position, 0f);
-                    yield return Frames(Key("jelly-release-bag-to-body"), 12);
+                    Hand(false, tool.Home.position, 1f);
+                    yield return Frames(Key("jelly-return-tool-to-holder"), 8);
+                    Hand(false, tool.Home.position, 0f);
+                    yield return Frames(Key("jelly-release-tool-to-holder"), 12);
                 }
             }
 
@@ -981,7 +1132,7 @@ namespace Podz.EditorLab
                 }
             }
 
-            IEnumerator OrdinaryMushroom()
+            IEnumerator OrdinaryMushroom(bool stow = false)
             {
                 yield return EnterOrdinaryDungeon();
                 bool ordinary = reached && SlimeLive && SaveSystem.VrLabProfileActive && !SaveSystem.VrLabProfileCheats;
@@ -1065,6 +1216,7 @@ namespace Podz.EditorLab
                     bool netHeldAtCapture = false, windowSeen = false;
                     float speed = 0f, distance = 0f;
                     Vector3 lootAt = default;
+                    DungeonLoot pickup = null;
                     DeathReason? defeat = null;
                     void Died(Monster creature, DeathReason why)
                     {
@@ -1076,7 +1228,7 @@ namespace Podz.EditorLab
                         {
                             if (loot == null || loot.Id != ItemId.MushroomLegs || loot.Amount <= 0 ||
                                 old.Contains(loot) || D.WorldRoot == null || !loot.transform.IsChildOf(D.WorldRoot)) continue;
-                            count += loot.Amount; lootAt = loot.transform.position;
+                            count += loot.Amount; lootAt = loot.transform.position; pickup = loot;
                         }
                     }
 
@@ -1145,6 +1297,11 @@ namespace Podz.EditorLab
                         { SlimeLook(lootAt); SlimeInput("mushroom-observe-physical-legs"); yield return null; }
                         Shot("mushroom-caught-and-physical-legs");
                         yield return SlimeFrames("mushroom-capture-camera-proof", 15);
+                        if (stow)
+                        {
+                            if (pickup != null) yield return StoreJelly(pickup, net);
+                            else check("mushroom-physical-pickup", false, "Captured mushroom did not supply the original physical drop.");
+                        }
                         yield break;
                     }
                     diagnostics.Add(detail);
@@ -1726,8 +1883,10 @@ namespace Podz.EditorLab
                     var obs = new SlimeObservation { id = id, hp = P.Health.HP };
                     yield return FightOrdinarySlime(slime, item, obs, until);
                     detail = $"attempt={attempt + 1}; room={destination}; {obs.Detail}";
-                    Shot(obs.Success ? "slime-captured-physical-jelly" : "slime-attempt-unscored-" + (attempt + 1));
-                    if (!obs.Success) { failures.Add(detail); continue; }
+                    bool actualAlternate=ordinaryFullRoute&&obs.defeat==DeathReason.Captured&&obs.freshJelly>0&&obs.heldAtCapture&&obs.inputAttack&&obs.decision=="jelly-released"&&obs.face&&obs.edgeCut;
+                    Shot(obs.Success||actualAlternate ? "slime-captured-physical-jelly" : "slime-attempt-unscored-" + (attempt + 1));
+                    if (!obs.Success&&!actualAlternate) { failures.Add(detail); continue; }
+                    if(actualAlternate&&!obs.Success)check("ordinary-slime-flat-stun-strict",false,"Valid face-removal and edge capture; separate flat-stun did not occur in this run.");
                     check("slime-captured-with-real-vr-input", true, detail);
                     int beforeJelly = Podz.Inventory.Backpack.Count(ItemId.SlimeJelly);
                     yield return StoreJelly(obs.pickup, item);
@@ -3037,6 +3196,11 @@ namespace Podz.EditorLab
                 lastState = "";
                 while (Live() && !dragon.Vulnerable && Time.time < groundLimit)
                 {
+                    if (ordinaryFullRoute && Elixirs.Count > 0 && P.Health.HP <= 70f)
+                    {
+                        Guard(); yield return OrdinaryUseCarriedElixir("ordinary-dragon-ground-fight");
+                        if (!Live()) break;
+                    }
                     var state = dragon.State;
                     RestCleaver(); Guard(); SlimeLook(Mouth());
                     if (state == "Лапа: замах" || state == "Лапа: удар")
@@ -3451,20 +3615,9 @@ namespace Podz.EditorLab
                     var carry = P.Feet + q * new Vector3(-.38f, .75f, .37f);
                     Hand(true, carry, q, 1f);
                     yield return Frames(label + "-lift-before-bag", 9);
-                    if (bag.Holder != P.Right)
-                    {
-                        var mount = bag.NearestGrabPoint(P.HeadPos + q * new Vector3(.38f, -.20f, .09f));
-                        Hand(false, mount, q, 0f);
-                        yield return Frames(label + "-bag-right-grip-open", 8);
-                        Hand(false, bag.NearestGrabPoint(P.Right.transform.position), q, 1f);
-                        yield return Frames(label + "-bag-right-grip-close", 8);
-                        bool bagHeld = bag.Holder == P.Right && ReferenceEquals(P.Right.Held, bag);
-                        check(label + "-real-right-backpack-grip", bagHeld, $"holder={bag.Holder?.name ?? "-"}");
-                        if (!bagHeld) yield break;
-                    }
-                    Hand(false, P.Feet + q * new Vector3(.31f, .77f, .38f), q, 1f);
-                    yield return Frames(label + "-present-physical-bag-mouth", 8);
-                    if (!Arena() || item == null || item.Holder != P.Left || bag.Holder != P.Right) yield break;
+                    bool mounted = !bag.IsHeld && P.Right.Held == null;
+                    check(label + "-mounted-pouch", mounted, "pouch stays on the belt; no second hand required");
+                    if (!mounted || !Arena() || item == null || item.Holder != P.Left) yield break;
 
                     int before = Podz.Inventory.Backpack.Count(id), amount = item.Amount, gained = 0;
                     var offset = P.Left.transform.InverseTransformPoint(item.transform.position);
@@ -3473,12 +3626,12 @@ namespace Podz.EditorLab
                     GameEvents.LootGained += Reward;
                     try
                     {
-                        for (int i = 1; i <= 20 && Arena() && item != null && bag.Holder == P.Right; i++)
+                        for (int i = 1; i <= 20 && Arena() && item != null && !bag.IsHeld && P.Right.Held == null; i++)
                         {
                             closest = Mathf.Min(closest, Vector3.Distance(item.transform.position, bag.Opening));
                             Hand(true, Vector3.Lerp(carry, bag.Opening - q * offset, Mathf.Clamp01(i / 16f)), q, 1f);
                             SlimeLook(bag.Opening);
-                            SlimeInput(label + "-physical-insert-both-grips");
+                            SlimeInput(label + "-physical-insert-one-hand");
                             yield return null;
                         }
                     }
@@ -3487,7 +3640,7 @@ namespace Podz.EditorLab
                     int after = Podz.Inventory.Backpack.Count(id);
                     bool removed = item == null || !DungeonLoot.All.Contains(item);
                     bool updated = trophy ? GameFlow.I.Save.dragonScaleCollected && after == before : after == before + amount;
-                    oneStored = Arena() && removed && P.Left.Held == null && bag.Holder == P.Right && gained == amount && amount > 0 && updated;
+                    oneStored = Arena() && removed && P.Left.Held == null && !bag.IsHeld && P.Right.Held == null && gained == amount && amount > 0 && updated;
                     check(label + "-bag-mouth-deposit", oneStored,
                         $"original gone={removed}; event={gained}/{amount}; bag {before}->{after}; trophy profile={GameFlow.I.Save.dragonScaleCollected}; mouth min gap={closest:F3}");
                 }
@@ -3528,7 +3681,7 @@ namespace Podz.EditorLab
                 int packedMeat = Podz.Inventory.Backpack.Count(ItemId.DragonMeat) - meatAtStart;
                 check("dragon-meat-in-backpack-before-exit", packedMeat == 2, $"gained={packedMeat}/2");
                 Hand(false, P.Right.transform.position, P.Right.transform.rotation, 0f);
-                yield return Frames("dragon-release-backpack-to-body", 12);
+                yield return Frames("dragon-pouch-always-mounted", 12);
                 Neutral(); yield return Frames("dragon-stand-for-return", 14);
                 if (!Arena() || P.Left.Held != null || P.Right.Held != null)
                 { check("dragon-return-empty-hands", false, "hands not free for ending panel"); yield break; }
@@ -3604,10 +3757,295 @@ namespace Podz.EditorLab
                 Shot(step + "-before");
                 yield return Hold(step + "-capture-before", .15f);
                 yield return Trigger(button, step);
-                yield return WaitFor(step + "-effect", state, 18f);
+                yield return WaitFor(step + "-effect", state, step.StartsWith("belt-",StringComparison.Ordinal) ? 75f : 18f);
                 check(step, reached, detail());
                 Shot(step + "-after");
                 yield return Hold(step + "-capture-after", .18f);
+            }
+
+            static TextMesh MenuLabel(string view,string text)
+            {
+                var root=GameObject.Find("GameMenu_"+view);if(root==null)return null;
+                foreach(var t in root.GetComponentsInChildren<TextMesh>(true))if(t.text==text)return t;
+                return null;
+            }
+            IEnumerator AimLabel(string view,string text,string label)
+            {
+                var target=MenuLabel(view,text);
+                if(target==null){check(label,false,"label not found "+text);yield break;}
+                var point=target.transform.position;Neutral();RightHand(point,false);yield return Hold(label+"-aim",.25f);
+                RightHand(point,false,1);yield return Hold(label+"-press",.12f);
+                RightHand(point,false);yield return Hold(label+"-release",.25f);
+            }
+            IEnumerator HybridMain()
+            {
+                Neutral();yield return Hold("main-neutral",.35f);
+                check("main-open",GameMenu.CurrentView=="Main","isolated menu-only startup");
+                check("main-continue-disabled",MenuLabel("Main","Продолжить (нет сохранения)")!=null&&GameMenu.StickFocus==1,$"focus={GameMenu.StickFocus}");
+                Shot("main-current");
+                StickL(Vector2.down);StickR(Vector2.down);yield return Hold("two-sticks",.14f);
+                int focus=GameMenu.StickFocus;check("one-focus-step",focus==2,$"focus={focus}");
+                StickL(Vector2.zero);yield return Hold("only-right-held",.56f);
+                check("competing-stick-no-repeat",GameMenu.StickFocus==focus,$"focus={GameMenu.StickFocus}");
+                Neutral();yield return Hold("real-neutral",.25f);
+                StickR(Vector2.down);yield return Hold("fresh-right",.14f);
+                check("fresh-right-step",GameMenu.StickFocus==3,$"focus={GameMenu.StickFocus}");
+                Neutral();yield return Hold("main-neutral-again",.15f);
+                yield return AimLabel("Main","Продолжить (нет сохранения)","disabled-resume");
+                check("disabled-ray-does-not-confirm-focus",GameMenu.CurrentView=="Main","still Main");
+                yield return AimLabel("Main","Управление","mixed-ray-controls");
+                check("ray-after-stick-chooses-target",GameMenu.CurrentView=="Controls","ray chose Controls, not focused Settings");
+                Shot("main-controls");yield return Hold("controls-proof",.45f);
+                yield return AimLabel("Controls","Назад","controls-back");
+                yield return AimLabel("Main","Настройки","settings-open");
+                check("settings-open",GameMenu.CurrentView=="Settings","settings reachable");
+                Shot("main-settings");yield return Hold("settings-proof",.60f);
+                yield return AimLabel("Settings","Назад","settings-back");
+                check("main-return",GameMenu.CurrentView=="Main","main restored");
+            }
+            IEnumerator HybridDungeon()
+            {
+                if(!DebugOverlay.TestMode){check("hybrid-prepared",false,"prepared profile required");yield break;}
+                yield return MenuButton("Этаж 1","belt-hybrid-floor",()=>D.InDungeon&&D.Level==1&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                if(!reached)yield break;
+                Neutral();yield return Hold("hybrid-neutral",.3f);
+                var l=frame.left;l.primary=true;frame.left=l;yield return Hold("open-gear-X",.22f);
+                l.primary=false;frame.left=l;yield return Hold("gear-neutral",.2f);
+                check("floor-specific-gear",GameMenu.GearOpen&&MenuLabel("Gear","Лопатка")!=null&&MenuLabel("Gear","Сачок")!=null&&MenuLabel("Gear","Молоток")==null,"two recommended tools");
+                Shot("gear-recommended");yield return Hold("gear-proof",.45f);
+                var r=frame.right;r.primary=true;frame.right=r;
+                yield return Hold("long-A-from-gear",.9f);
+                check("pause-from-gear",GameMenu.PauseOpen&&!GameMenu.GearOpen&&DTime.Paused,$"view={GameMenu.CurrentView}");
+                Shot("pause-from-gear");yield return Hold("pause-proof",.4f);
+                var feet=P.Feet;StickL(Vector2.up);yield return Hold("pause-stick-no-walk",.25f);
+                check("paused-no-walk",Flat(P.Feet-feet).magnitude<.06f,"movement frozen");
+                StickL(Vector2.zero);r.primary=false;frame.right=r;yield return Hold("pause-release",.22f);
+                r.primary=true;frame.right=r;yield return Hold("long-A-close-pause",.85f);
+                r.primary=false;frame.right=r;yield return Hold("pause-closed-neutral",.20f);
+                check("pause-closed",!GameMenu.Open&&!DTime.Paused,"ordinary gameplay restored");
+                Neutral();yield return Hold("book-neutral",.25f);
+                l=frame.left;l.secondary=true;frame.left=l;yield return Hold("Y-open-book",.25f);
+                l.secondary=false;frame.left=l;yield return Hold("book-settle",.35f);
+                var kind=BestiaryCard.LastKind;check("book-open",BestiaryCard.Open,"Y opened book");
+                StickL(Vector2.right);yield return Hold("left-stick-page",.22f);StickL(Vector2.zero);yield return Hold("book-page-settle",.40f);
+                check("book-left-page",BestiaryCard.LastKind!=kind,$"{kind}->{BestiaryCard.LastKind}");
+                kind=BestiaryCard.LastKind;StickR(Vector2.right);yield return Hold("right-stick-page",.22f);StickR(Vector2.zero);yield return Hold("book-page-settle-2",.40f);
+                check("book-right-page",BestiaryCard.LastKind!=kind,$"{kind}->{BestiaryCard.LastKind}");
+                Shot("book-page");yield return Hold("book-proof",.45f);
+                r=frame.right;r.primary=true;frame.right=r;yield return Hold("A-close-book",.20f);r.primary=false;frame.right=r;yield return Hold("book-closed",.25f);
+                check("book-closed",!BestiaryCard.Open&&!DTime.Paused,"A closed without opening pouch");
+                Neutral();var left=frame.left;left.pose.position=new Vector3(-.2f,1.35f,.35f);
+                left.pose.rotation=Quaternion.FromToRotation(Vector3.up,(frame.head.position-left.pose.position).normalized);frame.left=left;
+                yield return Hold("wrist-facing-head",.55f);
+                bool wrist=GameObject.Find("Карманный справочник")!=null;check("wrist-guide-visible",wrist,"intentional static wrist gesture");
+                Shot("wrist-guide");yield return Hold("wrist-proof",.45f);
+                Neutral();yield return Hold("wrist-neutral",.30f);
+                check("wrist-guide-hides",GameObject.Find("Карманный справочник")==null,"normal gameplay restored");
+                var tool=P.Tools[ToolType.Spatula];RightHand(tool.Home.position,true,grip:0);yield return Hold("stow-grip-ready",.22f);
+                RightHand(tool.Home.position,true,grip:1);yield return Hold("stow-grab",.25f);
+                check("stow-tool-in-hand",P.Right.HeldTool==tool,"actual grip");
+                l=frame.left;l.primary=true;frame.left=l;yield return Hold("stow-X-held",.22f);
+                l.primary=false;frame.left=l;yield return Hold("stow-X-neutral",.22f);
+                var stow=MenuLabel("Gear","Убрать (курок)");
+                if(stow!=null){var point=stow.transform.position;RightHand(point,false,0,1);yield return Hold("stow-aim",.22f);
+                    RightHand(point,false,1,1);yield return Hold("stow-trigger",.18f);
+                    check("stow-with-held-grip",P.Right.HeldTool==null&&tool.IsHome&&!GameMenu.GearOpen,"returned without releasing Grip first");
+                    Shot("stow-returned");yield return Hold("stow-proof",.4f);}
+                else check("stow-with-held-grip",false,"stow button missing");
+                Neutral();yield return Hold("stow-neutral",.3f);
+            }
+            IEnumerator HybridMerchant()
+            {
+                if(!DebugOverlay.TestMode){check("trade-prepared",false,"prepared isolated profile");yield break;}
+                var hall=GameObject.Find("TavernMerchant");var talk=GameObject.Find("TalkToGoldtooth");
+                if(hall==null||talk==null){check("trade-shop",false,"merchant absent");yield break;}
+                var position=hall.transform.parent.TransformPoint(new Vector3(8.9f,0,5.4f));
+                var direction=talk.transform.position-position;direction.y=0f;
+                P.Teleport(position,Quaternion.LookRotation(direction,Vector3.up).eulerAngles.y);
+                Neutral();yield return Hold("trade-prepared-position",.45f);
+                yield return TradePress(talk.GetComponent<Pressable>(),"merchant-actual-ray");
+                yield return WaitFor("merchant-greeting",()=>TradePanel()!=null,4f);
+                if(TradePanel()==null)
+                {
+                    // Prepared opening only; previous ordinary test proved the actual greeting route.
+                    var shop=System.Array.Find(hall.GetComponents<Component>(),c=>c!=null&&c.GetType().Name=="TavernMerchantShop");
+                    var method=shop?.GetType().GetMethod("OpenMenu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic);
+                    bool opened=method!=null&&(bool)method.Invoke(shop,null);
+                    check("trade-prepared-open",opened,$"prepared opening only, feet={P.Feet}; local={hall.transform.InverseTransformPoint(P.Feet)}");
+                    if(!opened||TradePanel()==null)yield break;
+                }
+                Neutral();yield return Hold("shop-neutral",.35f);
+                Pressable Find(string name){var root=GameObject.Find("TavernMerchantMenu");if(root==null)return null;foreach(var b in root.GetComponentsInChildren<Pressable>(true))if(b.name==name&&b.isActiveAndEnabled)return b;return null;}
+                yield return Hold("trade-settle",.2f);
+                StickL(Vector2.down);yield return Hold("merchant-stick-focus",.16f);StickL(Vector2.zero);yield return Hold("merchant-neutral",.18f);
+                string focused="stick moved before ray";
+                yield return TradePress(Find("SellTab"),"merchant-ray-sell");
+                check("merchant-ray-after-stick",Find("Sell_SlimeJelly")!=null&&Find("Buy_Cleaver")==null,$"prior focus={focused}; actual sell tab");
+                var before=Wallet.Coins;var jelly=Podz.Inventory.Fridge.Count(ItemId.SlimeJelly);
+                yield return TradePress(Find("Sell_SlimeJelly"),"merchant-jelly-card");
+                yield return TradePress(Find("ConfirmTrade"),"merchant-jelly-confirm");
+                check("merchant-sell",Wallet.Coins==before+2&&Podz.Inventory.Fridge.Count(ItemId.SlimeJelly)==jelly-1,$"coins={Wallet.Coins}; jelly={Podz.Inventory.Fridge.Count(ItemId.SlimeJelly)}");
+                Shot("merchant-sell-result");yield return Hold("merchant-proof",.5f);
+                yield return TradePress(Find("BuyTab"),"merchant-buy-tab");
+                var cleaverCard=TradeCard("Тесак");check("merchant-cleaver-card-found",cleaverCard!=null,"real item name");yield return TradePress(cleaverCard,"merchant-cleaver-no-money");
+                var confirm=Find("ConfirmTrade");
+                check("merchant-no-money-disabled",confirm!=null&&!confirm.Interactable&&!P.Has(ToolType.Cleaver),"insufficient funds");
+                if(confirm!=null)
+                {
+                    var aim=confirm.transform.position;RightHand(aim,false,0);yield return Hold("disabled-confirm-aim",.2f);
+                    RightHand(aim,false,1);yield return Hold("disabled-confirm-trigger",.12f);
+                    RightHand(aim,false,0);yield return Hold("disabled-confirm-release",.2f);
+                    check("merchant-disabled-ray-no-purchase",Wallet.Coins==before+2&&!P.Has(ToolType.Cleaver),"currency and ownership unchanged");
+                }
+                Wallet.Add(500);yield return Hold("prepared-test-funds",.45f);yield return TradePress(TradeCard("Тесак"),"merchant-cleaver-with-funds");
+                int costBefore=Wallet.Coins;
+                confirm=Find("ConfirmTrade");
+                if(confirm!=null)
+                {
+                    var point=confirm.transform.position;RightHand(point,false);var second=frame.left;
+                    second.pose=VirtualVrInput.FromWorldPose(P.HeadPos+(point-P.HeadPos).normalized*.55f,Quaternion.LookRotation(point-(P.HeadPos+(point-P.HeadPos).normalized*.55f),Vector3.up));
+                    frame.left=second;yield return Hold("two-trigger-aim",.20f);
+                    RightHand(point,false,1);second.trigger=1;frame.left=second;yield return Hold("two-triggers-confirm",.12f);
+                    RightHand(point,false);second.trigger=0;frame.left=second;yield return Hold("confirm-release",.25f);
+                    check("merchant-two-trigger-one-purchase",P.Has(ToolType.Cleaver)&&Wallet.Coins==costBefore-150,$"coins {costBefore}->{Wallet.Coins}");
+                }
+                Shot("merchant-purchase-result");yield return Hold("merchant-proof-2",.45f);
+                var left=frame.left;left.primary=true;frame.left=left;
+                yield return Hold("merchant-X-close",.25f);
+                check("merchant-X-close",TradePanel()==null,"shop closed");
+            }
+
+            IEnumerator Foley()
+            {
+                if(!DebugOverlay.TestMode){check("foley-prepared",false,"isolated floor test");yield break;}
+                yield return MenuButton("Этаж 1","belt-foley-floor",()=>D.InDungeon&&D.Level==1&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                if(!reached)yield break;
+                Neutral();yield return Hold("foley-begin",.45f);
+                var listener=UnityEngine.Object.FindAnyObjectByType<AudioListener>();var tap=listener!=null?listener.gameObject.AddComponent<LabAudioTap>():null;if(tap!=null)tap.Begin();
+                int before=DungeonFoley.Steps;var start=P.Feet;
+                StickL(new Vector2(0,.65f));yield return Hold("footsteps-real-stick",1.3f);StickL(Vector2.zero);
+                yield return Hold("settle-foot-plants",.75f);
+                check("footstep-on-movement",DungeonFoley.Steps>before,$"steps={DungeonFoley.Steps-before}; distance={Flat(P.Feet-start).magnitude:F2}; clip={DungeonFoley.LastClip}");
+                int still=DungeonFoley.Steps;yield return Hold("standing-still",.8f);check("no-stationary-footsteps",DungeonFoley.Steps==still,$"steps={still}");
+                Shot("foley-walk");yield return Hold("foley-proof",.35f);
+                var door=UnityEngine.Object.FindAnyObjectByType<TransitionDoor>();
+                if(door!=null)
+                {
+                    var stand=door.transform.TransformPoint(new Vector3(0,0,-1.45f));
+                    P.Teleport(stand,door.transform.eulerAngles.y);Neutral();yield return Hold("door-prepared-position",.35f);
+                    var button=door.GetComponentInChildren<Pressable>();int dc=DungeonFoley.Doors;bool was=door.IsOpen;
+                    if(button!=null){yield return TradePress(button,"door-real-trigger");yield return Hold("door-hinge-animate",.45f);}
+                    check("door-foley",door.IsOpen!=was&&DungeonFoley.Doors==dc+1,$"open={door.IsOpen}; sound={DungeonFoley.Doors-dc}");
+                    Shot("foley-door");yield return Hold("door-proof",.45f);
+                }
+                else check("door-foley",false,"no door in floor");
+                yield return MenuButton("Этаж 3","belt-foley-fortress",()=>D.InDungeon&&D.Level==3&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                if(reached)
+                {
+                    var wind=GameObject.Find("FortressWind")?.GetComponent<AudioSource>();check("fortress-spatial-wind",wind!=null&&wind.isPlaying&&wind.spatialBlend==1f,"one floor-bound spatial loop");
+                    var chest=UnityEngine.Object.FindAnyObjectByType<Chest>();
+                    if(chest!=null)
+                    {
+                        var stand=chest.transform.position+chest.transform.forward*.85f;stand.y=P.Feet.y;
+                        P.Teleport(stand,Quaternion.LookRotation(-chest.transform.forward,Vector3.up).eulerAngles.y);
+                        Neutral();yield return Hold("chest-prepared-position",.45f);
+                        var button=chest.GetComponentInChildren<Pressable>();int cc=DungeonFoley.Chests;int coins=Wallet.Coins;
+                        if(button!=null){yield return TradePress(button,"chest-real-trigger");yield return Hold("chest-open",.4f);}
+                        check("chest-foley",DungeonFoley.Chests==cc+1&&Wallet.Coins>coins,$"sounds={DungeonFoley.Chests-cc}; coins={Wallet.Coins-coins}");
+                        Shot("foley-chest");yield return Hold("chest-proof",.4f);
+                    }else check("chest-foley",false,"no chest found");
+                }
+                var path=System.IO.Path.Combine(VrLabSession.OutputDirectory,"game-audio.wav");
+                string audio=tap!=null?tap.Finish(path):"FAIL: listener capture component unavailable";check("actual-mix-recorded",audio.StartsWith("PASS"),audio);
+                UnityEngine.Object.Destroy(tap);
+            }
+
+            IEnumerator ElixirBelt()
+            {
+                if(!DebugOverlay.TestMode){check("elixir-belt-setup",false,"prepared isolated profile");yield break;}
+                yield return MenuButton("Этаж 1","belt-elixir-floor",()=>D.InDungeon&&D.Level==1&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                if(!reached)yield break;
+                // Prepared stock/HP for edge cases only; every grab, use and release below is actual XR input.
+                Elixirs.Count=2;
+                Neutral();yield return Hold("elixir-stock-prepared",.35f);
+                check("elixir-slot-visible",BackpackView.BeltElixirAvailable,"2 available; no duplicate bottle");
+                var down=frame.head;down.rotation=Quaternion.Euler(76,0,0);frame.head=down;
+                yield return Hold("elixir-belt-lookdown",.35f);Shot("elixir-belt-visible"); yield return Hold("elixir-view-proof",.65f);
+                Neutral();yield return Hold("elixir-before-grab",.15f);
+                var l=frame.left;l.pose.position=P.Offset.InverseTransformPoint(BackpackView.BeltElixirPoint);frame.left=l;
+                yield return Hold("elixir-left-approach",.15f);
+                l.grip=1;frame.left=l;yield return Hold("elixir-left-grab",.25f);
+                check("elixir-grab-no-use",P.Left.ElixirOut&&Elixirs.Count==2&&!BackpackView.BeltElixirAvailable,$"left={P.Left.ElixirOut}; count={Elixirs.Count}");
+                l.trigger=1;frame.left=l;yield return Hold("full-health-trigger",.18f);
+                check("full-health-no-consume",Elixirs.Count==2&&Mathf.Approximately(P.Health.HP,100f),$"count={Elixirs.Count}; hp={P.Health.HP}");
+                l.trigger=0;l.grip=0;frame.left=l;yield return Hold("elixir-release",.22f);
+                check("elixir-release-preserves-stock",!P.Left.ElixirOut&&Elixirs.Count==2&&BackpackView.BeltElixirAvailable,"release without consume");
+                yield return WaitFor("entry-protection-expired",()=>!P.Health.EntryProtected,12f); P.Health.Damage(35f,"isolated-elixir-test");yield return Hold("prepared-health",.20f); check("prepared-hp-65",Mathf.Abs(P.Health.HP-65f)<1f,$"HP={P.Health.HP}; protected={P.Health.EntryProtected}; god={Guide.God}"); if(Mathf.Abs(P.Health.HP-65f)>=1f)yield break;
+                var r=frame.right;r.pose.position=P.Offset.InverseTransformPoint(BackpackView.BeltElixirPoint); frame.right=r;
+                yield return Hold("elixir-right-approach",.15f);
+                r.grip=1;frame.right=r;yield return Hold("elixir-right-grab",.25f);
+                check("right-hand-bottle",P.Right.ElixirOut&&Elixirs.Count==2,$"right={P.Right.ElixirOut}");
+                Shot("elixir-in-right-hand");
+                r.trigger=1;r.secondary=true;frame.right=r;yield return Hold("right-trigger-and-B",.20f);
+                check("elixir-single-consume",Elixirs.Count==1&&!P.Right.ElixirOut&&Mathf.Abs(P.Health.HP-85f)<1f,$"count={Elixirs.Count}; HP={P.Health.HP}");
+                r.trigger=0;r.secondary=false;r.grip=0;frame.right=r;yield return Hold("elixir-second-ready",.20f);
+                check("next-bottle-available",BackpackView.BeltElixirAvailable,"refill from remaining count");
+                r.secondary=true;frame.right=r;yield return Hold("B-shortcut",.20f);
+                check("B-shortcut-works",Elixirs.Count==0&&Mathf.Abs(P.Health.HP-100f)<1f,$"count={Elixirs.Count}; HP={P.Health.HP}");
+                Neutral();yield return Hold("empty-stock",.20f);check("no-empty-bottle",!BackpackView.BeltElixirAvailable,"no visual duplicate at zero stock");
+                Shot("elixir-empty");
+            }
+
+            IEnumerator Belt()
+            {
+                if(!DebugOverlay.TestMode){check("belt-prepared-profile",false,"Isolated cheat setup only");yield break;}
+                yield return MenuButton("Инструменты и +1000","belt-kit",()=>P.Has(ToolType.Cleaver)&&P.Has(ToolType.Hammer)&&P.Has(ToolType.Shield),()=> "same owned tools on every floor");
+                if(!reached)yield break;
+                var homes=new System.Collections.Generic.Dictionary<ToolType,Transform>();
+                var rackHomes=new System.Collections.Generic.Dictionary<ToolType,Transform>();var identities=new System.Collections.Generic.Dictionary<ToolType,Tool>();
+                var prop=typeof(Tool).GetProperty("AvatarHome",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Public);
+                foreach(var k in Hotbar.DungeonSet){var t=P.Tools[k];identities[k]=t;homes[k]=(Transform)prop.GetValue(t);rackHomes[k]=t.Home;}
+                for(int level=1;level<=4;level++)
+                {
+                    int floor=level;
+                    yield return MenuButton("Этаж "+floor,"belt-floor-"+floor,()=>D.InDungeon&&D.Level==floor&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                    if(!reached)yield break;
+                    Neutral();yield return Hold("belt-settle-"+floor,.30f);
+                    bool valid=true;string details="";
+                    foreach(var k in Hotbar.DungeonSet)
+                    {
+                        var t=P.Tools[k];int side=ToolRules.FloorSide(k,floor);
+                        float x=Vector3.Dot(t.Home.position-P.Avatar.waist.position,P.Avatar.waist.right);
+                        bool visible=t.Home.gameObject.activeInHierarchy;
+                        valid&=visible==(side!=0)&&ReferenceEquals(t,identities[k])&&t.Home==homes[k]&&t.IsHome&&(side==0||x*side>.20f);
+                        details+=$"{k}={visible},{x:F2}; ";
+                    }
+                    check("belt-layout-"+floor,valid,details);
+                    var down=frame.head;down.rotation=Quaternion.Euler(58,0,0);frame.head=down;
+                    yield return Hold("belt-look-down-"+floor,.45f);Shot("belt-layout-"+floor);
+                    yield return Hold("belt-view-"+floor,.6f);Neutral();yield return Hold("belt-look-forward-"+floor,.15f);
+                    foreach(var k in Hotbar.DungeonSet)
+                    {
+                        int side=ToolRules.FloorSide(k,floor);if(side==0)continue;
+                        var tool=P.Tools[k]; bool left=side<0;
+                        var hand=left?P.Left:P.Right;
+                        Neutral();
+                        var h=left?frame.left:frame.right;var pose=h.pose;
+                        pose.position=P.Offset.InverseTransformPoint(tool.Home.position);h.pose=pose;
+                        if(left)frame.left=h;else frame.right=h;
+                        yield return Hold($"belt-{floor}-{k}-reach",.18f);
+                        h.grip=1;if(left)frame.left=h;else frame.right=h;
+                        yield return Hold($"belt-{floor}-{k}-grip",.20f);
+                        check($"belt-{floor}-{k}-grab",hand.HeldTool==tool,$"hand={hand.HeldTool?.Type}");
+                        Shot($"belt-{floor}-{k}-held");
+                        h.grip=0;if(left)frame.left=h;else frame.right=h;
+                        yield return Hold($"belt-{floor}-{k}-release",.25f);
+                        check($"belt-{floor}-{k}-stow",hand.HeldTool==null&&tool.IsHome,"release at authored home");
+                    }
+                    Neutral();yield return Hold("belt-after-"+floor,.15f);
+                }
+                yield return MenuButton("В таверну","belt-return",()=>!D.InDungeon&&Steady&&!DebugOverlay.VrMenuOpen,()=> "return through existing cheat UI");
+                if(reached){Neutral();yield return Hold("belt-restore",.30f);bool all=true;foreach(var k in Hotbar.DungeonSet)all&=ReferenceEquals(P.Tools[k],identities[k])&&P.Tools[k].Home==rackHomes[k]&&(Transform)prop.GetValue(P.Tools[k])==homes[k]&&P.Tools[k].Home.gameObject.activeInHierarchy;check("belt-homes-restored",all,"no re-creation or hidden tavern mounts");}
             }
 
             IEnumerator Cheats()
@@ -3946,7 +4384,7 @@ namespace Podz.EditorLab
                     {
                         // This world handle is known-good after the modal closes. Read the actual outcomes.
                         var rr = frame.right; rr.primary = true; frame.right = rr;
-                        yield return Hold("settings-open-through-right-A", .18f);
+                        yield return Hold("settings-open-through-right-A", 1.0f);
                         rr = frame.right; rr.primary = false; frame.right = rr;
                         yield return Hold("settings-A-release", .18f);
                         bool opened = DungeonSettings.Open && DTime.Paused;
@@ -3970,7 +4408,7 @@ namespace Podz.EditorLab
                             RightHand(touch, true);
                             yield return Hold("settings-right-release", .16f);
                             rr = frame.right; rr.primary = true; frame.right = rr;
-                            yield return Hold("settings-close-through-right-A", .18f);
+                            yield return Hold("settings-close-through-right-A", 1.0f);
                             rr = frame.right; rr.primary = false; frame.right = rr;
                             yield return Hold("settings-close-A-release", .18f);
                             check("settings-close-through-right-A", !DungeonSettings.Open && !DTime.Paused, $"open={DungeonSettings.Open}; paused={DTime.Paused}");

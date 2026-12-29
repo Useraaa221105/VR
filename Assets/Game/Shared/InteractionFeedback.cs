@@ -19,6 +19,16 @@ namespace Podz
             Pulse(pos, hand);
         }
 
+        // Hunt result feedback only goes to the controller which actually made contact.
+        // Leave the common hand/kitchen interaction feedback unchanged.
+        internal static void HuntPulse(HandController hand, bool accepted)
+        {
+            if (PlayerRig.I?.IsXR != true || hand == null || !hand.CurrentTrackingAvailable) return;
+            var device = InputDevices.GetDeviceAtXRNode(hand.Node);
+            if (device.TryGetHapticCapabilities(out var caps) && caps.supportsImpulse && caps.numChannels > 0)
+                device.SendHapticImpulse(0, accepted ? .32f : .12f, accepted ? .09f : .035f);
+        }
+
         // A repeated cut already has sound and a visible slice, so avoid spawning
         // the generic click and four spark meshes for each stroke.
         public static void Pulse(Vector3 pos, HandController hand = null)

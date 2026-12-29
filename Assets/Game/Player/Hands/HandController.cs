@@ -21,17 +21,22 @@ namespace Podz
         public bool Swinging { get; private set; }
 
         PlayerRig _rig;
+        public XRStickInput StickInput { get; private set; }
         [SerializeField] Renderer _vis;
         Vector3 _fallbackHandLocal;
         bool _fallbackOverride, _fallbackWasHidden;
         Edge _grip, _trig, _sec;
         Transform _equipmentCue;
+        float _nextActionCue;
+        string _actionCueLabel;
+        Vector3 _actionCuePoint;
         TextMesh _equipmentCueText;
         const float EquipReach = .25f;
         const float EquipSeparation = .045f;
         // ---- пункт 5: эликсир в руке (ПК: 6 в подземелье, ЛКМ — выпить; VR: B на правом контроллере) ----
         public bool ElixirOut { get; private set; }
         GameObject _elixirVis;
+        static int _lastVrElixirFrame=-1;
         static bool InDungeonNow => DungeonManager.I != null && DungeonManager.I.InDungeon;
         bool _xr;
         Vector3 _deskRest;
@@ -68,6 +73,10 @@ namespace Podz
             _rig = rig;
             IsLeft = left;
             Node = left ? XRNode.LeftHand : XRNode.RightHand;
+            StickInput = GetComponent<XRStickInput>();
+            if (StickInput == null) StickInput = gameObject.AddComponent<XRStickInput>();
+            StickInput.enabled = false;
+            StickInput.Configure(Node);
             if (_vis == null && rig.Avatar == null)
                 _vis = Prim.Cube("HandVis", transform, Vector3.zero, new Vector3(0.07f, 0.04f, 0.1f),
                                 new Color(0.95f, 0.78f, 0.62f), false).GetComponent<Renderer>();
@@ -80,6 +89,7 @@ namespace Podz
 
         public void SetMode(bool xr)
         {
+            if (_xr != xr && ElixirOut) ShowElixir(false);
             if (_xr != xr && Held is SpiceShaker) ForceRelease();
             if (_xr != xr && Held != null) KitchenBoard.ReleaseForModeChange(this);
             CancelHuntSwing();
@@ -87,6 +97,8 @@ namespace Podz
             _desktopNetCapture = null;
             _desktopNetPose = false;
             _xr = xr;
+            if (StickInput != null) StickInput.enabled = xr;
+            _syncDungeonGripAfterTrackingLoss = false;
             if (xr)
             {
                 transform.SetParent(_rig.Offset, false);
@@ -106,7 +118,9 @@ namespace Podz
         }
 
         bool _validTrackedPose, _untrackedGrip;
+        bool _syncDungeonGripAfterTrackingLoss;
         internal bool TrackingAvailable => !_xr || _validTrackedPose;
+        internal bool CurrentTrackingAvailable => !_xr || (_validTrackedPose && !_syncDungeonGripAfterTrackingLoss && XRIn.Pose(Node, out _, out _));
 
         public void UpdatePose()
         {
@@ -116,6 +130,11 @@ namespace Podz
             if (_validTrackedPose == valid) return;
 
             _validTrackedPose = valid;
+            if (!valid && InDungeonNow)
+            {
+                _syncDungeonGripAfterTrackingLoss = true;
+                if (_equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
+            }
             for (int i = 0; i < _pos.Length; i++)
             {
                 _pos[i] = transform.position;
@@ -226,14 +245,42 @@ namespace Podz
                 if (grip && !_untrackedGrip)
                     VrMotionDiagnostics.Item(_rig, "grip-denied", this, Held, reason: "tracking-invalid");
                 _untrackedGrip = grip;
+                if(InDungeonNow&&ElixirOut)ShowElixir(false);
+                if (InDungeonNow)
+                {
+                    _syncDungeonGripAfterTrackingLoss = true;
+                    if (_equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
+                }
                 return;
             }
             _untrackedGrip = false;
+            bool recovering = InDungeonNow && _syncDungeonGripAfterTrackingLoss;
+            _syncDungeonGripAfterTrackingLoss = false;
             _grip.Update(grip);
             _trig.Update(XRIn.Trigger(Node) > 0.6f);
+            if (recovering)
+            {
+                // Synchronize the physical buttons without replaying a press made while tracking was invalid.
+                if (!IsLeft) _sec.Update(XRIn.Secondary(Node));
+                if (!_rig.Health.IsDead && DragonAdventure.I?.DeathOpen != true)
+                {
+                    if (!grip && Held != null) Release(Vector3.zero);
+                    UpdateEquipmentCue();
+                }
+                return;
+            }
             if (_rig.Health.IsDead || DragonAdventure.I?.DeathOpen == true)
             {
                 if (_trig.Down) DragonAdventure.I?.ChooseDeathAction(IsLeft);
+                return;
+            }
+            if (GameMenu.Blocking || BackpackView.Open)
+            {
+                if (_grip.Up && Held != null) ReleaseFromGrip(XRIn.Grip(OtherHand.Node) > .6f);
+                if (_grip.Up && ElixirOut) ShowElixir(false);
+                if (!IsLeft) _sec.Update(XRIn.Secondary(Node));
+                if (_equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
+                GameMenu.HandleHand(this,_grip.Down,_trig.Down);
                 return;
             }
             if (_grip.Down)
@@ -243,8 +290,13 @@ namespace Podz
             }
             if (_grip.Up && Held != null)
                 ReleaseFromGrip(XRIn.Grip(OtherHand.Node) > .6f);
+            if(_grip.Up&&ElixirOut)ShowElixir(false);
             UpdateEquipmentCue();
-            if (_trig.Down && !TryPressNear()) VrRig.PressHovered(this);
+            if (_trig.Down)
+            {
+                if(ElixirOut){if(!DTime.Paused&&!HudPanel.ModalOpen)VrDrinkElixir();}
+                else if(!TavernMerchantMenu.HandleStickTrigger(this) && !TryPressNear()) VrRig.PressHovered(this);
+            }
             if (!IsLeft)
             {
                 _sec.Update(XRIn.Secondary(Node));
@@ -256,7 +308,11 @@ namespace Podz
         public bool VrDrinkElixir()
         {
             if (!InDungeonNow) { Hints.Show("Эликсиры пьют в подземелье", HintPri.Error); return false; }
-            return Elixirs.Drink(_rig.Health);
+            if(_lastVrElixirFrame==Time.frameCount)return false;
+            _lastVrElixirFrame=Time.frameCount;
+            bool ok=Elixirs.Drink(_rig.Health);
+            if(ok){if(_rig.Left.ElixirOut)_rig.Left.ShowElixir(false);if(_rig.Right.ElixirOut)_rig.Right.ShowElixir(false);}
+            return ok;
         }
 
         void ShowElixir(bool on)
@@ -266,7 +322,7 @@ namespace Podz
                 _elixirVis = new GameObject("ElixirInHand");
                 _elixirVis.transform.SetParent(transform, false);
                 _elixirVis.transform.localPosition = new Vector3(-0.02f, 0.03f, 0.05f);
-                ElixirPickup.BuildBottle(_elixirVis.transform, 0.7f);
+                ElixirPickup.BuildCarriedBottle(_elixirVis.transform, 0.7f);
             }
             if (_elixirVis != null) _elixirVis.SetActive(on);
             ElixirOut = on;
@@ -301,6 +357,7 @@ namespace Podz
             // stays free in Held until ownership actually changes.
             if (cleaver == null || cleaver.Type != ToolType.Cleaver || cleaver.Holder != OtherHand ||
                 !TrackingAvailable || !OtherHand.TrackingAvailable || Held != null || ElixirOut) return false;
+            if (InDungeonNow && (!CurrentTrackingAvailable || !OtherHand.CurrentTrackingAvailable)) return false;
             var handle = cleaver.transform.TransformPoint(new Vector3(0, 0, -.035f));
             return Vector3.Distance(transform.position, handle) < .16f &&
                    RuinsContactAllowed(handle, cleaver.transform) && OtherHand.RuinsContactAllowed(handle, cleaver.transform);
@@ -368,7 +425,7 @@ namespace Podz
             float rackDistance = float.PositiveInfinity;
             foreach (var tool in _rig.Tools.Values)
             {
-                if (!tool.IsHome || !tool.CanGrab(this)) continue;
+                if (!tool.IsHome || !tool.Home.gameObject.activeInHierarchy || !tool.CanGrab(this)) continue;
                 if (!tool.IsOnKitchenRack)
                 {
                     Consider(tool, tool.Home.position, EquipReach);
@@ -421,19 +478,32 @@ namespace Podz
             }
             else if (Held == null && !ElixirOut && !CanSupport(OtherHand.HeldTool))
             {
-                var equipment = NearbyEquipment(out target, out _);
-                if (equipment is Tool tool)
+                var equipment = NearbyEquipment(out target, out var ambiguous);
+                if(CanReachBeltElixir(equipment,target))
+                { target=BackpackView.BeltElixirPoint;label="Хват: зелье, курок: выпить"; }
+                else if (InDungeonNow && ambiguous)
+                {
+                    target = transform.position + Vector3.up * .06f;
+                    label = "Выбери одно крепление";
+                }
+                else if (equipment is Tool tool)
                 {
                     onRack = tool.IsOnKitchenRack;
-                    label = "Взять: " + Tools.Name(tool.Type);
+                    label = (InDungeonNow ? "Хват: " : "Взять: ") + Tools.Name(tool.Type);
                 }
                 else if (equipment is BackpackView)
                 {
                     target = transform.position + Vector3.up * .025f;
-                    label = "Хват: рюкзак";
+                    label = "Хват: мешочек";
                 }
             }
 
+            if(label==null&&InDungeonNow&&!HudPanel.ModalOpen&&!DTime.Paused)
+            {
+                if(Time.unscaledTime>=_nextActionCue){_nextActionCue=Time.unscaledTime+.12f;FindActionCue();}
+                if(_actionCueLabel!=null&&Vector3.Distance(transform.position,_actionCuePoint)<.18f)
+                {label=_actionCueLabel;target=_actionCuePoint;}
+            }
             if (label == null)
             {
                 if (_equipmentCue != null) _equipmentCue.gameObject.SetActive(false);
@@ -473,6 +543,14 @@ namespace Podz
                 caption.localPosition = Vector3.up * .06f;
                 Prim.FaceTo(caption, _rig.HeadPos);
             }
+        }
+
+        bool CanReachBeltElixir(IGrabbable equipment,Vector3 equipmentPoint)
+        {
+            if(!InDungeonNow || Held!=null || ElixirOut || OtherHand.ElixirOut || !TrackingAvailable || !BackpackView.BeltElixirAvailable || Elixirs.Count<=0)return false;
+            var point=BackpackView.BeltElixirPoint;float distance=Vector3.Distance(transform.position,point);
+            if(distance>.16f || equipment!=null&&Vector3.Distance(transform.position,equipmentPoint)+.02f<distance)return false;
+            return FloorOneReach.SegmentClear(RuinsHandPresentation.World,transform.position,point,BackpackView.I.transform);
         }
 
         void TryGrabNear()
@@ -521,6 +599,12 @@ namespace Podz
             }
 
             var equipment = NearbyEquipment(out var equipmentPoint, out var ambiguous);
+            if(CanReachBeltElixir(equipment,equipmentPoint))
+            {
+                ShowElixir(true);InteractionFeedback.Emit(BackpackView.BeltElixirPoint,this,true);
+                Hints.Show("Зелье в руке. Курок: выпить; отпусти хват: убрать.",HintPri.Action,2f);
+                return;
+            }
             if (equipment != null && FloorOneReach.SegmentClear(ruins, hand, equipmentPoint, equipment.transform))
             {
                 VrMotionDiagnostics.BackpackChoice(_rig, this, equipment, equipment is BackpackView ? "bag-zone" : "tool-mount");
@@ -548,15 +632,35 @@ namespace Podz
                 ambiguous ? "ambiguous-mounts" : unavailable != null ? "item-unavailable" : "no-target";
             VrMotionDiagnostics.BackpackChoice(_rig, this, best, reason);
             if (best != null) GrabAt(best, hitPoint);
-            else VrMotionDiagnostics.Item(_rig, "grip-denied", this, unavailable, reason: reason);
+            else
+            {
+                VrMotionDiagnostics.Item(_rig, "grip-denied", this, unavailable, reason: reason);
+                if (InDungeonNow && ambiguous) Hints.Show("Поднеси руку ближе к одному креплению", HintPri.Error, 1.5f);
+            }
+        }
+
+        void FindActionCue()
+        {
+            _actionCueLabel=null;var origin=transform.position;
+            int n=Physics.OverlapSphereNonAlloc(origin,.14f,_cols,~0,QueryTriggerInteraction.Collide);
+            float best=float.PositiveInfinity;
+            for(int i=0;i<n;i++)
+            {
+                var c=_cols[i];var target=c.GetComponentInParent<Pressable>();
+                if(target==null||!target.Interactable||!VrRig.AllowsTriggerPress(target)||!AllowsRuinsWorldPress(target,c))continue;
+                var door=target.GetComponentInParent<TransitionDoor>();var chest=target.GetComponentInParent<Chest>();
+                if(door==null&&chest==null&&target.GetComponentInParent<Mimic>()==null)continue;var point=c.ClosestPoint(origin);float d=(point-origin).sqrMagnitude;
+                if(d>=best)continue;best=d;_actionCuePoint=point;_actionCueLabel=door!=null&&door.IsOpen?"Курок: закрыть":"Курок: открыть";
+            }
         }
 
         bool TryPressNear()
         {
+            if(VrRig.MerchantPressedThisFrame||TavernMerchantMenu.ClosedThisFrame)return true;
             if (!TavernMerchantMenu.IsOpen && !DebugOverlay.VrMenuOpen && Held is Firewood wood && wood.TryFeedNearby()) return true;
             if (!TavernMerchantMenu.IsOpen && !DebugOverlay.VrMenuOpen && Held is Bowl clean && clean.IsEmpty && clean.TryScoopNearby()) return true;
             var origin = transform.position;
-            int n = Physics.OverlapSphereNonAlloc(origin, 0.1f, _cols, ~0, QueryTriggerInteraction.Collide);
+            int n = Physics.OverlapSphereNonAlloc(origin, ToolRules.InDungeon && !HudPanel.ModalOpen ? .14f : .1f, _cols, ~0, QueryTriggerInteraction.Collide);
             bool menuRanksTouch = DebugOverlay.VrMenuOpen || TavernMerchantMenu.IsOpen ||
                                   (ToolRules.InDungeon && DungeonSettings.Open);
             bool dungeonWorldTouch = ToolRules.InDungeon && !menuRanksTouch;
@@ -572,6 +676,7 @@ namespace Podz
                 { VrRig.DispatchTriggerPress(p); return true; }
 
                 float distance = (collider.ClosestPoint(origin) - origin).sqrMagnitude;
+                if(dungeonWorldTouch && distance>.01f && p.GetComponentInParent<TransitionDoor>()==null && p.GetComponentInParent<Chest>()==null && p.GetComponentInParent<Mimic>()==null)continue;
                 if (dungeonWorldTouch)
                 {
                     if (distance > best) continue;
@@ -623,6 +728,7 @@ namespace Podz
         /// <summary>Отпустить без броска (телепорт, смерть монстра и т.п.). Инструменты возвращаются в кобуру.</summary>
         public void ForceRelease()
         {
+            if(_xr&&ElixirOut)ShowElixir(false);
             CancelHuntSwing();
             var g = Held;
             Held = null;
@@ -659,7 +765,7 @@ namespace Podz
         // ================= ПК-режим =================
         void DesktopUpdate()
         {
-            if (TavernMerchantMenu.IsOpen) return;
+            if (GameMenu.Blocking || BackpackView.Open || TavernMerchantMenu.IsOpen) return;
             var left = _rig.Left;
             // выбор инструментов
             // пункт 7: номера по месту, всегда с 1 (подземелье: 1–5 инструменты, 6 эликсир; кухня: 1 нож, 2 половник, 3 тесак, 4 молоток)

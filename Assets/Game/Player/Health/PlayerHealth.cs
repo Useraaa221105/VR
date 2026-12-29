@@ -33,7 +33,7 @@ namespace Podz
             _overlay = Prim.Quad("Overlay", holder, Vector3.zero, new Vector2(1f, 1f), Color.clear);
             _desktopOverlay = _overlay.sharedMaterial;
             var shader = Resources.Load<Shader>("DamageEdges");
-            if (shader == null) return;
+            if (shader == null || !shader.isSupported) return;
             _damageEdge = Prim.Quad("DamageEdges", holder, Vector3.zero, Vector2.one, Color.clear);
             _damageMaterial = new Material(shader);
             _damageProps = new MaterialPropertyBlock();
@@ -79,6 +79,8 @@ namespace Podz
 
         float _entryUntil;
         public bool EntryProtected => DTime.Now < _entryUntil;
+        internal void PrepareTrainingHeal()
+        {if(GameMenu.TrainingMode)HP=80f;}
         public void ProtectEntry(float seconds) { _entryUntil = DTime.Now + seconds; AttackGate.Clear(); }
         float _pendingDamage;
 
@@ -87,7 +89,7 @@ namespace Podz
         // only the audible cue is rate-limited, using its wet dedicated voice.
         internal void Damage(float amount, string source, bool slimeContactSound)
         {
-            if (amount <= 0 || HP <= 0 || EntryProtected || (DebugOverlay.TestMode && Guide.God)) return;
+            if (amount <= 0 || HP <= 0 || GameMenu.TrainingMode || EntryProtected || (DebugOverlay.TestMode && Guide.God)) return;
             HP -= amount;
             if (slimeContactSound)
             {
@@ -192,14 +194,27 @@ namespace Podz
             if (Has(Status.Stunned)) c = new Color(1f, 1f, 1f, 0.3f);
             _heal = Mathf.Max(0, _heal - Time.deltaTime);
             if (_heal > 0) c = Color.Lerp(c, new Color(0.2f, 1f, 0.35f, 0.4f), _heal / 0.6f);
-            // XR can start after Init. The default Sprite pass does not draw this mask in both eye slices.
+            // In XR keep the centre of both eyes clear, even under prolonged spores or stun.
+            // Reuse the stereo-aware damage-edge shader; property blocks are copied per renderer.
             bool xr = ControlHints.XR;
             if (xr != _xrOverlay)
             {
-                _overlay.sharedMaterial = xr ? Prim.HudMaterial : _desktopOverlay;
+                _overlay.sharedMaterial = xr ? (_damageMaterial != null ? _damageMaterial : Prim.HudMaterial) : _desktopOverlay;
                 _xrOverlay = xr;
             }
-            Prim.SetOverlayColor(_overlay, c);
+            if (xr && _damageMaterial != null)
+            {
+                c.a = Mathf.Min(c.a, .18f);
+                _damageProps.Clear();
+                _damageProps.SetColor(Tint, c);
+                _overlay.SetPropertyBlock(_damageProps);
+            }
+            else
+            {
+                // Preserve the Desktop effect; cap the full-screen fallback only in XR.
+                if (xr) c.a = Mathf.Min(c.a, .10f);
+                Prim.SetOverlayColor(_overlay, c);
+            }
             _overlay.enabled = c.a > 0.01f;
         }
     }

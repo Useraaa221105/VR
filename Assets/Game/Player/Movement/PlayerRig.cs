@@ -30,6 +30,8 @@ namespace Podz
         [SerializeField, Min(.1f), Tooltip("Высота камеры сидя только на ПК. В VR положение задаёт гарнитура.")]
         float _desktopCrouchHeight = 1f;
         Vector3 _desktopCameraRest;
+        float _desktopStandingHeight;
+        Vector3 _desktopStandingCenter;
         public bool IsXR { get; private set; }
         public bool Crouched { get; private set; }
         public float Speed { get; private set; }
@@ -45,7 +47,8 @@ namespace Podz
         public float MoveSpeed = 3f;
         [SerializeField] CharacterController _cc;
         float _yaw, _pitch, _vy;
-        bool _deskCrouch, _modeSet;
+        bool _deskCrouch, _modeSet, _seatedCalibrated;
+        float _seatedNeutralHeight;
         VrRig _vrRig;
         bool _snapReady = true;
         Vector3 _lastHead;
@@ -121,6 +124,8 @@ namespace Podz
             I = this;
             _spawnFeet = Feet;
             _desktopCameraRest = Cam.transform.localPosition;
+            _desktopStandingHeight = _cc.height;
+            _desktopStandingCenter = _cc.center;
 
             if (Avatar == null || !Own(Avatar.transform))
             {
@@ -182,7 +187,7 @@ namespace Podz
 
         public bool ShieldRaisedTowards(Vector3 source)
         {
-            if (!Tools.TryGetValue(ToolType.Shield, out var s) || s.Holder == null) return false;
+            if (!Tools.TryGetValue(ToolType.Shield, out var s) || s.Holder == null || !s.Holder.CurrentTrackingAvailable) return false;
             if (DungeonManager.I is { Level: 4 } dungeon && RuinsHandPresentation.IsExtension(dungeon) &&
                 !s.Holder.RuinsContactAllowed(s.transform.position, s.transform))
                 return false;
@@ -208,6 +213,7 @@ namespace Podz
         }
 
         // ---------- цикл ----------
+        bool _rightMenuNeedsNeutral, _leftMenuNeedsNeutral;
         void Update()
         {
             bool xr = XRIn.Active;
@@ -219,6 +225,7 @@ namespace Podz
                 else
                 {
                     VrRig.Detach(this);
+                    _cc.height=_desktopStandingHeight; _cc.center=_desktopStandingCenter;
                     _vrRig = null;
                     if (_cc.transform.localPosition.sqrMagnitude > .0001f)
                         PlaceBody(Feet);
@@ -226,9 +233,19 @@ namespace Podz
                 }
             }
 
+            GameMenu.PollInputTransition(this);
             if (IsXR) UpdateXRHead(); else UpdateDesktopLook();
-            Crouched = IsXR ? Cam.transform.localPosition.y < 1.2f : _deskCrouch;
-            if (!DTime.Paused) Move();
+            bool seatedMode=IsXR && Podz.Tools.InDungeon && ToolRules.BeltSeated;
+            if(!seatedMode)_seatedCalibrated=false;
+            else if(!_seatedCalibrated&&HasValidHeadPose)
+            {_seatedNeutralHeight=Cam.transform.localPosition.y;_seatedCalibrated=true;}
+            Crouched=IsXR?Cam.transform.localPosition.y<(seatedMode&&_seatedCalibrated?Mathf.Max(.45f,_seatedNeutralHeight-.24f):1.2f):_deskCrouch;
+            if(IsXR)
+            {
+                if(GameMenu.Blocking||DTime.Paused||TavernMerchantMenu.IsOpen) _rightMenuNeedsNeutral=true;
+                if(DTime.Paused||GameMenu.InputTransition||TavernMerchantMenu.IsOpen) _leftMenuNeedsNeutral=true;
+            }
+            if (!DTime.Paused && !GameMenu.InputTransition) Move();
             UpdateWallFade();
             Body.position = Feet;
             Body.rotation = Quaternion.Euler(0, Cam.transform.eulerAngles.y, 0);
@@ -257,7 +274,7 @@ namespace Podz
 
         void UpdateDesktopLook()
         {
-            if (DebugOverlay.ClaimsDesktopClick || TavernMerchantMenu.IsOpen) return;
+            if (GameMenu.Blocking || DebugOverlay.ClaimsDesktopClick || TavernMerchantMenu.IsOpen) return;
             if (DIn.Down(Key.Escape)) Capture(false);
             else if (!MouseCaptured && (DIn.LMB || DIn.RMB))
             {
@@ -270,7 +287,19 @@ namespace Podz
                 _yaw += d.x;
                 _pitch = Mathf.Clamp(_pitch - d.y, -85f, 85f);
             }
-            if (DIn.Down(Key.C) || DIn.Down(Key.LeftCtrl)) { _deskCrouch = !_deskCrouch; CrouchToggles++; Hints.Show(_deskCrouch ? $"Присел. {Podz.Tools.CrouchKey}: встать." : "Встал", HintPri.Action, 1.5f); } // пункт 6: присесть — переключатель на C (основная, без конфликта с Ctrl+S в редакторе) или левый Ctrl (запасная)
+            if (DIn.Down(Key.C) || DIn.Down(Key.LeftCtrl))
+            {
+                if (Podz.Tools.InDungeon && _deskCrouch && !CanStandDesktop())
+                    Hints.Show("Над головой препятствие", HintPri.Error,1.5f);
+                else { _deskCrouch=!_deskCrouch; CrouchToggles++; Hints.Show(_deskCrouch ? $"Присел. {Podz.Tools.CrouchKey}: встать." : "Встал", HintPri.Action,1.5f); }
+            }
+            if (Podz.Tools.InDungeon)
+            {
+                float height=_deskCrouch?Mathf.Max(_cc.radius*2+.04f,_desktopCrouchHeight+.10f):_desktopStandingHeight;
+                if(Mathf.Abs(_cc.height-height)>.001f)
+                { _cc.height=height; _cc.center=_desktopStandingCenter+Vector3.up*((height-_desktopStandingHeight)*.5f); }
+            } else if(Mathf.Abs(_cc.height-_desktopStandingHeight)>.001f)
+            { _cc.height=_desktopStandingHeight; _cc.center=_desktopStandingCenter; }
             transform.rotation = Quaternion.Euler(0, _yaw, 0);
             var rest = _desktopCameraRest;
             if (_deskCrouch) rest.y = _desktopCrouchHeight;
@@ -278,17 +307,61 @@ namespace Podz
             Cam.transform.localRotation = Quaternion.Euler(_pitch, 0, 0);
         }
 
+        internal void PlayFootstep(Vector3 sole,float speed)
+        {
+            if(!Podz.Tools.InDungeon || DTime.Paused || speed<.15f || !_cc.enabled || !_cc.isGrounded&&_vy<-.9f)return;
+            Vector3 probe=new Vector3(sole.x,Feet.y+.2f,sole.z);
+            if(!FindFloor(probe,.57f,out var floor))return;
+            var surface=floor.collider.GetComponent<Renderer>();
+            if(surface==null)surface=floor.collider.GetComponentInParent<Renderer>();
+            var material=surface!=null?surface.sharedMaterial:null;
+            string name=(floor.collider.name+" "+(material!=null?material.name:"")).ToLowerInvariant();
+            int type=name.Contains("wood")||name.Contains("plank")||name.Contains("timber")?2:
+                name.Contains("soil")||name.Contains("earth")||name.Contains("moss")||name.Contains("grass")||name.Contains("mud")||name.Contains("sand")?1:0;
+            DungeonFoley.Step(floor.point+Vector3.up*.03f,type,speed);
+        }
+
+        bool CanStandDesktop()
+        {
+            float r=Mathf.Max(.06f,_cc.radius-_cc.skinWidth);
+            Vector3 currentTop=Feet+_cc.center+Vector3.up*Mathf.Max(0,_cc.height*.5f-r);
+            Vector3 desiredTop=Feet+_desktopStandingCenter+Vector3.up*Mathf.Max(0,_desktopStandingHeight*.5f-r);
+            int count=Physics.OverlapCapsuleNonAlloc(currentTop,desiredTop,r,_overlaps,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+            if(count>=_overlaps.Length)return false;
+            for(int i=0;i<count;i++)if(IsWorldCollider(_overlaps[i]))return false;
+            return true;
+        }
+
+        // Visual sole placement only. Do not move the gameplay capsule or tracked HMD.
+        internal Vector3 ProjectFootSupport(Vector3 candidate, float soleOffset)
+        {
+            if(!IsXR || !Podz.Tools.InDungeon)return candidate;
+            var feet=Feet;
+            Vector3 probe=new Vector3(candidate.x,feet.y+.24f,candidate.z);
+            if(FindFloor(probe,.58f,out var floor) && Mathf.Abs(floor.point.y-feet.y)<=.36f)
+                candidate.y=floor.point.y+soleOffset;
+            return candidate;
+        }
+
         void Move()
         {
             if (Health.IsDead || !_cc.enabled || DebugOverlay.DesktopMenuOpen || (Fader.I != null && Fader.I.Busy)) return;
             Vector2 input;
+            bool leftTracked = !IsXR || (HasValidHeadPose && XRIn.Pose(XRNode.LeftHand, out _, out _));
             if (IsXR)
-                input = HasValidHeadPose && XRIn.Pose(XRNode.LeftHand, out _, out _)
-                    ? XRIn.Stick(XRNode.LeftHand) : Vector2.zero;
+            {
+                if(!leftTracked) _leftMenuNeedsNeutral=true;
+                input=leftTracked ? XRIn.Stick(XRNode.LeftHand) : Vector2.zero;
+            }
             else
             {
                 input.x = (DIn.Held(Key.D) ? 1 : 0) - (DIn.Held(Key.A) ? 1 : 0);
                 input.y = (DIn.Held(Key.W) ? 1 : 0) - (DIn.Held(Key.S) ? 1 : 0);
+            }
+            if(IsXR && _leftMenuNeedsNeutral)
+            {
+                if(leftTracked && input.magnitude<.15f)_leftMenuNeedsNeutral=false;
+                else input=Vector2.zero;
             }
             if (input.magnitude < 0.15f) input = Vector2.zero;
 
@@ -308,8 +381,12 @@ namespace Podz
                 _cc.center = new Vector3(0, height * .5f + _cc.skinWidth, 0);
                 if (HasValidHeadPose) MoveRoomScale();
                 bool turnTracked = HasValidHeadPose && XRIn.Pose(XRNode.RightHand, out _, out _);
-                var rs = turnTracked ? XRIn.Stick(XRNode.RightHand).x : 0f;
-                if (!turnTracked) _snapReady = false;
+                Vector2 turnAxis=turnTracked?XRIn.Stick(XRNode.RightHand):Vector2.zero;
+                bool menuOwnsTurn=GameMenu.Blocking||DTime.Paused||TavernMerchantMenu.IsOpen;
+                if(menuOwnsTurn||!turnTracked){_rightMenuNeedsNeutral=true;_snapReady=false;}
+                if(_rightMenuNeedsNeutral&&!menuOwnsTurn&&turnTracked&&turnAxis.magnitude<.30f){_rightMenuNeedsNeutral=false;_snapReady=true;}
+                var rs = turnTracked && !menuOwnsTurn && !_rightMenuNeedsNeutral ? turnAxis.x : 0f;
+                if (!turnTracked || menuOwnsTurn || _rightMenuNeedsNeutral) _snapReady = false;
                 else if (XRIn.SmoothTurn)
                 {
                     if (Mathf.Abs(rs) >= 0.15f)

@@ -181,6 +181,14 @@ namespace Podz.EditorLab
                     var aim = Quaternion.LookRotation(ahead, Vector3.Cross(ahead, Vector3.down));
                     var capLocal = localTip + Vector3.right * .103f;
                     var safePalm = roof + Vector3.up * reset - aim * capLocal;
+                    Vector3 RoofOffset()
+                    {
+                        if (!ordinaryFullRoute || zone == null) return Vector3.zero;
+                        var live = zone.bounds;
+                        var current = new Vector3(live.center.x, live.max.y, live.center.z);
+                        if (zone is MeshCollider) current = zone.ClosestPoint(current + Vector3.up * .40f);
+                        return current - roof;
+                    }
                     float high = Mathf.Max(from.y, roof.y + .25f + capLocal.magnitude);
                     var lifted = new Vector3(from.x, high, from.z);
                     var horizontal = new Vector3(safePalm.x, high, safePalm.z);
@@ -197,7 +205,7 @@ namespace Podz.EditorLab
                             (Vector3.Distance(palm, goal) > .004f || Quaternion.Angle(rotation, goalRot) > .5f); j++)
                         {
                             float dt = Mathf.Clamp(Time.deltaTime, .005f, .033f);
-                            palm = Vector3.MoveTowards(palm, goal, .95f * dt);
+                            palm = Vector3.MoveTowards(palm, goal + (step >= 2 ? RoofOffset() : Vector3.zero), .95f * dt);
                             rotation = Quaternion.RotateTowards(rotation, goalRot, 360f * dt);
                             if (Vector3.Distance(palm, P.HeadPos - Vector3.up * .23f) > 1.035f) yield break;
                             FortressHead(stand, roof);
@@ -210,7 +218,7 @@ namespace Podz.EditorLab
                     float settleStart = Time.time;
                     while (Valid() && Time.time - settleStart < .18f)
                     {
-                        FortressHand(false, safePalm, aim, 1f);
+                        FortressHand(false, safePalm + RoofOffset(), aim, 1f);
                         FortressSend("mimic-cap-settle-above-roof");
                         yield return null; Observe();
                     }
@@ -220,7 +228,7 @@ namespace Podz.EditorLab
                     while (Valid() && depth < goalDepth)
                     {
                         depth = Mathf.Min(goalDepth, depth + speed * Mathf.Clamp(Time.deltaTime, .005f, .033f));
-                        FortressHand(false, safePalm + Vector3.down * depth, aim, 1f);
+                        FortressHand(false, safePalm + RoofOffset() + Vector3.down * depth, aim, 1f);
                         FortressSend(tap ? "mimic-real-cap-tap-.33mps" : "mimic-real-cap-strike-3.65mps");
                         yield return null; Observe();
                     }
@@ -410,6 +418,8 @@ namespace Podz.EditorLab
                     while (FortressLive && enemy != null && !enemy.Dead && hammer.Holder == P.Right &&
                         Time.realtimeSinceStartup < deadline && proof.swings < 14)
                     {
+                        if(ordinaryFullRoute&&Elixirs.Count>0&&P.Health.HP<=70f)
+                        {yield return OrdinaryUseCarriedElixir("ordinary-fight-heal");if(!FortressLive)break;}
                         var state = enemy.State;
                         bool swordExposed = state == "Меч застрял" || state == "Открыт после взмаха";
                         if (!mimic && state == "Замах" && proof.state != state)
@@ -444,7 +454,7 @@ namespace Podz.EditorLab
                         float h = mimic ? 1.12f : 1.58f;
                         FortressHead(h, position);
                         bool rear = !mimic && enemy.transform.InverseTransformPoint(P.Feet).z < -.18f;
-                        bool allowed = mimic ? state != "Треснул" && (state != "Замах" || enemy.StateAge >= .48f) :
+                        bool allowed = mimic ? state != "Треснул" && (!ordinaryFullRoute || state != "Замах" && state != "Готовится") && (state != "Замах" || enemy.StateAge >= .48f) :
                             (state == "Меч застрял" && enemy.StateAge < 2.45f || state == "Открыт после взмаха" && enemy.StateAge < .95f) || rear && state != "На колене" && state != "Замах";
                         if (zone != null && allowed && dist >= .54f && dist <= 1.15f &&
                             Time.time >= nextSwingAt && !Rays.Blocked(P.HeadPos, position, P.transform))
@@ -476,8 +486,8 @@ namespace Podz.EditorLab
                         // Wait out the telegraph or simply use the enemy's rear during a real opening.
                         if (state == "Замах" && !mimic)
                             FortressSteerFight(enemy, 2.28f);
-                        else if (state == "Замах" && mimic && enemy.StateAge < .48f)
-                            FortressSteerFight(enemy, 1.42f);
+                        else if (mimic && (state == "Замах" && (ordinaryFullRoute || enemy.StateAge < .48f) || ordinaryFullRoute && state == "Готовится"))
+                            FortressSteerFight(enemy, ordinaryFullRoute ? 1.72f : 1.42f);
                         else if (!mimic && state == "Спит" && !rear)
                             FortressSteerFight(enemy, 1.75f, front: true);
                         else

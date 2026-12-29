@@ -5,7 +5,7 @@ import numpy as np
 from collections import defaultdict
 R=P.Path(__import__('tempfile').gettempdir())/'PodzApprovedTools'/'CompactKit_reproduced'
 E=R
-R.mkdir(exist_ok=True); E.mkdir(exist_ok=True)
+R.mkdir(parents=True, exist_ok=True); E.mkdir(parents=True, exist_ok=True)
 pal=[(157,157,150),(158,101,47),(74,79,40),(92,57,38),(185,145,98),(105,106,108),(219,220,217),(116,109,102)]
 def atlas():
  w=1024; a=np.zeros((w,w,3)); n=a.copy(); met=a.copy()
@@ -248,7 +248,8 @@ def t05():
  return M
 def render(items):
  im=Image.new('RGB',(1400,850),(226,211,183));dr=ImageDraw.Draw(im)
- f=ImageFont.truetype(r'C:\Windows\Fonts\segoeui.ttf',24)
+ try: f=ImageFont.truetype('segoeui.ttf',24)
+ except OSError: f=ImageFont.load_default()
  dr.text((28,20),'DUNGEON EQUIPMENT / mesh previews',fill=(62,45,33),font=f)
  cells=[(30,75,440,355),(478,75,440,355),(926,75,440,355),(80,440,460,370),(630,440,720,370)]
  for i,((name,M),(x,y,w,h)) in enumerate(zip(items,cells)):

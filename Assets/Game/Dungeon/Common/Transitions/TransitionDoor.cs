@@ -12,6 +12,7 @@ namespace Podz
         public bool Transitioned { get; private set; }
         [field: SerializeField] public Collider LeafCollider { get; private set; }
         [SerializeField] Transform _hinge; float _angle;
+        bool kitHintShown;
         [SerializeField] Pressable _handle;
         [SerializeField, HideInInspector] bool _savedBindings;
 #if UNITY_EDITOR
@@ -82,6 +83,17 @@ namespace Podz
                 Prim.FitWidth(text,2.35f);
             }
         }
+        void ShowKitWarning()
+        {
+            var p=PlayerRig.I;if(p==null||!Tools.InDungeon||HudPanel.ModalOpen||Fader.I?.Busy==true)return;
+            float distance=Vector3.Distance(p.Feet,transform.position);
+            if(distance>3f){kitHintShown=false;return;}
+            if(distance>2f||kitHintShown)return;kitHintShown=true;
+            var missing=new System.Collections.Generic.List<string>();
+            var needed=new System.Collections.Generic.List<string>();
+            foreach(var kind in Hotbar.DungeonSet)if(ToolRules.FloorSide(kind,NextLevel)!=0){needed.Add(Tools.Name(kind));if(!p.Has(kind))missing.Add(Tools.Name(kind));}
+            if(needed.Count>0)Hints.Show(missing.Count>0?"Дальше нужны: "+string.Join(", ",missing)+". Купи в лавке.":"Дальше: "+string.Join(", ",needed),missing.Count>0?HintPri.Error:HintPri.Action,3.8f);
+        }
         public bool Toggle()
         {
             if(Transitioned || Fader.I != null && Fader.I.Busy)return false;
@@ -92,6 +104,7 @@ namespace Podz
                 if(Mathf.Abs(p.x)<1.5f && p.z>-.6f && p.z<2f) { Banner.Show(false,"Дверь не закрыта","Проём занят","");return false; }
             }
             IsOpen=!IsOpen;
+            DungeonFoley.Door(_handle!=null?_handle.transform.position:transform.position);
             InteractionFeedback.Emit(_handle.transform.position,NearestHand());
             return true;
         }
@@ -106,6 +119,7 @@ namespace Podz
         public Vector3 FrontHandle => _handle.transform.position;
         void Update()
         {
+            ShowKitWarning();
             var p=PlayerRig.I;if(p==null)return;
             if(!IsOpen)
             {

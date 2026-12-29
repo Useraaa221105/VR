@@ -236,13 +236,19 @@ namespace Podz
             return (h.Dev?.layout, h.Pos?.ReadValue(), h.Rot?.ReadValue(), h.Tracked?.isPressed, h.TrackingState?.ReadValue());
         }
 
-        public static bool StickClick(XRNode n) => GetHand(H(n)).StickClick?.isPressed == true;
+        static XRStickInput StickComponent(XRNode n) => PlayerRig.I == null ? null :
+            (n == XRNode.LeftHand ? PlayerRig.I.Left : PlayerRig.I.Right)?.StickInput;
+        public static bool StickClick(XRNode n) => StickComponent(n) is { } source ? source.Pressed : GetHand(H(n)).StickClick?.isPressed == true;
 
         public static float Grip(XRNode n) { var h = GetHand(H(n)); return h.Grip != null ? h.Grip.ReadValue() : 0f; }
         public static float Trigger(XRNode n) { var h = GetHand(H(n)); return h.Trig != null ? h.Trig.ReadValue() : 0f; }
         public static bool Primary(XRNode n) { var h = GetHand(H(n)); return h.Prim != null && h.Prim.isPressed; }
         public static bool Secondary(XRNode n) { var h = GetHand(H(n)); return h.Sec != null && h.Sec.isPressed; }
-        public static Vector2 Stick(XRNode n) { var h = GetHand(H(n)); return h.Stick != null ? h.Stick.ReadValue() : Vector2.zero; }
+        public static Vector2 Stick(XRNode n)
+        {
+            if (StickComponent(n) is { } source) return source.Value;
+            var h = GetHand(H(n)); return h.Stick != null ? h.Stick.ReadValue() : Vector2.zero;
+        }
 
         static readonly List<XRInputSubsystem> _subs = new List<XRInputSubsystem>();
 

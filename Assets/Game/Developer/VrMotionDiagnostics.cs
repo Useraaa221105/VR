@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEBUG
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -260,15 +260,15 @@ namespace Podz
     // Conditional stubs keep all diagnostics and argument evaluation out of Release.
     internal static class VrMotionDiagnostics
     {
-        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEBUG")]
         internal static void Record(PlayerRig rig, string action, string details = "") { }
-        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEBUG")]
         internal static void Item(PlayerRig rig, string action, HandController hand, IGrabbable item, UnityEngine.Vector3? contact = null, string reason = "") { }
-        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEBUG")]
         internal static void BackpackChoice(PlayerRig rig, HandController hand, IGrabbable selected, string reason) { }
-        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEBUG")]
         internal static void BackpackDeposit(PlayerRig rig, HandController hand, ItemId item, int added, int remaining, string result) { }
-        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEBUG")]
         internal static void CheckRootMotion(PlayerRig rig, UnityEngine.Vector3 requested, UnityEngine.Vector3 actual) { }
     }
 }

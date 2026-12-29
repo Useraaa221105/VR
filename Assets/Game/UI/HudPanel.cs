@@ -15,11 +15,13 @@ namespace Podz
         public const float Margin = 0.03f;
         public const float TopStrip = 0.085f; // высота строки задачи сверху
         public const float PanelW = 0.62f;
-        const float PanelH = 0.31f, BarX = .17f, BarW = .435f;
+        const float PanelH = 0.235f, RightW = .85f, BarX = .23f, BarW = .375f;
         public const float HpFont = 0.046f;
         public static readonly Color HudTint = new Color(.027f, .022f, .02f, .88f);
         public static float SafeHudHalfW => ComfortExtent.x;
         public static float SafeHudHalfH => ComfortExtent.y;
+        // The docked 1.3x Game View can crop the very last pixels; keep a modest edge clearance.
+        public static float HorizontalMargin => PlayerRig.I?.Cam?.stereoEnabled==true ? Margin : Mathf.Max(Margin,SafeHudHalfW*.105f);
 
         static Camera _extentCamera;
         static Vector2 _stereoExtent;
@@ -30,7 +32,7 @@ namespace Podz
             {
                 var extent = new Vector2(HalfW, HalfH);
                 if (!ControlHints.XR) return extent;
-                extent = Vector2.Min(extent, new Vector2(.79f, .57f));
+                // The virtual/desktop view uses its actual extent; a real HMD uses both eye frusta below.
                 var camera = PlayerRig.I?.Cam;
                 // The virtual rig has one render view. Only a live stereo camera is queried per eye.
                 if (camera == null || !camera.stereoEnabled) return extent;
@@ -45,6 +47,7 @@ namespace Podz
                 // Clamp to the common symmetric field, not the wider outer edge of either eye.
                 if (_stereoExtent.x > .25f && _stereoExtent.y > .25f)
                     extent = Vector2.Min(extent, _stereoExtent);
+                else extent=Vector2.Min(extent,new Vector2(.79f,.57f)); // transient invalid stereo projection
                 return extent;
             }
         }
@@ -66,7 +69,7 @@ namespace Podz
             return dir.z > .001f ? origin + dir * ((Z - origin.z) / dir.z) : Vector3.zero;
         }
         /// <summary>Открыт большой экран (карточка монстра, витрина ледника) — второстепенный HUD прячется.</summary>
-        public static bool ModalOpen => TavernMerchantMenu.IsOpen || DebugOverlay.VrMenuOpen || DebugOverlay.DesktopMenuOpen || BestiaryCard.Open || FridgeScreen.IsOpen || HuntIntro.Open || DungeonSettings.Open || BackpackView.Open || RecipeCardHud.Open || DragonAdventure.I?.DeathOpen == true;
+        public static bool ModalOpen => GameMenu.Blocking || TavernMerchantMenu.IsOpen || DebugOverlay.VrMenuOpen || DebugOverlay.DesktopMenuOpen || BestiaryCard.Open || FridgeScreen.IsOpen || HuntIntro.Open || DungeonSettings.Open || BackpackView.Open || RecipeCardHud.Open || DragonAdventure.I?.DeathOpen == true;
 
         /// <summary>Половина высоты/ширины видимой области на расстоянии Z (м).</summary>
         public static float HalfH => Mathf.Tan((PlayerRig.I != null && PlayerRig.I.Cam != null ? PlayerRig.I.Cam.fieldOfView : 60f) * 0.5f * Mathf.Deg2Rad) * Z;
@@ -82,6 +85,8 @@ namespace Podz
         public Rect Area { get; private set; }
 
         [SerializeField] Transform _root;
+        Transform _rightRoot;
+        Renderer _rightBg;
         [SerializeField] Renderer _bg, _barBg, _bar, _coin, _coinIn;
         [SerializeField] TextMesh _hpLabel, _hp, _coins, _place;
 
@@ -105,15 +110,27 @@ namespace Podz
             transform.localRotation = Quaternion.identity;
             if (_root == null) Build();
             else SavedDungeonAssets.RestoreText(gameObject, true);
-            if (_hpLabel != null) { _hpLabel.text = "Здоровье"; Prim.FitWidth(_hpLabel, .14f); }
+            if (_hpLabel != null) { _hpLabel.text = "Здоровье"; Prim.FitWidth(_hpLabel, .20f); }
             // Apply identical text bounds to the saved HUD prefab and the fallback builder.
             _bg.transform.localPosition = new Vector3(PanelW * .5f, -PanelH * .5f, .004f);
             _bg.transform.localScale = new Vector3(PanelW, PanelH, 1f);
             _barBg.transform.localPosition = new Vector3(BarX + BarW * .5f, -.052f, .003f);
             _barBg.transform.localScale = new Vector3(BarW, .062f, 1f);
             _hp.transform.localPosition = new Vector3(BarX + BarW * .5f, -.052f, 0f);
-            _place.transform.localPosition = new Vector3(.02f, -.225f, 0f);
+            if (_rightRoot == null)
+            {
+                _rightRoot = new GameObject("HudRight").transform;
+                _rightRoot.SetParent(transform, false);
+                _place.transform.SetParent(_rightRoot, false);
+                _place.transform.localPosition = new Vector3(-.02f, -.02f, 0);
+                _place.anchor = TextAnchor.UpperRight;
+                _place.alignment = TextAlignment.Right;
+                _rightBg = Prim.Quad("PlaceBg", _rightRoot, new Vector3(-RightW * .5f, -PanelH*.5f, .004f), new Vector2(RightW, PanelH), HudTint);
+                Prim.Hud(_rightBg); Prim.SetOverlayColor(_rightBg, HudTint);
+                _rightBg.sortingOrder = 1;
+            }
             Prim.SetOverlayColor(_bg, HudTint);
+            MenuStyle.Texture(_bg,"ButtonLeather");MenuStyle.Texture(_rightBg,"ButtonLeather");
             Layout();
 #if UNITY_EDITOR
             if (Application.isPlaying) QueueGameViewPresentation();
@@ -169,10 +186,12 @@ namespace Podz
 
         void Layout()
         {
-            float scale = (ControlHints.XR ? .74f : .69f) * Mathf.Min(1f, 2f * SafeHudHalfW / .95f);
+            float scale = (ControlHints.XR ? .90f : .85f) * Mathf.Min(1f, 2f * SafeHudHalfW / 1.65f);
             _root.localScale = Vector3.one * scale;
-            float x = -SafeHudHalfW + Margin, y = SafeHudHalfH - Margin;
+            float x = -SafeHudHalfW + HorizontalMargin, y = SafeHudHalfH - Margin;
             _root.localPosition = new Vector3(x, y, 0);
+            _rightRoot.localScale = Vector3.one * scale;
+            _rightRoot.localPosition = new Vector3(SafeHudHalfW - HorizontalMargin, y, 0);
             Area = new Rect(x, y, PanelW * scale, PanelH * scale);
         }
 
@@ -210,8 +229,9 @@ namespace Podz
         void Update()
         {
             if (P == null || _root == null) return;
-            bool hide = ModalOpen; // большой экран ледника — HUD не налезает на него
+            bool hide = ModalOpen && !GameMenu.GearOpen; // большой экран ледника — HUD не налезает на него
             if (_root.gameObject.activeSelf == hide) _root.gameObject.SetActive(!hide);
+            if (_rightRoot != null && _rightRoot.gameObject.activeSelf == hide) _rightRoot.gameObject.SetActive(!hide);
             if (Time.unscaledTime < _next && Mathf.Approximately(_lastHp, P.Health.HP)) return;
             _lastHp = P.Health.HP;
             _next = Time.unscaledTime + 0.1f;
@@ -230,14 +250,15 @@ namespace Podz
             if (_coins.text != c) _coins.text = c;
             var dm = DungeonManager.I;
             string floorName = dm != null && dm.InDungeon ? DungeonManager.FloorDisplayName(dm.Level) : "Таверна";
-            string place = $"{floorName}\nРюкзак {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
+            string place = $"{floorName}\nМешочек {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
+            if (dm != null && dm.InDungeon && P.IsXR) place += $"\nX: набор   A: мешочек   B: {Elixirs.Count}   Y: книга";
             if (Guide.God) place += "\nБессмертие";
             if (_place.text != place)
             {
-                _place.characterSize = 0.032f * 10f / 64f;
+                _place.characterSize = 0.042f * 10f / 64f;
                 _place.text = place;
                 float w = TextWidth(_place);
-                if (w > PanelW - .04f) _place.characterSize *= (PanelW - .04f) / w;
+                if (w > RightW - .04f) _place.characterSize *= (RightW - .04f) / w;
             }
         }
 

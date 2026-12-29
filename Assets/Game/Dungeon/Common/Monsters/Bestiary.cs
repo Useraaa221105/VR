@@ -195,15 +195,23 @@ namespace Podz
         public static List<string> ToList() { var l = new List<string>(); foreach (var k in _seen) l.Add(k.ToString()); return l; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => _seen.Clear();
+        static void ResetStatics(){_seen.Clear();_yArmed=false;}
 
         /// <summary>Кнопка «Бестиарий»: ПК — B, VR — Y (левый контроллер). Вызывается каждый кадр из Guide.</summary>
-        static Edge _y;
+        static bool _yArmed;
         public static void PollButton()
         {
-            _y.Update(XRIn.Secondary(XRNode.LeftHand));
-            bool requested = ControlHints.XR ? _y.Down : DIn.Down(Key.B);
-            if (requested && (BestiaryCard.Open || !HudPanel.ModalOpen)) ToggleBook();
+            var p=PlayerRig.I;if(p==null)return;
+            bool requested;
+            if(ControlHints.XR)
+            {
+                if(!p.Left.CurrentTrackingAvailable){_yArmed=false;return;}
+                bool raw=XRIn.Secondary(XRNode.LeftHand);
+                if(!raw){_yArmed=true;return;}
+                requested=_yArmed;_yArmed=false;
+            }else {_yArmed=false;requested=DIn.Down(Key.B);}
+            if(requested&&!p.Health.IsDead&&Fader.I?.Busy!=true&&DragonAdventure.I?.DeathOpen!=true&&
+                (BestiaryCard.Open||(!HudPanel.ModalOpen&&!DTime.Paused)))ToggleBook();
         }
 
         /// <summary>Открыть/закрыть бестиарий (карточка ближайшего знакомого монстра или последнего встреченного).</summary>
@@ -231,7 +239,7 @@ namespace Podz
         float _openedAt;
         bool _reopen;
         MonsterKind _kind;
-        Edge _a, _x, _sl, _sr;
+        bool _aArmed,_xArmed; readonly bool[] _pageArmed=new bool[2];
 
         public static bool Open => _i != null;
         public static int Shown, Reopened;
@@ -269,7 +277,7 @@ namespace Podz
                 go = template != null ? Instantiate(template) : BuildCanvas();
                 var fwd = Prim.PanelForward(cam, PlayerRig.I.transform, .35f);
                 go.transform.position = cam.position + fwd * 1.4f + Vector3.up * .05f;
-                float scale = Mathf.Min(ControlHints.XR ? .98f : .88f, HudPanel.HalfW * 1.12f);
+                float scale = Mathf.Max(.22f,Mathf.Min(ControlHints.XR ? .98f : .88f,Mathf.Min((HudPanel.SafeHudHalfW*2-.08f)*1.4f/HudPanel.Z/1.62f,(HudPanel.SafeHudHalfH*2-.08f)*1.4f/HudPanel.Z/1.08f)));
                 go.transform.localScale = Vector3.one * scale;
                 go.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
                 card = go.AddComponent<BestiaryCard>();
@@ -389,10 +397,10 @@ namespace Podz
             Prim.FitWidth(T(root, L, wy, "ОКНО ДОБЫЧИ: " + info.Window, 0.032f, new Color(1f, 0.85f, 0.3f)), 1.5f);
             var item = Items.Get(info.Loot);
             Swatch(root, new Vector3(L + 0.015f, wy - 0.068f, 0), 0.032f, item.Color);
-            string ing = $"Добыча: {item.Name}. Сложи в рюкзак, затем в ледник. На кухне: {item.PrepText}";
+            string ing = $"Добыча: {item.Name}. Сложи в мешочек, затем в ледник. На кухне: {item.PrepText}";
             Prim.FitWidth(T(root, L + 0.045f, wy - 0.05f, ing, 0.032f, new Color(0.7f, 0.95f, 1f)), 0.75f - (L + 0.045f));
             sb.AppendLine("ОКНО: " + info.Window).AppendLine(ing);
-            string foot = ControlHints.ForMode("Стрелки: листать. Tab: детали. Enter: закрыть.", "Стик: листать. X: детали. A / Y: закрыть.");
+            string foot = ControlHints.ForMode("Стрелки: листать. Tab: детали. Enter: закрыть.", "Любой стик: листать. X: детали. A / Y: закрыть.");
             T(root, 0, -0.47f, foot, 0.028f, new Color(1, 1, 1, 0.65f), TextAnchor.UpperCenter);
             LastText = sb.ToString();
         }
@@ -440,28 +448,35 @@ namespace Podz
 
         void OnMonsterDied(Monster m, DeathReason r) { if (m == _target) _target = null; } // не держим ссылку на удалённого
 
+        static bool Press(bool tracked,bool raw,ref bool armed)
+        {if(!tracked){armed=false;return false;}if(!raw){armed=true;return false;}if(!armed)return false;armed=false;return true;}
         void Update()
         {
-            _a.Update(XRIn.Primary(XRNode.RightHand));
-            _x.Update(XRIn.Primary(XRNode.LeftHand));
-            var st = XRIn.Stick(XRNode.RightHand);
-            _sl.Update(st.x < -0.7f); _sr.Update(st.x > 0.7f);
-            if (Time.unscaledTime - _openedAt < 0.3f) return;
-            if (DIn.Down(Key.RightArrow) || DIn.Down(Key.LeftArrow) || _sl.Down || _sr.Down)
+            if(_i!=this)return;
+            var p=PlayerRig.I;if(p==null||p.Health.IsDead){Close();return;}
+            bool a=ControlHints.XR&&Press(p.Right.CurrentTrackingAvailable,XRIn.Primary(XRNode.RightHand),ref _aArmed);
+            bool x=ControlHints.XR&&Press(p.Left.CurrentTrackingAvailable,XRIn.Primary(XRNode.LeftHand),ref _xArmed);
+            int direction=0;
+            if(ControlHints.XR)for(int side=0;side<2;side++)
             {
-                var list = Bestiary.BookOrder();
-                if (list.Count > 1)
-                {
-                    int dir = DIn.Down(Key.LeftArrow) || _sl.Down ? -1 : 1;
-                    int i = (list.IndexOf(_kind) + dir + list.Count) % list.Count;
-                    ShowKind(list[i], null, true);
-                    return;
-                }
+                var h=side==0?p.Left:p.Right;
+                if(!h.CurrentTrackingAvailable){_pageArmed[side]=false;continue;}
+                float v=XRIn.Stick(h.Node).x;
+                if(Mathf.Abs(v)<.30f)_pageArmed[side]=true;
+                else if(Mathf.Abs(v)>.70f&&_pageArmed[side]){_pageArmed[side]=false;if(direction==0)direction=v<0?-1:1;}
             }
-            if ((ControlHints.XR ? _x.Down : DIn.Down(Key.Tab)) && _face != null && _details != null) { bool det = !_details.activeSelf; _details.SetActive(det); _face.SetActive(!det); return; }
-            bool ok = ControlHints.XR ? _a.Down || _x.Down : DIn.Down(Key.Enter) || DIn.Down(Key.NumpadEnter) || DIn.Down(Key.Space);
-            if (ok) Understood++;
-            if (ok || Time.unscaledTime - _openedAt > AutoClose) Close();
+            else if(DIn.Down(Key.LeftArrow))direction=-1;else if(DIn.Down(Key.RightArrow))direction=1;
+            if(Time.unscaledTime-_openedAt<.3f)return;
+            if(direction!=0)
+            {
+                var list=Bestiary.BookOrder();
+                ShowKind(list[(list.IndexOf(_kind)+direction+list.Count)%list.Count],null,true);return;
+            }
+            if((x||!ControlHints.XR&&DIn.Down(Key.Tab))&&_face!=null&&_details!=null)
+            {bool det=!_details.activeSelf;_details.SetActive(det);_face.SetActive(!det);return;}
+            bool ok=ControlHints.XR?a:DIn.Down(Key.Enter)||DIn.Down(Key.NumpadEnter)||DIn.Down(Key.Space);
+            if(ok)Understood++;
+            if(ok||Time.unscaledTime-_openedAt>AutoClose)Close();
         }
 
         public static void ForceClose() { if (_i != null) _i.Close(); }
@@ -473,7 +488,7 @@ namespace Podz
             if (_target != null) _target.Highlight(false);
             _target = null;
             if (_i == this) _i = null;
-            Destroy(gameObject);
+            gameObject.SetActive(false);Destroy(gameObject);
         }
 
         void Close()

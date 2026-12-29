@@ -790,7 +790,7 @@ namespace Podz
                 if(drops>0 || trophy)
                 {
                     confirmed=level;
-                    if(warning!=null)warning.text=(drops>0 ? $"Не убрано в рюкзак: {drops} шт. добычи." : "Обратная чешуя ещё не сохранена.")+
+                    if(warning!=null)warning.text=(drops>0 ? $"Не убрано в мешочек: {drops} шт. добычи." : "Обратная чешуя ещё не сохранена.")+
                         (trophy?"\nЧешуя будет доступна после следующей победы.":"")+"\nНажми ещё раз, чтобы уйти.";
                     return;
                 }

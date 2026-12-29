@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 namespace Podz
 {
@@ -10,7 +10,7 @@ namespace Podz
         [field: SerializeField] public int Amount { get; private set; }
         bool _collecting, _insideMouth;
         internal bool DeferredCapturePresentation { get; set; }
-        HandController _depositHand, _bagHand;
+        HandController _depositHand;
         CharacterController _playerCapsule;
         Collider[] _solidColliders;
         readonly List<Collider> _ignoredWithPlayer = new List<Collider>();
@@ -153,49 +153,71 @@ namespace Podz
                 if(flow==null || flow.TavernPreview || !SaveSystem.TryClaimDragonScale(flow.Save,Inventory.Fridge))
                 {
                     _collecting=false;
+                    Banner.Show(false,"Трофей не сохранён",flow?.Save.dragonScaleCollected==true?"Уже получен":"Не удалось сохранить. Попробуй снова.","");
                     return false;
                 }
                 added=1;
             }
             else added=Inventory.Backpack.Add(Id,Amount);
-            if (added <= 0) { _collecting = false; Banner.Show(false,"Рюкзак полон",Items.Name(Id),""); return false; }
+            if (added <= 0) { _collecting = false; Banner.Show(false,"Мешочек полон",Items.Name(Id),""); if(hand!=null&&PlayerRig.I?.IsXR==true)BackpackView.I?.RejectDeposit(hand); return false; }
             Amount -= added; GameEvents.RaiseLoot(Id,added);
-            Banner.Show(true,"Подобрано",Items.Name(Id) + " ×" + added,"");
-            if (hand != null && hand == _depositHand && _insideMouth && BackpackView.I != null)
+            Banner.Show(true,"Подобрано",Items.Name(Id)+" ×"+added+(Amount>0?$"; в руке осталось {Amount}":""),"");
+            bool pouchDeposit = hand != null && hand == _depositHand && _insideMouth && BackpackView.I != null && PlayerRig.I != null && PlayerRig.I.IsXR;
+            if (pouchDeposit)
                 BackpackView.I.ConfirmDeposit(hand);
             else InteractionFeedback.Emit(transform.position, hand, true);
             if (Amount == 0)
             {
-                if (Holder != null) Holder.ClearIfHolding(this);
+                if (Holder != null)
+                {
+                    var holder = Holder;
+                    holder.ClearIfHolding(this);
+                    if (pouchDeposit) base.Release(holder, Vector3.zero);
+                }
                 foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;
-                All.Remove(this); Destroy(gameObject);
+                All.Remove(this);
+                if (pouchDeposit)
+                {
+                    if (Rb != null) { Rb.isKinematic = true; Rb.detectCollisions = false; }
+                    if (DungeonManager.I?.WorldRoot != null) transform.SetParent(DungeonManager.I.WorldRoot,true);
+                    StartCoroutine(Absorb(BackpackView.I));
+                }
+                else Destroy(gameObject);
             }
             else _collecting = false;
             return true;
         }
+        System.Collections.IEnumerator Absorb(BackpackView pouch)
+        {
+            var start=transform.position; var scale=transform.localScale;
+            const float duration=.27f;
+            for(float elapsed=0;elapsed<duration;)
+            {
+                if (pouch==null || !Tools.InDungeon) break;
+                elapsed+=Time.unscaledDeltaTime;
+                float t=Mathf.SmoothStep(0f,1f,Mathf.Clamp01(elapsed/duration));
+                transform.position=Vector3.Lerp(start,pouch.Opening,t);
+                transform.localScale=scale*Mathf.Lerp(1f,.025f,t);
+                yield return null;
+            }
+            Destroy(gameObject);
+        }
         void Update()
         {
-            var bag = BackpackView.I;
-            if (Holder != _depositHand || (bag != null ? bag.Holder : null) != _bagHand)
-            {
-                _insideMouth = false;
-                _depositHand = Holder;
-                _bagHand = bag != null ? bag.Holder : null;
-            }
-
-            if (_depositHand == null || _bagHand == null || _depositHand == _bagHand) return;
-            float distance = Vector3.Distance(transform.position, bag.Opening);
-            if (distance >= .30f) _insideMouth = false;
-            if (_insideMouth || distance >= .24f) return;
-            if (!_depositHand.RuinsContactAllowed(bag.Opening, bag.transform) ||
-                !_bagHand.RuinsContactAllowed(transform.position, transform)) return;
-            // Do not retry every frame if the bag is full, or if only part of the stack fit.
-            _insideMouth = true;
-            var hand = Holder;
-            int before = Amount;
-            bool collected = Collect(hand);
-            VrMotionDiagnostics.BackpackDeposit(PlayerRig.I, hand, Id, before - Amount, Amount,
-                collected ? "stored" : Id == ItemId.DragonScale ? "scale-unavailable" : "full");
+            var bag=BackpackView.I;
+            if (Holder != _depositHand) { _insideMouth=false; _depositHand=Holder; }
+            var rig=PlayerRig.I;
+            if (bag==null || rig==null || !rig.IsXR || !Tools.InDungeon || _depositHand==null ||
+                !_depositHand.CurrentTrackingAvailable || DeferredCapturePresentation || _collecting || rig.Health.IsDead) return;
+            float distance=Vector3.Distance(transform.position,bag.Opening);
+            if (distance>=BackpackView.DepositExit) _insideMouth=false;
+            if (_insideMouth || distance>=BackpackView.DepositReach || HudPanel.ModalOpen || DTime.Paused || Fader.I?.Busy==true) return;
+            if (!_depositHand.RuinsContactAllowed(bag.Opening,bag.transform)) return;
+            _insideMouth=true;
+            var hand=Holder; int before=Amount;
+            bool collected=Collect(hand);
+            VrMotionDiagnostics.BackpackDeposit(rig,hand,Id,before-Amount,Amount,
+                collected ? "stored" : Id==ItemId.DragonScale ? "scale-unavailable" : "full");
         }
         void OnDestroy() { All.Remove(this); if (Holder != null) Holder.ClearIfHolding(this); }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetStatics() { All.Clear(); }

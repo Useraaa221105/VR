@@ -733,24 +733,6 @@ namespace Podz
                     }
                 }
 
-                void GraveMark(Vector3 center,Vector3 normal,float scale,Color color)
-                {
-                    var right=Vector3.Cross(Vector3.up,normal).normalized;
-                    Vector3 P(Vector2 q)=>center+(right*q.x+Vector3.up*q.y)*scale;
-                    void Stroke(Vector2 a,Vector2 b,float width=.027f)
-                    {
-                        var d=(b-a).normalized;var side=new Vector2(-d.y,d.x)*width;
-                        CaveWater(P(a-side),P(a+side),P(b+side),P(b-side),color,RuinGarden);
-                    }
-                    Stroke(new Vector2(0,-.25f),new Vector2(0,.27f));
-                    foreach(int s in new[]{-1,1})
-                    {
-                        Stroke(new Vector2(0,-.04f),new Vector2(s*.18f,.12f));
-                        Stroke(new Vector2(s*.18f,.12f),new Vector2(s*.10f,.24f));
-                        Stroke(new Vector2(s*.10f,.24f),new Vector2(0,.17f));
-                    }
-                }
-
                 void SupplyCrate(Vector3 at,float width,float depth)
                 {
                     // Real metal-free wooden board box. Its base and footprint sit on a physical rock.
@@ -1377,7 +1359,7 @@ namespace Podz
                         var t=_world.InverseTransformPoint(c.transform.position);t.y=0;
                         if((t-room.center).sqrMagnitude<.2f){wall=c;break;}
                     }
-                    int cliff=0,hero=0,vines=0,lamps=0;
+                    int cliff=0,vines=0,lamps=0;
                     if(wall!=null)
                     {
                         int[,] sideTable={{-1,-1},{3,-1},{1,-1},{0,1},{-1,-1},{0,3},{3,-1},{-1,-1}};
@@ -1707,19 +1689,6 @@ namespace Podz
                     }
                     added++;
                 }
-                void OldCandle(Vector3 at,float h,bool lit)
-                {
-                    var wax=new Color(.80f,.69f,.48f);
-                    RootSection(at,at+Vector3.up*h,.023f,.019f,wax);
-                    RootSection(at+Vector3.up*h,at+Vector3.up*(h+.024f),.004f,.003f,new Color(.16f,.10f,.047f));
-                    if(lit)
-                    {
-                        var p=at+Vector3.up*(h+.023f);var ember=new Color(.96f,.55f,.15f);
-                        CaveWater(p-Vector3.right*.015f,p+Vector3.right*.015f,p+Vector3.up*.053f,p+Vector3.up*.025f,ember,AtlasEmber);
-                        CaveWater(p-Vector3.forward*.015f,p+Vector3.forward*.015f,p+Vector3.up*.053f,p+Vector3.up*.025f,ember,AtlasEmber);
-                    }
-                    added++;
-                }
 
 
 
@@ -1902,6 +1871,8 @@ namespace Podz
                     Debug.Log($"[F1 stone drips] room=05 anchored={bases.Count} minimum lower tip 2.32m; actual visible arch undersides only.");
                 }
 
+
+#if UNITY_EDITOR
                 void ArchLantern(Transform arch,Vector3 toward,int seed)
                 {
                     // A tiny flame silhouette and metal cage bonded to an EXISTING jamb.
@@ -1928,6 +1899,7 @@ namespace Podz
                     CaveWater(P(.00f,-.085f,.36f),P(.00f,-.085f,.45f),P(.00f,.056f,.43f),P(.00f,.056f,.38f),ember,AtlasEmber);
                     added++;
                 }
+#endif
 
                 void Group(string label,Bounds bounds,System.Action art,int mood=-1)
                 {

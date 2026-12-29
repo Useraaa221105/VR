@@ -166,7 +166,7 @@ namespace Podz
 
         public string LastHuntDecision { get; private set; }
         string lastLoggedHuntDecision;
-        float nextHuntLog, muteRefusalUntil;
+        float nextHuntLog, muteRefusalUntil, nextRefusalPulse;
 
         internal void ReportHuntHit(HitInfo hit, string reason, string hint = null, bool accepted = false)
         {
@@ -179,7 +179,19 @@ namespace Podz
                 Debug.Log($"[Hunt] {name} state={State} tool={hit.Type} target={hit.Collider?.name ?? "-"} speed={hit.Speed:F2} result={(accepted ? "accepted" : "rejected")} reason={reason}");
             }
             if (hint != null && (accepted || Time.unscaledTime >= muteRefusalUntil)) Hints.Show(hint, accepted ? HintPri.Window : HintPri.Error, 1.5f);
-            if (!accepted) return;
+            var hand = hit.Tool?.Holder;
+            if (accepted)
+                InteractionFeedback.HuntPulse(hand, true);
+            else
+            {
+                if (hand != null && hint != null && hit.Speed >= .5f && reason != "environment-blocked" &&
+                    Time.unscaledTime >= nextRefusalPulse && Time.unscaledTime >= muteRefusalUntil)
+                {
+                    InteractionFeedback.HuntPulse(hand, false);
+                    nextRefusalPulse = Time.unscaledTime + .35f;
+                }
+                return;
+            }
             muteRefusalUntil = Time.unscaledTime + .28f;
             if (Kind == MonsterKind.Slime) SlimeAudio.Play(SlimeAudio.Cue.Hit, hit.Point);
             else Sfx.Play(SfxId.Hit, hit.Point, .38f);
@@ -342,6 +354,7 @@ namespace Podz
         /// <summary>Какой свет сейчас у монстра (для автотеста и карточки).</summary>
         public Light3 LightNow { get; private set; }
         protected virtual bool Disguised => false;
+        internal bool HiddenForHuntGuide => Disguised;
         protected virtual bool ExtraStrikeGlow => false;
         Light _lamp;
         bool _deferGlow;

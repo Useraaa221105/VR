@@ -96,7 +96,9 @@ namespace Podz
         {
             Refresh();
             bool isNew = _f != null && _f.IsNew(Id);
-            Prim.SetColor(_glow, new Color(1f, 0.85f, 0.3f), isNew ? new Color(1f, 0.75f, 0.2f) * (0.8f + 0.6f * Mathf.Sin(Time.time * 5f)) : Color.black);
+            // Hidden slots need no per-frame material property block write.
+            if (isNew || _glow.enabled != isNew)
+                Prim.SetColor(_glow, new Color(1f, 0.85f, 0.3f), isNew ? new Color(1f, 0.75f, 0.2f) * (0.8f + 0.6f * Mathf.Sin(Time.time * 5f)) : Color.black);
             if (_glow.enabled != isNew) _glow.enabled = isNew;
         }
 

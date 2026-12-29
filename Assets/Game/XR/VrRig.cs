@@ -28,7 +28,8 @@ namespace Podz
         public NearFarInteractor RightInteractor { get; private set; }
         /// <summary>Сколько раз кнопка игры нажата через XRI (для автотеста).</summary>
         public static int XriPresses;
-        static int _dungeonUiPressFrame = -1;
+        static int _dungeonUiPressFrame = -1, _merchantUiPressFrame=-1;
+        internal static bool MerchantPressedThisFrame=>_merchantUiPressFrame==Time.frameCount;
 
         static readonly List<Pressable> _pending = new List<Pressable>();
         readonly List<InputAction> _actions = new List<InputAction>();
@@ -37,7 +38,7 @@ namespace Podz
         internal bool RefreshHeadPose() => _headPose != null && _headPose.RefreshPose();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { I = null; XriPresses = 0; _dungeonUiPressFrame = -1; _pending.Clear(); }
+        static void ResetStatics() { I = null; XriPresses = 0; _dungeonUiPressFrame = _merchantUiPressFrame = -1; _pending.Clear(); }
 
         /// <summary>Включить VR-обвязку на игроке (вызывается PlayerRig при обнаружении шлема или симулятора).</summary>
         public static VrRig Attach(PlayerRig rig)
@@ -164,7 +165,7 @@ namespace Podz
         // Touch and XRI ray must agree on which panel owns the dungeon trigger.
         internal static bool AllowsTriggerPress(Pressable p)
         {
-            if (p == null || !p.Interactable || !DebugOverlay.AllowsPress(p) || !TavernMerchantMenu.AllowsPress(p)) return false;
+            if (GameMenu.Blocking || BackpackView.Open || MerchantPressedThisFrame || p == null || !p.isActiveAndEnabled || !p.Interactable || !DebugOverlay.AllowsPress(p) || !TavernMerchantMenu.AllowsPress(p)) return false;
             if (!ToolRules.InDungeon) return true;
             if (!p.isActiveAndEnabled || _dungeonUiPressFrame == Time.frameCount ||
                 (Fader.I != null && Fader.I.Busy) || DragonAdventure.I?.DeathOpen == true) return false;
@@ -176,6 +177,8 @@ namespace Podz
         internal static void DispatchTriggerPress(Pressable p)
         {
             // A close button must not let the other hand click through in the same frame.
+            if(!AllowsTriggerPress(p))return;
+            if(TavernMerchantMenu.IsOpen) _merchantUiPressFrame=Time.frameCount;
             if (ToolRules.InDungeon && HudPanel.ModalOpen) _dungeonUiPressFrame = Time.frameCount;
             p.Press();
         }

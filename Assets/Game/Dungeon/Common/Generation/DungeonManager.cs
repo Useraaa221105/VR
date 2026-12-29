@@ -280,6 +280,7 @@ namespace Podz
                 RHEnvironment.Install(_root, _layout, level, startPos);
             }
             if(level==1) TryMountCaveFallingStone();
+            if(level==3) DungeonFoley.InstallFortressWind(_root,startPos);
             BackpackView.ClosePanel();
             PlayerRig.I.Teleport(startPos, 0f);
             PlayerRig.I.Health.ClearVisuals();
@@ -297,7 +298,7 @@ namespace Podz
             if ((rig?.Left?.Held is DungeonLoot left && left != null && left.Amount > 0) ||
                 (rig?.Right?.Held is DungeonLoot right && right != null && right.Amount > 0))
             {
-                Hints.Show("Убери добычу в рюкзак или отпусти. Войди в портал снова.", HintPri.Danger, 5f);
+                Hints.Show("Убери добычу в мешочек или отпусти. Войди в портал снова.", HintPri.Danger, 5f);
                 return;
             }
             if (next == 0) Exit(false);
@@ -1190,7 +1191,7 @@ namespace Podz
                 if (died) PlayerRig.I.Health.Revive(); // пункт 11: таверна НЕ лечит; после обморока Тоби ставит на ноги (это не лечение, а «новая попытка»)
                 WorldLighting.Apply(WorldLighting.Tavern);
                 string msg = moved > 0 ? $"В ледник на кухне: {moved} шт.: {string.Join(", ", parts)}" : "Без добычи";
-                if (lost > 0) msg += $" (осталось в рюкзаке: {lost})";
+                if (lost > 0) msg += $" (осталось в мешочке: {lost})";
                 LastHomeLoot = msg;
                 Hints.Show(died ? "Тоби вытащил тебя в таверну. " + msg : msg, HintPri.Window, 5f);
                 if (moved > 0) Banner.Show(true, "Добыча в леднике!", string.Join(", ", parts), ControlHints.ForMode("Ледник у правой стены кухни. Подойди и нажми E", "Ледник у правой стены кухни. Нажми кнопку указательным курком"));

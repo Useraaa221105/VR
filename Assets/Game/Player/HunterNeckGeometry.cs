@@ -102,10 +102,12 @@ namespace Podz
             const int Rings=7;
             readonly SkinnedMeshRenderer face;readonly NeckData data;readonly Transform head,chest;
             readonly GameObject obj;readonly Mesh mesh;readonly Vector3[] points,normals,topWorld,topWorldNormals;readonly Vector4[] tangents;readonly int count;
+            readonly float[] chestWeights;
             public int VertexCount=>points.Length;
             public LiveNeck(SkinnedMeshRenderer face,NeckData data,Transform head,Transform chest)
             {
                 this.face=face;this.data=data;this.head=head;this.chest=chest;count=data.positions.Length;
+                chestWeights=new float[count];for(int i=0;i<count;i++)chestWeights[i]=Chest(data.weights[i]);
                 obj=new GameObject("Hunter continuous articulated neck");obj.layer=face.gameObject.layer;obj.transform.SetParent(face.transform,false);
                 mesh=new Mesh{name="Hunter neck fitted live curved rings"};mesh.MarkDynamic();points=new Vector3[count*Rings+1];normals=new Vector3[points.Length];tangents=new Vector4[points.Length];topWorld=new Vector3[count];topWorldNormals=new Vector3[count];
                 var uv=new Vector2[points.Length];Vector2 centerUV=Vector2.zero;for(int i=0;i<count;i++)centerUV+=data.uv[i];centerUV/=count;
@@ -127,18 +129,21 @@ namespace Podz
                 var m0=head.localToWorldMatrix*data.bindposes[0];var m1=chest.localToWorldMatrix*data.bindposes[1];
                 var center=Vector3.zero;for(int i=0;i<count;i++)
                 {
-                    float w=Chest(data.weights[i]);topWorld[i]=m0.MultiplyPoint3x4(data.positions[i])*(1-w)+m1.MultiplyPoint3x4(data.positions[i])*w;
+                    float w=chestWeights[i];topWorld[i]=m0.MultiplyPoint3x4(data.positions[i])*(1-w)+m1.MultiplyPoint3x4(data.positions[i])*w;
                     topWorldNormals[i]=(m0.MultiplyVector(data.normals[i])*(1-w)+m1.MultiplyVector(data.normals[i])*w).normalized;center+=topWorld[i];
                 }center/=count;
                 // Under the existing collar, not the sternum origin. Chest rests deliberately behind the HMD;
                 // a curved, oriented section prevents linear skin interpolation from producing a flat wedge.
                 var bottom=chest.TransformPoint(new Vector3(0,.077f,.075f));var headDown=-head.up;var chestDown=-chest.up;float length=Vector3.Distance(center,bottom);
                 float reach=Mathf.Clamp(length*.26f,.025f,.045f);var controlA=center+headDown*reach;var controlB=bottom-chestDown*reach;
-                var invHead=Quaternion.Inverse(head.rotation);var local=obj.transform;
+                // Cache the unchanged transforms once per pose instead of querying native Transform for every vertex.
+                var headRotation=head.rotation;var chestRotation=chest.rotation;
+                var invHead=Quaternion.Inverse(headRotation);var local=obj.transform;
+                var worldToLocal=local.worldToLocalMatrix;var invLocalRotation=Quaternion.Inverse(local.rotation);
                 for(int ring=0;ring<Rings;ring++)
                 {
                     float t=(float)ring/(Rings-1);var c=Curve(center,controlA,controlB,bottom,t);var dir=Direction(center,controlA,controlB,bottom,t);if(dir.sqrMagnitude<.5f)dir=Vector3.Lerp(headDown,chestDown,t).normalized;
-                    var basis=Quaternion.Slerp(head.rotation,chest.rotation,t*t);var frame=Quaternion.FromToRotation(-(basis*Vector3.up),dir)*basis;
+                    var basis=Quaternion.Slerp(headRotation,chestRotation,t*t);var frame=Quaternion.FromToRotation(-(basis*Vector3.up),dir)*basis;
                     var sx=1+.13f*t*t;var sz=1+.08f*t*t;
                     for(int i=0;i<count;i++)
                     {
@@ -149,11 +154,11 @@ namespace Podz
                             var offset=invHead*(topWorld[i]-center);offset=new Vector3(offset.x*sx,offset.y*(1-t),offset.z*sz);var radial=frame*offset;
                             v=c+radial;var no=(radial-dir*Vector3.Dot(radial,dir)).normalized;var previous=frame*(invHead*topWorldNormals[i]);n=Vector3.Lerp(previous,no,Mathf.SmoothStep(0,1,t)*.65f).normalized;
                         }
-                        points[j]=local.InverseTransformPoint(v);normals[j]=local.InverseTransformDirection(n).normalized;
-                        float skinW=Chest(data.weights[i]);var sourceT=(Vector3)data.tangents[i];var worldT=ring==0?(m0.MultiplyVector(sourceT)*(1-skinW)+m1.MultiplyVector(sourceT)*skinW):frame*sourceT;worldT=Vector3.ProjectOnPlane(worldT,n).normalized;if(worldT.sqrMagnitude<.5f)worldT=Vector3.Cross(dir,n).normalized;var tt=local.InverseTransformDirection(worldT);tangents[j]=new Vector4(tt.x,tt.y,tt.z,data.tangents[i].w);
+                        points[j]=worldToLocal.MultiplyPoint3x4(v);normals[j]=(invLocalRotation*n).normalized;
+                        float skinW=chestWeights[i];var sourceT=(Vector3)data.tangents[i];var worldT=ring==0?(m0.MultiplyVector(sourceT)*(1-skinW)+m1.MultiplyVector(sourceT)*skinW):frame*sourceT;worldT=Vector3.ProjectOnPlane(worldT,n).normalized;if(worldT.sqrMagnitude<.5f)worldT=Vector3.Cross(dir,n).normalized;var tt=invLocalRotation*worldT;tangents[j]=new Vector4(tt.x,tt.y,tt.z,data.tangents[i].w);
                     }
                 }
-                points[points.Length-1]=local.InverseTransformPoint(bottom);normals[normals.Length-1]=local.InverseTransformDirection(chestDown).normalized;
+                points[points.Length-1]=worldToLocal.MultiplyPoint3x4(bottom);normals[normals.Length-1]=(invLocalRotation*chestDown).normalized;
                 mesh.vertices=points;mesh.normals=normals;mesh.tangents=tangents;mesh.RecalculateBounds();
             }
             public void Dispose(){if(obj!=null)UnityEngine.Object.Destroy(obj);if(mesh!=null)UnityEngine.Object.Destroy(mesh);}
