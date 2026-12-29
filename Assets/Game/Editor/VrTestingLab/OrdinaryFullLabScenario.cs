@@ -574,10 +574,10 @@ namespace Podz.EditorLab
                     check("ruins-corridor-profile", false, "Requires fresh isolated test profile, God OFF.");
                     yield break;
                 }
-                yield return MenuButton("Инструменты и +1000", "ruins-corridor-test-setup-kit",
+                yield return AssistedSetup(FixtureAction.GrantKit,0, "ruins-corridor-test-setup-kit",
                     () => P.Has(ToolType.Cleaver), () => "Test setup through the real VR button only.");
                 if (!reached) yield break;
-                yield return MenuButton("Этаж 2", "ruins-corridor-test-setup-floor",
+                yield return AssistedSetup(FixtureAction.EnterFloor,2, "ruins-corridor-test-setup-floor",
                     () => RuinsCorridorReady, () => "Test setup entered floor 2 through the real VR button; God OFF.");
                 if (!reached) yield break;
                 Neutral();

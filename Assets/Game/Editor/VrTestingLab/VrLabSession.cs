@@ -71,7 +71,6 @@ namespace Podz.EditorLab
         [MenuItem(Menu + "Test Movement")]
         public static void TestMovement() => Start("movement", false, 20261218);
         [MenuItem(Menu + "Test Inventory")] public static void TestInventory() => Start("Test Inventory", false, 20261218);
-        [MenuItem(Menu + "Test Cheats")] public static void TestCheats() => Start("Test Cheats", true, 20261218);
         [MenuItem(Menu + "Test Floor")] public static void TestFloor() => Start("Test Floor", false, 20261218);
         [MenuItem(Menu + "Test Slime")] public static void TestSlime() => Start("Test Slime", false, 20261218);
         [MenuItem(Menu + "Test Dragon Defense")] public static void TestDragonDefense() => Start("Test Dragon Defense", true, 20261218);

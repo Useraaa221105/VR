@@ -89,7 +89,7 @@ namespace Podz
         // only the audible cue is rate-limited, using its wet dedicated voice.
         internal void Damage(float amount, string source, bool slimeContactSound)
         {
-            if (amount <= 0 || HP <= 0 || GameMenu.TrainingMode || EntryProtected || (DebugOverlay.TestMode && Guide.God)) return;
+            if (amount <= 0 || HP <= 0 || GameMenu.TrainingMode || EntryProtected || GameMenu.AllToolsImmortality || (DebugOverlay.TestMode && Guide.God)) return;
             HP -= amount;
             if (slimeContactSound)
             {

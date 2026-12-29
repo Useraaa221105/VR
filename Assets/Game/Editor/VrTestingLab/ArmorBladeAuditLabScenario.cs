@@ -467,10 +467,10 @@ namespace Podz.EditorLab
                     !SaveSystem.VrLabProfileActive || !SaveSystem.VrLabProfileCheats)
                 { check("armor-blade-audit-isolated", false, "Requires a fresh isolated lab profile, God OFF."); yield break; }
 
-                yield return MenuButton("Инструменты и +1000", "armor-edge-kit",
+                yield return AssistedSetup(FixtureAction.GrantKit,0, "armor-edge-kit",
                     () => P.Has(ToolType.Hammer), () => "setup via menu: tool unlock only");
                 if (!reached || !P.Has(ToolType.Hammer)) yield break;
-                yield return MenuButton("Этаж 3", "armor-edge-floor",
+                yield return AssistedSetup(FixtureAction.EnterFloor,3, "armor-edge-floor",
                     () => FortressLive, () => $"setup via menu: floor={D.Level}; God={Guide.God}");
                 if (!reached || !FortressLive) yield break;
 

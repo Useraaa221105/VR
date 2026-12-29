@@ -87,6 +87,7 @@ namespace Podz
         [SerializeField] Transform _root;
         Transform _rightRoot;
         Renderer _rightBg;
+        GameObject _immortalityIndicator;
         [SerializeField] Renderer _bg, _barBg, _bar, _coin, _coinIn;
         [SerializeField] TextMesh _hpLabel, _hp, _coins, _place;
 
@@ -131,6 +132,17 @@ namespace Podz
             }
             Prim.SetOverlayColor(_bg, HudTint);
             MenuStyle.Texture(_bg,"ButtonLeather");MenuStyle.Texture(_rightBg,"ButtonLeather");
+            if(GameMenu.AllTools && _immortalityIndicator==null)
+            {
+                var root=new GameObject("AllToolsImmortalityIndicator").transform;
+                root.SetParent(_root,false); root.localPosition=Vector3.zero;
+                var icon=MenuStyle.ShieldIcon(root,new Vector3(.045f,-.187f,.001f),.055f);
+                icon.sortingOrder=4; MenuStyle.ShieldTint(icon,true);
+                var text=Prim.Text(root,new Vector3(.085f,-.187f,0),"Бессмертие",.034f,new Color(1f,.79f,.25f),TextAnchor.MiddleLeft);
+                text.GetComponent<MeshRenderer>().sortingOrder=6;Prim.FitWidth(text,.515f);
+                _immortalityIndicator=root.gameObject;
+                _immortalityIndicator.SetActive(GameMenu.AllToolsImmortality);
+            }
             Layout();
 #if UNITY_EDITOR
             if (Application.isPlaying) QueueGameViewPresentation();
@@ -229,6 +241,8 @@ namespace Podz
         void Update()
         {
             if (P == null || _root == null) return;
+            if(_immortalityIndicator!=null && _immortalityIndicator.activeSelf!=GameMenu.AllToolsImmortality)
+                _immortalityIndicator.SetActive(GameMenu.AllToolsImmortality);
             bool hide = ModalOpen && !GameMenu.GearOpen; // большой экран ледника — HUD не налезает на него
             if (_root.gameObject.activeSelf == hide) _root.gameObject.SetActive(!hide);
             if (_rightRoot != null && _rightRoot.gameObject.activeSelf == hide) _rightRoot.gameObject.SetActive(!hide);
@@ -252,7 +266,6 @@ namespace Podz
             string floorName = dm != null && dm.InDungeon ? DungeonManager.FloorDisplayName(dm.Level) : "Таверна";
             string place = $"{floorName}\nМешочек {Inventory.Backpack.Total}/{Inventory.Backpack.Capacity}";
             if (dm != null && dm.InDungeon && P.IsXR) place += $"\nX: набор   A: мешочек   B: {Elixirs.Count}   Y: книга";
-            if (Guide.God) place += "\nБессмертие";
             if (_place.text != place)
             {
                 _place.characterSize = 0.042f * 10f / 64f;

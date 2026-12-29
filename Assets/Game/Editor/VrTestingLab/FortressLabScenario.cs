@@ -512,10 +512,10 @@ namespace Podz.EditorLab
                     !SaveSystem.VrLabProfileActive || !SaveSystem.VrLabProfileCheats)
                 { check(subject + "-isolated-profile", false, "requires a fresh isolated cheats profile and God OFF"); yield break; }
 
-                yield return MenuButton("Инструменты и +1000", subject + "-issue-kit",
-                    () => P.Has(ToolType.Hammer), () => "only setup: hammer unlocked by the actual menu trigger");
+                yield return AssistedSetup(FixtureAction.GrantKit,0, subject + "-issue-kit",
+                    () => P.Has(ToolType.Hammer), () => "only setup: hammer unlocked by isolated Editor fixture");
                 if (!reached || !P.Has(ToolType.Hammer)) yield break;
-                yield return MenuButton("Этаж 3", subject + "-enter-fortress",
+                yield return AssistedSetup(FixtureAction.EnterFloor,3, subject + "-enter-fortress",
                     () => FortressLive, () => $"floor={D.Level}; only setup: menu selects floor 3; god={Guide.God}");
                 if (!reached || !FortressLive) yield break;
 

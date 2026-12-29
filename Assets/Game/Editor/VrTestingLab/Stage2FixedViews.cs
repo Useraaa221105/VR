@@ -99,7 +99,7 @@ namespace Podz.EditorLab
             {
                 if (!SaveSystem.VrLabProfileActive || !SaveSystem.VrLabProfileCheats || !DebugOverlay.TestMode || Guide.God)
                 { check("perf-isolation", false, "Requires fresh isolated fixed-view profile, God off"); yield break; }
-                yield return MenuButton("Инструменты и +1000", "perf-kit", ()=>P != null && P.Has(ToolType.Cleaver),
+                yield return AssistedSetup(FixtureAction.GrantKit,0, "perf-kit", ()=>P != null && P.Has(ToolType.Cleaver),
                     ()=>"Isolated loadout only; no effects during a measured window");
                 if (!reached || P == null || !P.Has(ToolType.Shield))
                 { check("perf-kit-ready", false, "The complete fixed benchmark loadout was not obtained."); yield break; }
@@ -107,7 +107,7 @@ namespace Podz.EditorLab
                 for (int level = 1; level <= 4; level++)
                 {
                     int floor = level;
-                    yield return MenuButton("Этаж "+floor, "perf-enter-"+floor,
+                    yield return AssistedSetup(FixtureAction.EnterFloor,floor, "perf-enter-"+floor,
                         ()=>D != null && D.InDungeon && D.Level == floor && Steady && !DebugOverlay.VrMenuOpen,
                         ()=>"floor="+D?.Level);
                     if (!reached || D == null || D.Level != floor || !Steady || P.Cam == null)
@@ -146,14 +146,14 @@ namespace Podz.EditorLab
                     for (int level = 1; level <= 4; ++level)
                     {
                         int floor = level;
-                        yield return MenuButton("Этаж "+floor, $"perf-cycle-{cycle}-enter-{floor}",
+                        yield return AssistedSetup(FixtureAction.EnterFloor,floor, $"perf-cycle-{cycle}-enter-{floor}",
                             ()=>D != null && D.InDungeon && D.Level == floor && Steady && !DebugOverlay.VrMenuOpen,
                             ()=>"floor="+D?.Level);
                         if (!reached) yield break;
                         yield return SettleForMemory(cycle, floor, options.Warmup);
                         if (!reached) yield break;
                     }
-                    yield return MenuButton("В таверну", $"perf-cycle-{cycle}-return",
+                    yield return AssistedSetup(FixtureAction.ReturnHome,0, $"perf-cycle-{cycle}-return",
                         ()=>D != null && !D.InDungeon && Steady && !DebugOverlay.VrMenuOpen,
                         ()=>"menu return to isolated start; no kitchen interaction");
                     if (!reached) yield break;
@@ -181,11 +181,11 @@ namespace Podz.EditorLab
             {
                 if (!SaveSystem.VrLabProfileActive || !SaveSystem.VrLabProfileCheats)
                 { check("perf-isolation",false,"Requires new isolated editor-only profile"); yield break; }
-                yield return MenuButton("Инструменты и +1000", "perf-kit", ()=>P.Has(ToolType.Cleaver), ()=>"Test kit only");
+                yield return AssistedSetup(FixtureAction.GrantKit,0, "perf-kit", ()=>P.Has(ToolType.Cleaver), ()=>"Test kit only");
                 for (int floor=1; floor<=4; floor++)
                 {
                     int level = floor;
-                    yield return MenuButton("Этаж "+level, "perf-enter-"+level, ()=>D!=null && D.InDungeon && D.Level==level && Steady && !DebugOverlay.VrMenuOpen, ()=>"floor="+D?.Level);
+                    yield return AssistedSetup(FixtureAction.EnterFloor,level, "perf-enter-"+level, ()=>D!=null && D.InDungeon && D.Level==level && Steady && !DebugOverlay.VrMenuOpen, ()=>"floor="+D?.Level);
                     if (D==null || D.Level!=level || !Steady) yield break;
                     Neutral();
                     // Use the entry pose on 1–3, and keep the entrance view on floor 4

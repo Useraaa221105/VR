@@ -15,12 +15,15 @@ namespace Podz
         enum Destination { None, Home, Normal, NewNormal, AllTools, Training }
         static Destination pending;
         static bool initialized, allTools, menuOnly, fresh, boolSaveFresh, training;
+        static bool immortalityRequested;
         static bool? menuHints;
         static int blockFrame = -1, activatedFrame = -1;
         static bool awaitingNeutral;
         static float releaseAt;
         public static GameMenu I { get; private set; }
         public static bool AllTools => allTools;
+        // Session-only: never stored in profile or PlayerPrefs. Main-menu selection applies only to AllTools.
+        public static bool AllToolsImmortality => allTools && !menuOnly && !training && immortalityRequested;
         public static bool TrainingMode => training;
         public static bool MenuOnly => menuOnly;
         public static bool Fresh => fresh;
@@ -35,7 +38,7 @@ namespace Podz
         static void Reset()
         {
             I=null; pending=Destination.None; initialized=allTools=menuOnly=fresh=boolSaveFresh=training=false;
-            menuHints=null; blockFrame=activatedFrame=-1; awaitingNeutral=false;releaseAt=0;
+            immortalityRequested=false; menuHints=null; blockFrame=activatedFrame=-1; awaitingNeutral=false;releaseAt=0;
         }
 
         public static void BeginScene()
@@ -44,6 +47,7 @@ namespace Podz
             if (pending != Destination.None)
             {
                 releaseAt=Time.unscaledTime+.28f;
+                if(pending!=Destination.AllTools) immortalityRequested=false;
                 menuOnly=pending==Destination.Home;
                 training=pending==Destination.Training;
                 if (!menuOnly)
@@ -80,7 +84,7 @@ namespace Podz
 
         class Entry
         {
-            public Rect Area;
+            public Rect Area; public Vector2? NavCenter;
             public Action<HandController> Action;
             public Renderer Surface;
             public Color Base, Highlight;
@@ -88,7 +92,7 @@ namespace Podz
             public ToolType? Tool;
             public bool Enabled=true; public bool Stow;
             public TextMesh Availability;
-            public Renderer Icon;
+            public Renderer Icon, Glow;
             public GameObject Lock;
             public bool Available;
             public string Note;
@@ -204,7 +208,7 @@ namespace Podz
                 {
                     Vector2 leftAxis=left?XRIn.Stick(XRNode.LeftHand):Vector2.zero;
                     Vector2 rightAxis=right?XRIn.Stick(XRNode.RightHand):Vector2.zero;
-                    navigation.TickPair(leftAxis,left&&!GearOpen,rightAxis,right,entries.Count,i=>entries[i].Enabled,i=>entries[i].Area.center);
+                    navigation.TickPair(leftAxis,left&&!GearOpen,rightAxis,right,entries.Count,i=>entries[i].Enabled,i=>entries[i].NavCenter??entries[i].Area.center);
                     if(!GearOpen)
                     {
                         HandleStickClick(0,p.Left,left);
@@ -215,7 +219,7 @@ namespace Podz
             else
             {
                 if (DIn.Down(Key.X) && CanOpen) ToggleGear();
-                if (DIn.Down(Key.F2) && !ControlHints.DeveloperKeys && !menuOnly) TogglePause();
+                if (DIn.Down(Key.F2) && !menuOnly) TogglePause();
                 if (Open && !menuOnly && DIn.Down(Key.Escape)) Close();
                 if(Open && Time.unscaledTime>=inputReadyAt && Mouse.current!=null && !Mouse.current.leftButton.isPressed) mouseArmed=true;
                 if (Open && mouseArmed && DIn.LMB && Mouse.current!=null && Time.unscaledTime>=inputReadyAt)
@@ -341,7 +345,8 @@ namespace Podz
                     var resume=Row(SaveSystem.HasNormalSave()?"Продолжить игру":"Продолжить (нет сохранения)",.25f,()=>{if(SaveSystem.HasNormalSave())Switch(Destination.Normal);});
                     if(!SaveSystem.HasNormalSave()){resume.Enabled=false;resume.Base=new Color(.13f,.12f,.10f);Prim.SetOverlayColor(resume.Surface,resume.Base);resume.Label.color=new Color(.55f,.52f,.47f);}
                     Row("Новая игра",.15f,()=>Show(View.ConfirmNew));
-                    Row("Игра со всеми инструментами",.05f,()=>Switch(Destination.AllTools));
+                    Button("Игра со всеми инструментами",-.165f,.05f,.77f,.095f,_=>Switch(Destination.AllTools),Brown,.050f).NavCenter=new Vector2(0,.05f);
+                    ImmortalityButton(.395f,.05f,.31f,true);
                     Row("Тренировка (без сохранения)",-.05f,()=>Switch(Destination.Training));
                     Row("Настройки",-.15f,()=>Sub(View.Settings));
                     Row("Управление",-.25f,()=>Sub(View.Controls));
@@ -350,12 +355,25 @@ namespace Podz
                 case View.Pause:
                     Title("ПАУЗА");
                     Line(training?(TrainingLesson.I?.Step>=6?"Тренировка завершена. Прогресс не сохранён":"Тренировка: прогресс не сохраняется"):AllTools?"Режим со всеми инструментами":"Обычная игра",.35f,.033f,Gold);
-                    Row("Продолжить игру",.24f,()=>Close());
-                    Row("Настройки",.12f,()=>Sub(View.Settings));
-                    Row("Управление",0f,()=>Sub(View.Controls));
-                    Row("Бестиарий",-.12f,()=>{Close(false);Bestiary.ToggleBook();blockFrame=Time.frameCount;});
-                    Row("Как охотиться",-.24f,()=>{Close(false);HuntIntro.ShowNow();blockFrame=Time.frameCount;});
-                    Row("В главное меню",-.36f,()=>Show(View.ConfirmHome));
+                    if(AllTools && !training)
+                    {
+                        Row("Продолжить игру",.25f,()=>Close());
+                        ImmortalityButton(0,.15f,1.10f,false);
+                        Row("Настройки",.05f,()=>Sub(View.Settings));
+                        Row("Управление",-.05f,()=>Sub(View.Controls));
+                        Row("Бестиарий",-.15f,()=>{Close(false);Bestiary.ToggleBook();blockFrame=Time.frameCount;});
+                        Row("Как охотиться",-.25f,()=>{Close(false);HuntIntro.ShowNow();blockFrame=Time.frameCount;});
+                        Row("В главное меню",-.35f,()=>Show(View.ConfirmHome));
+                    }
+                    else
+                    {
+                        Row("Продолжить игру",.24f,()=>Close());
+                        Row("Настройки",.12f,()=>Sub(View.Settings));
+                        Row("Управление",0f,()=>Sub(View.Controls));
+                        Row("Бестиарий",-.12f,()=>{Close(false);Bestiary.ToggleBook();blockFrame=Time.frameCount;});
+                        Row("Как охотиться",-.24f,()=>{Close(false);HuntIntro.ShowNow();blockFrame=Time.frameCount;});
+                        Row("В главное меню",-.36f,()=>Show(View.ConfirmHome));
+                    }
                     break;
                 case View.Gear:
                     Title("СНАРЯЖЕНИЕ");
@@ -510,6 +528,36 @@ namespace Podz
             var entry=new Entry{Area=new Rect(x-w/2,y-h/2,w,h),Action=action,Surface=surf,Base=color,Highlight=new Color(.47f,.31f,.14f),Label=t};
             entries.Add(entry); return entry;
         }
+        void ImmortalityButton(float x,float y,float width,bool mainChoice)
+        {
+            Entry entry=null;
+            entry=Button("",x,y,width,.095f,_=>
+            {
+                if(mainChoice ? view!=View.Main || !menuOnly : view!=View.Pause || !AllTools || training || menuOnly) return;
+                immortalityRequested=!immortalityRequested;
+                RefreshImmortality(entry,mainChoice);
+            },Brown,mainChoice?.033f:.044f);
+            float iconX=mainChoice?x-width*.5f+.045f:x-.30f;
+            float iconSize=mainChoice?.064f:.070f;
+            entry.Glow=MenuStyle.ShieldIcon(panel,new Vector3(iconX,y,.003f),iconSize*1.30f);
+            entry.Icon=MenuStyle.ShieldIcon(panel,new Vector3(iconX,y,-.007f),iconSize);
+            entry.Label.transform.localPosition=new Vector3(mainChoice?x+.04f:x+.05f,y,-.012f);
+            RefreshImmortality(entry,mainChoice);
+        }
+        void RefreshImmortality(Entry entry,bool compact)
+        {
+            bool on=immortalityRequested;
+            entry.Label.text=compact?"Бессмертие\n"+(on?"ВКЛ":"ВЫКЛ"):"Бессмертие: "+(on?"ВКЛ":"ВЫКЛ");
+            entry.Label.color=on?Gold:new Color(.83f,.83f,.81f);
+            Prim.FitWidth(entry.Label,compact?.205f:.71f);
+            entry.Base=on?new Color(.38f,.25f,.075f):new Color(.19f,.17f,.145f);
+            entry.Highlight=on?new Color(.60f,.39f,.11f):new Color(.37f,.29f,.19f);
+            Prim.SetOverlayColor(entry.Surface,entries.IndexOf(entry)==hover?entry.Highlight:entry.Base);
+            MenuStyle.ShieldTint(entry.Icon,on);
+            entry.Glow.gameObject.SetActive(on);
+            if(on)Prim.SetOverlayColor(entry.Glow,new Color(1f,.77f,.20f,.30f));
+        }
+
         static readonly string[] IconKeys={"T01_Spatula","T02_Net","T03_Cleaver","T04_Hammer","T05_Shield"};
         void GearEntry(ToolType type,int index,float x,float y)
         {
@@ -603,6 +651,7 @@ namespace Podz
         void Switch(Destination to)
         {
             if(pending!=Destination.None)return;
+            if(to!=Destination.AllTools)immortalityRequested=false;
             pending=to;
             awaitingNeutral=true;
             blockFrame=Time.frameCount;

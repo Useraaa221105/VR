@@ -5,14 +5,14 @@ using UnityEngine;
 
 namespace Podz.EditorLab
 {
-    // All changes to the game below originate with the simulated input device.
-    // Unity objects are used for observations and to aim, never to invoke gameplay.
+    // Gameplay checks use simulated input. Assisted setups are explicitly marked
+    // editor-only fixtures with isolated profiles; they are not player UI tests.
     public static partial class LabGameScenario
     {
         public static bool Supports(string scenario) =>
             IsKitchenTest(scenario) ||
             scenario == "Test Controllers" || scenario == "Test Movement" || scenario == "Test Belt" || scenario == "Test Elixir Belt" || scenario == "Test Hybrid Main" || scenario == "Test Hybrid Dungeon" || scenario == "Test Hybrid Merchant" || scenario == "Test Foley" ||
-            scenario == "Test Inventory" || scenario == "Test Slime Face" || scenario == "Test Slime Face Right" || scenario == "Test Status HUD" || scenario == "Test Cheats" ||
+            scenario == "Test Inventory" || scenario == "Test Slime Face" || scenario == "Test Slime Face Right" || scenario == "Test Status HUD" ||
             scenario == "Test Floor" || scenario == "Test Ordinary Full" || scenario == "Test Slime" || scenario == "Test Dragon Defense" || scenario == "Test Mushroom" || scenario == "Test Ordinary Progression" || scenario == "Test Mandrake" || scenario == "Test Dragon Phase One" || scenario == "Test Basilisk" || scenario == "Test Dragon Full" || scenario == "Test Mimic" || scenario == "Test Living Armor" || scenario == "Test Ruins Corridor" || scenario == "Test Armor Blade Audit" || scenario == "Test Ordinary Six Hunts" || scenario == "Stage2 Fixed Views";
 
         public static IEnumerator Run(string scenario, Action<VrInputFrame> send, Action<string> capture,
@@ -116,34 +116,6 @@ namespace Podz.EditorLab
                 yield return Hold(label + "-release", .12f);
             }
 
-            static Pressable Button(string label)
-            {
-                var panel = GameObject.Find("Меню разработчика VR");
-                if (panel == null) return null;
-                // Older test scenarios identify the same four buttons by their former captions.
-                if (label.StartsWith("Этаж ", StringComparison.Ordinal) && int.TryParse(label.Substring(5), out int floor) && floor >= 1 && floor <= 4)
-                    label = DungeonManager.FloorDisplayName(floor);
-                if (label == "Восстановить HP") label = "Восстановить здоровье";
-                foreach (var b in panel.GetComponentsInChildren<Pressable>())
-                    if (b.Label != null && string.Equals(b.Label.text, label, StringComparison.Ordinal)) return b;
-                return null;
-            }
-
-            IEnumerator OpenCheats(string step)
-            {
-                Neutral();
-                yield return Hold(step + "-neutral-before", .15f);
-                if (!DebugOverlay.VrMenuOpen)
-                {
-                    StickL(Vector2.zero, true);
-                    yield return Hold(step + "-hold-left-stick-click", .80f);
-                    StickL(Vector2.zero);
-                    yield return Hold(step + "-left-stick-release", .14f);
-                }
-                reached = DebugOverlay.VrMenuOpen;
-                check(step, reached, "long left-stick click, expected VR test profile menu");
-            }
-
             public IEnumerator Run(string scenario)
             {
                 yield return WaitFor("observe-real-xr-first", () => Steady, 25f);
@@ -167,7 +139,6 @@ namespace Podz.EditorLab
                     case "Test Foley": yield return Foley(); break;
                     case "Test Inventory": yield return Inventory(); break;
                     case "Test Status HUD": yield return StatusHud(); break;
-                    case "Test Cheats": yield return Cheats(); break;
                     case "Test Floor": yield return Floor(); break;
                     case "Test Slime": yield return OrdinarySlime(); break;
                     case "Test Slime Face": yield return SlimeFaceProbe(); break;
@@ -1903,10 +1874,10 @@ namespace Podz.EditorLab
             {
                 if (!DebugOverlay.TestMode || Guide.God || D == null)
                 { check("dragon-lab-profile", false, "requires isolated cheats profile and God OFF"); yield break; }
-                yield return MenuButton("Инструменты и +1000", "dragon-issue-tools",
-                    () => P.Has(ToolType.Shield), () => "shield unlocked through actual menu trigger");
+                yield return AssistedSetup(FixtureAction.GrantKit,0, "dragon-issue-tools",
+                    () => P.Has(ToolType.Shield), () => "shield unlocked by isolated Editor fixture");
                 if (!reached || !P.Has(ToolType.Shield)) yield break;
-                yield return MenuButton("Этаж 4", "dragon-arena-entry",
+                yield return AssistedSetup(FixtureAction.EnterFloor,4, "dragon-arena-entry",
                     () => D.InDungeon && D.Level == 4 && Steady && !DebugOverlay.VrMenuOpen,
                     () => $"floor={D.Level}; isolated arena entry with cheats; combat God OFF");
                 if (!reached || D.Level != 4) yield break;
@@ -2119,19 +2090,19 @@ namespace Podz.EditorLab
             {
                 if (!Steady || !DebugOverlay.TestMode || Guide.God || D == null)
                 { check("dragon-phase-one-profile", false, "requires a fresh isolated cheats profile, God OFF"); yield break; }
-                yield return MenuButton("Инструменты и +1000", "dragon-phase-one-real-kit",
+                yield return AssistedSetup(FixtureAction.GrantKit,0, "dragon-phase-one-real-kit",
                     () => P.Has(ToolType.Shield) && P.Has(ToolType.Cleaver),
-                    () => $"shield={P.Has(ToolType.Shield)}; cleaver={P.Has(ToolType.Cleaver)}; menu trigger");
+                    () => $"shield={P.Has(ToolType.Shield)}; cleaver={P.Has(ToolType.Cleaver)}; isolated Editor fixture");
                 if (!reached) yield break;
                 var previous = D.WorldRoot;
-                yield return MenuButton("Этаж 4", "dragon-phase-one-real-entry",
+                yield return AssistedSetup(FixtureAction.EnterFloor,4, "dragon-phase-one-real-entry",
                     () => D.InDungeon && D.Level == 4 && D.WorldRoot != previous && Steady && !DebugOverlay.VrMenuOpen,
                     () => $"floor={D.Level}; new arena={D.WorldRoot != previous}; God={Guide.God}");
                 if (!reached) yield break;
                 yield return DragonPhaseOneSmoke(follow);
             }
 
-            // Can also be called directly from Cheats() immediately after its successful floor-4 entry.
+            // Can be called after an explicit isolated Editor floor-4 fixture.
             IEnumerator DragonPhaseOneSmoke(bool follow=false)
             {
                 Neutral();
@@ -2647,14 +2618,14 @@ namespace Podz.EditorLab
                 {
                     bool assisted = Steady && DebugOverlay.TestMode && SaveSystem.VrLabProfileActive &&
                         SaveSystem.VrLabProfileCheats && !Guide.God && D != null;
-                    check(key + "-assisted-profile", assisted, "isolated debug profile; real UI unlock and entry only; God OFF");
+                    check(key + "-assisted-profile", assisted, "isolated Editor fixture; prepared unlock and entry only; God OFF");
                     if (!assisted) yield break;
-                    yield return MenuButton("Инструменты и +1000", key + "-ui-cleaver-grant",
-                        () => P.Has(ToolType.Cleaver), () => "loadout from real controller Trigger; not a natural unlock");
+                    yield return AssistedSetup(FixtureAction.GrantKit,0, key + "-ui-cleaver-grant",
+                        () => P.Has(ToolType.Cleaver), () => "loadout prepared by isolated Editor fixture; not a natural unlock");
                     if (!reached || !P.Has(ToolType.Cleaver)) yield break;
-                    yield return MenuButton("Этаж 2", key + "-ui-floor-two-entry",
+                    yield return AssistedSetup(FixtureAction.EnterFloor,2, key + "-ui-floor-two-entry",
                         () => D.InDungeon && D.Level == 2 && Steady && !DebugOverlay.VrMenuOpen,
-                        () => $"floor={D.Level}; assisted floor entry with real menu Trigger; God OFF={(!Guide.God)}");
+                        () => $"floor={D.Level}; isolated Editor fixture floor entry; God OFF={(!Guide.God)}");
                 }
                 if (!reached || !RuinsLive || D.Layout == null) yield break;
                 if (!P.Tools.TryGetValue(ToolType.Cleaver, out var tool) ||
@@ -3748,19 +3719,39 @@ namespace Podz.EditorLab
                 Neutral();
             }
 
-            IEnumerator MenuButton(string label, string step, Func<bool> state, Func<string> detail)
+            enum FixtureAction { GrantKit, EnterFloor, ReturnHome }
+            void GrantFixtureKit(bool supplies)
             {
-                yield return OpenCheats(step + "-menu-open");
-                if (!reached) yield break;
-                var button = Button(label);
-                if (button == null) { check(step, false, $"Button not found: {label}"); yield break; }
-                Shot(step + "-before");
-                yield return Hold(step + "-capture-before", .15f);
-                yield return Trigger(button, step);
-                yield return WaitFor(step + "-effect", state, step.StartsWith("belt-",StringComparison.Ordinal) ? 75f : 18f);
-                check(step, reached, detail());
-                Shot(step + "-after");
-                yield return Hold(step + "-capture-after", .18f);
+                foreach(var t in new[]{ToolType.Spatula,ToolType.Net,ToolType.Cleaver,ToolType.Hammer,ToolType.Shield})
+                    if(!P.Has(t))P.GiveTool(t);
+                var save=GameFlow.I.Save;
+                save.hasCleaver=save.hasHammer=save.hasShield=true;
+                if(supplies)
+                {
+                    Wallet.Add(1000);
+                    foreach(var id in Items.MonsterItems)Podz.Inventory.Fridge.Add(id,5);
+                }
+            }
+            IEnumerator AssistedSetup(FixtureAction action,int floor,string step,Func<bool> state,Func<string> detail)
+            {
+                Neutral();
+                yield return Hold(step+"-fixture-ready",.15f);
+                if(!Steady||!SaveSystem.VrLabProfileActive||!SaveSystem.VrLabProfileCheats||!DebugOverlay.TestMode
+                    ||GameFlow.I?.Save==null||GameFlow.I.TavernPreview||string.IsNullOrEmpty(SaveSystem.VrLabIsolatedSavePath))
+                {check(step,false,"Requires explicitly armed isolated Editor fixture");reached=false;yield break;}
+                switch(action)
+                {
+                    case FixtureAction.GrantKit: GrantFixtureKit(true);break;
+                    case FixtureAction.EnterFloor:
+                        if(floor<1||floor>4){check(step,false,"Invalid fixture floor");reached=false;yield break;}
+                        if(!DungeonManager.CanEnter(floor,false))GrantFixtureKit(false);
+                        D.Enter(floor);break;
+                    case FixtureAction.ReturnHome: if(D.InDungeon)D.Exit(false);break;
+                }
+                yield return WaitFor(step+"-fixture-effect",state,step.StartsWith("belt-",StringComparison.Ordinal)?75f:18f);
+                check(step,reached,"Editor-only prepared fixture; no player menu: "+detail());
+                Shot(step+"-fixture-after");
+                yield return Hold(step+"-capture-after",.18f);
             }
 
             static TextMesh MenuLabel(string view,string text)
@@ -3783,13 +3774,33 @@ namespace Podz.EditorLab
                 check("main-open",GameMenu.CurrentView=="Main","isolated menu-only startup");
                 check("main-continue-disabled",MenuLabel("Main","Продолжить (нет сохранения)")!=null&&GameMenu.StickFocus==1,$"focus={GameMenu.StickFocus}");
                 Shot("main-current");
+                // Both controller rays operate the new independent shield toggle.
+                check("immortality-default-off",MenuLabel("Main","Бессмертие\nВЫКЛ")!=null&&!GameMenu.AllToolsImmortality,"separate selection only");
+                var shield=MenuLabel("Main","Бессмертие\nВЫКЛ");
+                if(shield!=null)
+                {
+                    var pos=shield.transform.position;
+                    Neutral(); var left=frame.left;
+                    var anchor=P.Offset.TransformPoint(new Vector3(-.31f,1.22f,.34f));
+                    left.pose.rotation=Quaternion.LookRotation(P.Offset.InverseTransformDirection((pos-anchor).normalized));
+                    frame.left=left;yield return Hold("immortality-left-aim",.3f);
+                    left.trigger=1;frame.left=left;yield return Hold("immortality-left-trigger",.18f);
+                    left.trigger=0;frame.left=left;yield return Hold("immortality-left-release",.3f);
+                    check("immortality-left-ray-on",MenuLabel("Main","Бессмертие\nВКЛ")!=null,"left controller action");
+                    Shot("immortality-xr-on");yield return Hold("immortality-on-proof",.2f);
+                    yield return AimLabel("Main","Бессмертие\nВКЛ","immortality-right-ray");
+                    check("immortality-right-ray-off",MenuLabel("Main","Бессмертие\nВЫКЛ")!=null,"right controller action");
+                    Shot("immortality-xr-off");yield return Hold("immortality-off-proof",.2f);
+                }
+                Neutral();yield return Hold("immortality-neutral",.25f);
+
                 StickL(Vector2.down);StickR(Vector2.down);yield return Hold("two-sticks",.14f);
                 int focus=GameMenu.StickFocus;check("one-focus-step",focus==2,$"focus={focus}");
                 StickL(Vector2.zero);yield return Hold("only-right-held",.56f);
                 check("competing-stick-no-repeat",GameMenu.StickFocus==focus,$"focus={GameMenu.StickFocus}");
                 Neutral();yield return Hold("real-neutral",.25f);
                 StickR(Vector2.down);yield return Hold("fresh-right",.14f);
-                check("fresh-right-step",GameMenu.StickFocus==3,$"focus={GameMenu.StickFocus}");
+                check("fresh-right-step",GameMenu.StickFocus==4,$"focus={GameMenu.StickFocus}");
                 Neutral();yield return Hold("main-neutral-again",.15f);
                 yield return AimLabel("Main","Продолжить (нет сохранения)","disabled-resume");
                 check("disabled-ray-does-not-confirm-focus",GameMenu.CurrentView=="Main","still Main");
@@ -3806,7 +3817,7 @@ namespace Podz.EditorLab
             IEnumerator HybridDungeon()
             {
                 if(!DebugOverlay.TestMode){check("hybrid-prepared",false,"prepared profile required");yield break;}
-                yield return MenuButton("Этаж 1","belt-hybrid-floor",()=>D.InDungeon&&D.Level==1&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                yield return AssistedSetup(FixtureAction.EnterFloor,1,"belt-hybrid-floor",()=>D.InDungeon&&D.Level==1&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
                 if(!reached)yield break;
                 Neutral();yield return Hold("hybrid-neutral",.3f);
                 var l=frame.left;l.primary=true;frame.left=l;yield return Hold("open-gear-X",.22f);
@@ -3918,7 +3929,7 @@ namespace Podz.EditorLab
             IEnumerator Foley()
             {
                 if(!DebugOverlay.TestMode){check("foley-prepared",false,"isolated floor test");yield break;}
-                yield return MenuButton("Этаж 1","belt-foley-floor",()=>D.InDungeon&&D.Level==1&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                yield return AssistedSetup(FixtureAction.EnterFloor,1,"belt-foley-floor",()=>D.InDungeon&&D.Level==1&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
                 if(!reached)yield break;
                 Neutral();yield return Hold("foley-begin",.45f);
                 var listener=UnityEngine.Object.FindAnyObjectByType<AudioListener>();var tap=listener!=null?listener.gameObject.AddComponent<LabAudioTap>():null;if(tap!=null)tap.Begin();
@@ -3939,7 +3950,7 @@ namespace Podz.EditorLab
                     Shot("foley-door");yield return Hold("door-proof",.45f);
                 }
                 else check("door-foley",false,"no door in floor");
-                yield return MenuButton("Этаж 3","belt-foley-fortress",()=>D.InDungeon&&D.Level==3&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                yield return AssistedSetup(FixtureAction.EnterFloor,3,"belt-foley-fortress",()=>D.InDungeon&&D.Level==3&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
                 if(reached)
                 {
                     var wind=GameObject.Find("FortressWind")?.GetComponent<AudioSource>();check("fortress-spatial-wind",wind!=null&&wind.isPlaying&&wind.spatialBlend==1f,"one floor-bound spatial loop");
@@ -3963,7 +3974,7 @@ namespace Podz.EditorLab
             IEnumerator ElixirBelt()
             {
                 if(!DebugOverlay.TestMode){check("elixir-belt-setup",false,"prepared isolated profile");yield break;}
-                yield return MenuButton("Этаж 1","belt-elixir-floor",()=>D.InDungeon&&D.Level==1&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                yield return AssistedSetup(FixtureAction.EnterFloor,1,"belt-elixir-floor",()=>D.InDungeon&&D.Level==1&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
                 if(!reached)yield break;
                 // Prepared stock/HP for edge cases only; every grab, use and release below is actual XR input.
                 Elixirs.Count=2;
@@ -3999,7 +4010,7 @@ namespace Podz.EditorLab
             IEnumerator Belt()
             {
                 if(!DebugOverlay.TestMode){check("belt-prepared-profile",false,"Isolated cheat setup only");yield break;}
-                yield return MenuButton("Инструменты и +1000","belt-kit",()=>P.Has(ToolType.Cleaver)&&P.Has(ToolType.Hammer)&&P.Has(ToolType.Shield),()=> "same owned tools on every floor");
+                yield return AssistedSetup(FixtureAction.GrantKit,0,"belt-kit",()=>P.Has(ToolType.Cleaver)&&P.Has(ToolType.Hammer)&&P.Has(ToolType.Shield),()=> "same owned tools on every floor");
                 if(!reached)yield break;
                 var homes=new System.Collections.Generic.Dictionary<ToolType,Transform>();
                 var rackHomes=new System.Collections.Generic.Dictionary<ToolType,Transform>();var identities=new System.Collections.Generic.Dictionary<ToolType,Tool>();
@@ -4008,7 +4019,7 @@ namespace Podz.EditorLab
                 for(int level=1;level<=4;level++)
                 {
                     int floor=level;
-                    yield return MenuButton("Этаж "+floor,"belt-floor-"+floor,()=>D.InDungeon&&D.Level==floor&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
+                    yield return AssistedSetup(FixtureAction.EnterFloor,floor,"belt-floor-"+floor,()=>D.InDungeon&&D.Level==floor&&Steady&&!DebugOverlay.VrMenuOpen,()=> $"floor={D.Level}");
                     if(!reached)yield break;
                     Neutral();yield return Hold("belt-settle-"+floor,.30f);
                     bool valid=true;string details="";
@@ -4044,152 +4055,8 @@ namespace Podz.EditorLab
                     }
                     Neutral();yield return Hold("belt-after-"+floor,.15f);
                 }
-                yield return MenuButton("В таверну","belt-return",()=>!D.InDungeon&&Steady&&!DebugOverlay.VrMenuOpen,()=> "return through existing cheat UI");
+                yield return AssistedSetup(FixtureAction.ReturnHome,0,"belt-return",()=>!D.InDungeon&&Steady&&!DebugOverlay.VrMenuOpen,()=> "return through isolated Editor fixture");
                 if(reached){Neutral();yield return Hold("belt-restore",.30f);bool all=true;foreach(var k in Hotbar.DungeonSet)all&=ReferenceEquals(P.Tools[k],identities[k])&&P.Tools[k].Home==rackHomes[k]&&(Transform)prop.GetValue(P.Tools[k])==homes[k]&&P.Tools[k].Home.gameObject.activeInHierarchy;check("belt-homes-restored",all,"no re-creation or hidden tavern mounts");}
-            }
-
-            IEnumerator Cheats()
-            {
-                if (!DebugOverlay.TestMode || D == null)
-                { check("cheats-setup", false, "requires explicitly isolated cheat profile; ordinary game never switched by this scenario"); yield break; }
-                yield return OpenCheats("vr-cheat-entry");
-                if (!reached) yield break;
-                Shot("vr-cheat-menu");
-                var before = Wallet.Coins;
-                yield return MenuButton("+200 монет", "cheat-200-coins", () => Wallet.Coins != before,
-                    () => $"{before}->{Wallet.Coins}; expected +200");
-                check("cheat-coins-exact", Wallet.Coins == before + 200, $"actual delta={Wallet.Coins - before}");
-                before = Wallet.Coins;
-                bool HuntingKit() => P.Has(ToolType.Spatula) && P.Has(ToolType.Net) && P.Has(ToolType.Cleaver)
-                    && P.Has(ToolType.Hammer) && P.Has(ToolType.Shield);
-                yield return MenuButton("Инструменты и +1000", "cheat-hunt-kit", () => Wallet.Coins == before + 1000 && HuntingKit(),
-                    () => $"coins={before}->{Wallet.Coins}; hunting-tools={HuntingKit()}");
-                var god = Guide.God;
-                yield return MenuButton("Бессмертие", "cheat-toggle-god-on-or-off", () => Guide.God != god,
-                    () => $"{god}->{Guide.God}; toggle only, immunity requires a real hit");
-                if (Guide.God)
-                    yield return MenuButton("Бессмертие", "cheat-god-restore-off", () => !Guide.God, () => $"god={Guide.God}");
-
-                for (int i = 1; i <= 4; i++)
-                {
-                    int floor = i;
-                    yield return MenuButton("Этаж " + floor, "cheat-floor-" + floor,
-                        () => D.InDungeon && D.Level == floor && Steady && !DebugOverlay.VrMenuOpen,
-                        () => $"floor={D.Level}; dungeon={D.InDungeon}; steady={Steady}");
-                    if (floor == 1 && reached) yield return CheatHealthFromCaveSpores();
-                }
-                if (D.InDungeon)
-                    yield return MenuButton("В таверну", "cheat-tavern", () => !D.InDungeon && Steady && !DebugOverlay.VrMenuOpen,
-                        () => $"dungeon={D.InDungeon}; steady={Steady}; no kitchen interaction");
-            }
-
-            // Invoked only after the actual cheat UI has landed a living VR player in floor 1.
-            IEnumerator CheatHealthFromCaveSpores()
-            {
-                if (!DebugOverlay.TestMode || !Steady || D == null || !D.InDungeon || D.Level != 1 || Guide.God ||
-                    D.Layout == null || D.Layout.Rooms.Count < 3)
-                { check("cheat-real-hazard-setup", false, "fresh isolated cheat floor 1 required, God OFF"); yield break; }
-
-                Hazard hazard = null;
-                foreach (var item in Hazard.All)
-                    if (item != null && item.transform.IsChildOf(D.WorldRoot) && D.RoomIndexAt(item.transform.position) == 2 &&
-                        string.Equals(item.Name, "споры", StringComparison.Ordinal)) { hazard = item; break; }
-                if (hazard == null)
-                { check("cheat-real-hazard-setup", false, "authored spores hazard missing from cave room 2"); yield break; }
-
-                // Layout source fixes both of these connections; confirm them before use.
-                var plan = new DungeonSourcePlan { Floor = 1 };
-                UpperCaves.DescribeBlocksForEditor(plan);
-                int[] rooms = { 0, 1, 2 };
-                for (int i = 1; i < rooms.Length; i++)
-                {
-                    var a = rooms[i - 1]; var b = rooms[i];
-                    if (!plan.Edges.Exists(e => (e.x == a && e.y == b) || (e.x == b && e.y == a)))
-                    { check("cheat-real-hazard-route", false, $"source lacks edge {a}-{b}"); yield break; }
-                    var src = D.RoomFlatBounds(a); var dst = D.RoomFlatBounds(b);
-                    var dir = Flat(dst.center - src.center).normalized;
-                    float srcHalf = Mathf.Abs(dir.x) > .5f ? src.extents.x : src.extents.z;
-                    float dstHalf = Mathf.Abs(dir.x) > .5f ? dst.extents.x : dst.extents.z;
-                    yield return RouteLeg(src.center + dir * (srcHalf - .48f), $"cheat-spores-{a}-{b}-near", a);
-                    if (reached) yield return RouteLeg(dst.center - dir * (dstHalf - .52f), $"cheat-spores-{a}-{b}-far");
-                    if (!reached || !Steady)
-                    { check("cheat-real-hazard-route", false, $"blocked on edge {a}-{b}, feet={P.Feet}"); yield break; }
-                }
-
-                var origin = hazard.transform.position;
-                var entrySide = Flat(P.Feet - origin).normalized;
-                var safe = origin + entrySide * (hazard.Radius + .65f);
-                var contact = origin + entrySide * (hazard.Radius * .62f);
-                yield return RouteLeg(safe, "cheat-spores-safe-start", 2);
-                if (!reached || !Steady || P.Health.HP < 30f)
-                { check("cheat-real-hazard-safety", false, $"outside point unavailable or low HP: {P.Health.HP}"); yield break; }
-                yield return WaitFor("cheat-spores-fresh-warning", () => hazard.Warning || !Steady, 12f);
-                Shot("cheat-spores-warning");
-
-                int count0 = Hazard.PlayerHits;
-                float hp0 = P.Health.HP, damage0 = P.Health.TotalDamage;
-                yield return Walk(contact, "cheat-ordinary-walk-into-spore-disc", .14f, 4f);
-                if (!Steady || Flat(P.Feet - origin).magnitude >= hazard.Radius)
-                { check("cheat-spores-damage", false, "normal player did not stand in the live disc"); yield break; }
-                yield return WaitFor("cheat-spores-natural-hit", () => Hazard.PlayerHits > count0 || !Steady, 12f);
-                bool damaged = Steady && Hazard.PlayerHits > count0 &&
-                    Hazard.LastHitName == hazard.Name && P.Health.LastSource == hazard.Name &&
-                    P.Health.HP < hp0 && P.Health.TotalDamage > damage0;
-                check("cheat-spores-damage", damaged, $"hitCnt={count0}->{Hazard.PlayerHits}; HP={hp0:0.0}->{P.Health.HP:0.0}; source={P.Health.LastSource}");
-                Shot("cheat-spores-after-real-hit");
-                if (!damaged) yield break;
-
-                yield return RouteLeg(safe, "cheat-spores-step-out-for-heal", 2);
-                if (!reached || !Steady) { check("cheat-heal-from-spores", false, "failed to step to safe side"); yield break; }
-                var hurt = P.Health.HP;
-                if (hurt >= PlayerHealth.Max - .01f)
-                { check("cheat-heal-from-spores", false, "no remaining HP loss to restore"); yield break; }
-                yield return MenuButton("Восстановить HP", "cheat-heal-from-spores",
-                    () => Steady && P.Health.HP >= PlayerHealth.Max - .01f,
-                    () => $"verified real hazard before menu: HP={hurt:0.0}->{P.Health.HP:0.0}");
-                if (!reached) yield break;
-                yield return MenuButton("Бессмертие", "cheat-enable-god-for-repeated-spores", () => Guide.God, () => $"god={Guide.God}");
-                if (!Guide.God) yield break;
-
-                yield return CloseCheatsForHazard();
-                if (Steady && !DebugOverlay.VrMenuOpen)
-                {
-                    int count1 = Hazard.PlayerHits;
-                    float hp1 = P.Health.HP, damage1 = P.Health.TotalDamage;
-                    yield return Walk(contact, "cheat-god-walk-into-same-spore-disc", .14f, 4f);
-                    if (Steady && Flat(P.Feet - origin).magnitude < hazard.Radius)
-                        yield return WaitFor("cheat-spores-repeated-natural-hit", () => Hazard.PlayerHits > count1 || !Steady, 12f);
-                    var immune = Steady && Flat(P.Feet - origin).magnitude < hazard.Radius &&
-                        Hazard.PlayerHits > count1 && Hazard.LastHitName == hazard.Name &&
-                        Mathf.Abs(P.Health.HP - hp1) < .01f && Mathf.Abs(P.Health.TotalDamage - damage1) < .01f;
-                    check("cheat-god-blocks-repeat-spores", immune,
-                        $"hitCnt={count1}->{Hazard.PlayerHits}; HP={hp1:0.0}->{P.Health.HP:0.0}; totalDamage={damage1:0.0}->{P.Health.TotalDamage:0.0}");
-                    Shot("cheat-spores-repeat-with-god");
-                    yield return RouteLeg(safe, "cheat-spores-step-out-again", 2);
-                }
-                else check("cheat-god-blocks-repeat-spores", false, "menu did not close before repeat");
-
-                if (Steady && Guide.God)
-                    yield return MenuButton("Бессмертие", "cheat-god-off-after-real-test", () => !Guide.God, () => $"god={Guide.God}");
-            }
-
-            IEnumerator CloseCheatsForHazard()
-            {
-                if (DebugOverlay.VrMenuOpen)
-                {
-                    var button = Button("Закрыть");
-                    if (button != null) yield return Trigger(button, "cheat-health-close-menu-for-hazard");
-                    if (DebugOverlay.VrMenuOpen)
-                    {
-                        Neutral();
-                        yield return Hold("cheat-health-neutral-before-closing", .16f);
-                        StickL(Vector2.zero, true);
-                        yield return Hold("cheat-health-long-stick-to-close", .80f);
-                        StickL(Vector2.zero);
-                        yield return Hold("cheat-health-left-stick-up", .15f);
-                    }
-                }
-                check("cheat-health-world-unpaused", !DebugOverlay.VrMenuOpen && Steady, "menu closed through actual controller input");
             }
 
             bool ClearRouteSegment(Vector3 start, Vector3 end)

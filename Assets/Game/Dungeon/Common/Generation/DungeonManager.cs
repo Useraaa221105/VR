@@ -681,28 +681,6 @@ namespace Podz
             return m;
         }
 
-        /// <summary>Отладка (F6): монстр этажа в 3 м перед игроком — проверить «убил → кеш очищен».</summary>
-        public void DebugSpawnInFront()
-        {
-            if (!InDungeon || PlayerRig.I == null) { Hints.Show("F6 работает только в подземелье", HintPri.Error); return; }
-            var b = GetBiome(Level);
-            var f = PlayerRig.I.HeadForward; f.y = 0; f.Normalize();
-            var pos = PlayerRig.I.Feet + f * 3f;
-            var room = new Bounds(pos, new Vector3(6f, 0.01f, 6f));
-            room.min = new Vector3(room.min.x, Origin.y, room.min.z);
-            var kind = Level >= 4 ? MonsterKind.Dragon : (UnityEngine.Random.value < 0.5f ? b.A : b.B);
-            if (kind == MonsterKind.Dragon) { Hints.Show("В логове дракон уже есть", HintPri.Error); return; }
-            pos.y = Origin.y;
-            if (!TryPlaceMonster(pos, kind, out pos))
-            {
-                Hints.Show("Отладка: перед игроком нет свободного места", HintPri.Error);
-                return;
-            }
-            room.min = new Vector3(room.min.x, pos.y, room.min.z);
-            var m = Spawn(kind, pos, room, Quaternion.LookRotation(-f).eulerAngles.y);
-            Hints.Show($"Отладка: создан {m.name}. Реестр: {MonsterRegistry.AliveCount}", HintPri.Action);
-        }
-
         MonsterKind PickKind(Biome b, int ri)
         {
             var kind = UnityEngine.Random.value < 0.6f ? b.A : b.B;

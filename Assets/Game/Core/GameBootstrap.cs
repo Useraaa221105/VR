@@ -60,7 +60,6 @@ namespace Podz
             systems.AddComponent<DungeonManager>().SavedMonsters = savedMonsters;
             systems.AddComponent<GuestManager>();
             systems.AddComponent<GameFlow>();
-            systems.AddComponent<DebugOverlay>().AttachTo(rig.Cam.transform);
             Guide.Create(rig.Cam.transform);
             HuntCoach.Create(rig.Cam.transform); // пункт 3: шаги охоты крупно по центру + контур цели
             KitchenCoach.Create(rig.Cam.transform); // баг-лист, пункт 6: тренер на кухне

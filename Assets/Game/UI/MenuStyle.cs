@@ -21,6 +21,15 @@ namespace Podz
             Prim.Hud(r); Prim.SetOverlayColor(r,Color.white);
             if(!Texture(r,"BookFrame"))Prim.SetOverlayColor(r,new Color(.07f,.045f,.025f,.98f));
         }
+        public static Renderer ShieldIcon(Transform parent,Vector3 position,float size)
+        {
+            var r=Prim.Quad("Щит бессмертия",parent,position,new Vector2(size,size),Color.white);
+            Prim.Hud(r);Prim.SetOverlayColor(r,Color.white);
+            Texture(r,"ImmortalityShield");
+            return r;
+        }
+        public static void ShieldTint(Renderer r,bool on) =>
+            Prim.SetOverlayColor(r,on?new Color(1f,.79f,.25f):new Color(.58f,.58f,.58f));
         public static bool Title(Transform parent,string name,float y,float w,float h)
         {
             if(Get("Title"+name)==null)return false;

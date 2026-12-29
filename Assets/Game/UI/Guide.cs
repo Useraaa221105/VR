@@ -8,7 +8,7 @@ namespace Podz
     /// <summary>
     /// Помощник игрока (ПК): строка «ЗАДАЧА», панель справа (комната, HP, инструмент, рюкзак), стрелка к цели,
     /// карточка рецепта с галочками шагов у котла, подсказка после 5 с бездействия, «тренер» (не тот инструмент / СЕЙЧАС!),
-    /// обучение первого дня (9 шагов) и читы для показа (F7 набор демо, F8 бессмертие, F10 следующий этаж, F11 пропустить обучение).
+    /// обучение первого дня и контекстные подсказки.
     /// </summary>
     public class Guide : MonoBehaviour
     {
@@ -22,7 +22,13 @@ namespace Podz
         public string Objective { get; private set; } = "";
         public bool RecipeCardVisible => _card != null && _card.gameObject.activeSelf;
         public string RecipeCardText => _cardText != null ? _cardText.text : "";
-        public static bool God { get; internal set; }
+#if UNITY_EDITOR
+        // Explicitly armed isolated editor fixtures only. Not a player control.
+        static bool fixtureGod;
+        public static bool God { get=>DebugOverlay.TestMode && fixtureGod; internal set=>fixtureGod=DebugOverlay.TestMode && value; }
+#else
+        public static bool God => false;
+#endif
         public readonly Tutorial Tutorial = new Tutorial();
 
         [SerializeField] TextMesh _objective, _cardText;
@@ -106,7 +112,13 @@ namespace Podz
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { God = false; IdleEnabled = true; IdleDelay = 5f; }
+        static void ResetStatics()
+        {
+#if UNITY_EDITOR
+            fixtureGod=false;
+#endif
+            IdleEnabled=true;IdleDelay=5f;
+        }
 
         // ================= справочники =================
         public static ToolType RequiredTool(MonsterKind k)
@@ -349,7 +361,6 @@ namespace Podz
         void Update()
         {
             if (P == null) return;
-            Cheats();
             Bestiary.PollButton(); // B (VR: Y) — открыть бестиарий снова
             // пока открыта карточка монстра — HUD прячется, чтобы не налезал на текст карточки
             bool card = HudPanel.ModalOpen;
@@ -497,7 +508,7 @@ namespace Podz
             var held = bowl != null ? (bowl.IsEmpty ? "пустая миска" : "миска: " + bowl.Recipe.Name) :
                 vessel != null ? vessel.Description :
                 HoldingFirewood ? "полено" : P.Right.HeldTool != null ? Tools.Name(P.Right.HeldTool.Type) : "пустая рука";
-            return $"{place}\nЖизнь {P.Health.HP:0}/{PlayerHealth.Max:0}   монеты {Wallet.Coins}\nВ руке: {held}   мешочек {Inventory.Backpack.Total}" + (God ? "\n[F8] бессмертие" : "");
+            return $"{place}\nЖизнь {P.Health.HP:0}/{PlayerHealth.Max:0}   монеты {Wallet.Coins}\nВ руке: {held}   мешочек {Inventory.Backpack.Total}";
         }
 
         string ComputeObjective()
@@ -643,29 +654,9 @@ namespace Podz
             Hints.Show(msg, HintPri.Tutorial, 5f);
         }
 
-        void Cheats()
-        {
-            if (!ControlHints.DeveloperKeys || ControlHints.XR || GameFlow.I?.TavernPreview == true) return;
-            if (DIn.Down(Key.F11)) { Tutorial.Skip(); Hints.Show("Обучение пропущено (F11)", HintPri.Action); }
-        }
-
-        /// <summary>Набор для показа: все инструменты, +1000 монет, по 5 продуктов каждой добычи в леднике.</summary>
-        public static void DemoKit(bool announce = true)
-        {
-            if (!DebugOverlay.TestMode || GameFlow.I?.Save == null || GameFlow.I.TavernPreview || PlayerRig.I == null) return;
-            foreach (var t in new[] { ToolType.Spatula, ToolType.Net, ToolType.Cleaver, ToolType.Hammer, ToolType.Shield }) if (!PlayerRig.I.Has(t)) PlayerRig.I.GiveTool(t);
-            var save = GameFlow.I.Save;
-            save.hasCleaver = save.hasHammer = save.hasShield = true;
-            if (announce)
-            {
-                Wallet.Add(1000);
-                foreach (var id in Items.MonsterItems) Inventory.Fridge.Add(id, 5);
-                Hints.Show("Демо-набор: все инструменты, +1000 монет, ледник пополнен", HintPri.Window);
-            }
-        }
     }
 
-    /// <summary>Обучение первого дня: шаг выполняется сам, когда игрок делает действие. Пропуск — F11.</summary>
+    /// <summary>Обучение первого дня: шаг выполняется сам, когда игрок делает действие. </summary>
     public class Tutorial
     {
         public static readonly string[] Texts =
