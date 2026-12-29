@@ -6,20 +6,19 @@ namespace Podz
     {
         static AudioSource[] pool;
         static AudioClip[] clips;
-        static int next,stepCount,doorCount,chestCount;
-        public static int Steps=>stepCount;
+        static int next,doorCount,chestCount;
         public static int Doors=>doorCount;
         public static int Chests=>chestCount;
         public static Vector3 LastPosition{get;private set;}
         public static string LastClip{get;private set;}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Reset(){pool=null;clips=null;next=stepCount=doorCount=chestCount=0;LastClip="";}
+        static void Reset(){pool=null;clips=null;next=doorCount=chestCount=0;LastClip="";}
         static bool Ready()
         {
             if(Sfx.I==null)return false;
             if(pool!=null&&pool[0]!=null)return true;
-            clips=new AudioClip[5];
-            string[] names={"StepStone","StepEarth","StepWood","DoorHinge","ChestLatch"};
+            clips=new AudioClip[2];
+            string[] names={"DoorHinge","ChestLatch"};
             for(int j=0;j<names.Length;j++)clips[j]=Resources.Load<AudioClip>("PodzDungeonAudio/Foley/"+names[j]);
             pool=new AudioSource[5];
             for(int j=0;j<pool.Length;j++){var g=new GameObject("DungeonFoley_"+j);g.transform.SetParent(Sfx.I.transform,false);var a=g.AddComponent<AudioSource>();a.playOnAwake=false;a.spatialBlend=1;a.rolloffMode=AudioRolloffMode.Logarithmic;a.minDistance=.85f;a.maxDistance=15f;a.dopplerLevel=0;pool[j]=a;var echo=g.AddComponent<AudioEchoFilter>();echo.delay=115;echo.decayRatio=.25f;echo.dryMix=1;echo.wetMix=.12f;}
@@ -44,9 +43,7 @@ namespace Podz
             node.transform.position=arrival+Vector3.up*2.35f+Vector3.forward*3.2f;
             var a=node.AddComponent<AudioSource>();a.clip=clip;a.playOnAwake=false;a.loop=true;a.spatialBlend=1;a.rolloffMode=AudioRolloffMode.Linear;a.minDistance=1.5f;a.maxDistance=14f;a.dopplerLevel=0;a.priority=230;a.volume=.12f;a.Play();
         }
-        public static void Step(Vector3 position,int surface,float speed)
-        {if(Play(Mathf.Clamp(surface,0,2),position,Mathf.Lerp(.24f,.43f,Mathf.InverseLerp(.2f,3f,speed))))stepCount++;}
-        public static void Door(Vector3 position){if(Play(3,position,.47f))doorCount++;}
-        public static void Chest(Vector3 position){if(Play(4,position,.48f))chestCount++;}
+        public static void Door(Vector3 position){if(Play(0,position,.47f))doorCount++;}
+        public static void Chest(Vector3 position){if(Play(1,position,.48f))chestCount++;}
     }
 }

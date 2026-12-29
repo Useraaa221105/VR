@@ -603,8 +603,7 @@ namespace Podz
                 if (t >= 1f)
                 {
                     moving.planted = moving.to;
-                    if(rig!=null&&speed>.15f&&Vector3.ProjectOnPlane(moving.to-moving.from,Vector3.up).magnitude>.06f)
-                        rig.PlayFootstep(moving.to,speed);
+                    // Keep the foot animation, but do not play player footstep sounds.
                     lastSwingSide = swingSide;
                     swingSide = 0;
                 }

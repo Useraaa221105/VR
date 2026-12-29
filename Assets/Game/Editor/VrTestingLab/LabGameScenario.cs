@@ -3932,11 +3932,13 @@ namespace Podz.EditorLab
                 if(!reached)yield break;
                 Neutral();yield return Hold("foley-begin",.45f);
                 var listener=UnityEngine.Object.FindAnyObjectByType<AudioListener>();var tap=listener!=null?listener.gameObject.AddComponent<LabAudioTap>():null;if(tap!=null)tap.Begin();
-                int before=DungeonFoley.Steps;var start=P.Feet;
+                var start=P.Feet;
+                bool PlayerStepPlaying()=>System.Array.Exists(UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None),a=>a.isPlaying&&a.clip!=null&&(a.clip.name=="StepStone"||a.clip.name=="StepEarth"||a.clip.name=="StepWood"));
+                check("player-step-assets-removed",Resources.Load<AudioClip>("PodzDungeonAudio/Foley/StepStone")==null&&Resources.Load<AudioClip>("PodzDungeonAudio/Foley/StepEarth")==null&&Resources.Load<AudioClip>("PodzDungeonAudio/Foley/StepWood")==null,"all three unused player clips absent");
                 StickL(new Vector2(0,.65f));yield return Hold("footsteps-real-stick",1.3f);StickL(Vector2.zero);
                 yield return Hold("settle-foot-plants",.75f);
-                check("footstep-on-movement",DungeonFoley.Steps>before,$"steps={DungeonFoley.Steps-before}; distance={Flat(P.Feet-start).magnitude:F2}; clip={DungeonFoley.LastClip}");
-                int still=DungeonFoley.Steps;yield return Hold("standing-still",.8f);check("no-stationary-footsteps",DungeonFoley.Steps==still,$"steps={still}");
+                check("silent-player-footsteps-on-movement",!PlayerStepPlaying()&&Flat(P.Feet-start).magnitude>.10f,$"step playing={PlayerStepPlaying()}; distance={Flat(P.Feet-start).magnitude:F2}; clip={DungeonFoley.LastClip}");
+                yield return Hold("standing-still",.8f);check("no-stationary-footsteps",!PlayerStepPlaying(),"no player step clip playing");
                 Shot("foley-walk");yield return Hold("foley-proof",.35f);
                 var door=UnityEngine.Object.FindAnyObjectByType<TransitionDoor>();
                 if(door!=null)

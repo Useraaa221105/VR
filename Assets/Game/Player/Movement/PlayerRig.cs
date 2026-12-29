@@ -307,20 +307,6 @@ namespace Podz
             Cam.transform.localRotation = Quaternion.Euler(_pitch, 0, 0);
         }
 
-        internal void PlayFootstep(Vector3 sole,float speed)
-        {
-            if(!Podz.Tools.InDungeon || DTime.Paused || speed<.15f || !_cc.enabled || !_cc.isGrounded&&_vy<-.9f)return;
-            Vector3 probe=new Vector3(sole.x,Feet.y+.2f,sole.z);
-            if(!FindFloor(probe,.57f,out var floor))return;
-            var surface=floor.collider.GetComponent<Renderer>();
-            if(surface==null)surface=floor.collider.GetComponentInParent<Renderer>();
-            var material=surface!=null?surface.sharedMaterial:null;
-            string name=(floor.collider.name+" "+(material!=null?material.name:"")).ToLowerInvariant();
-            int type=name.Contains("wood")||name.Contains("plank")||name.Contains("timber")?2:
-                name.Contains("soil")||name.Contains("earth")||name.Contains("moss")||name.Contains("grass")||name.Contains("mud")||name.Contains("sand")?1:0;
-            DungeonFoley.Step(floor.point+Vector3.up*.03f,type,speed);
-        }
-
         bool CanStandDesktop()
         {
             float r=Mathf.Max(.06f,_cc.radius-_cc.skinWidth);
